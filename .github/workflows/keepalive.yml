@@ -1,7 +1,9 @@
 name: Supabase Keep-Alive
 
 # 兩件事：
-#  1) ping  ──  免費 Supabase 專案閒置逾 7 天會被自動暫停，每 3 天打一次 REST 保持活躍。
+#  1) ping  ──  免費 Supabase 專案閒置逾 7 天會被自動暫停，每天打一次 REST 保持活躍。
+#     修-10（2026-12-20）：原本每 3 天一次，10/12 左右仍休眠（第三次）。GitHub 排程會延遲或漏跑，
+#     改每天；而且只有 2xx 算成功——4xx 代表金鑰或網址壞了，那正是需要人知道的事。
 #  2) anti-disable ── GitHub 對「逾 60 天無 repo 活動」的排程 workflow 會自動停用。
 #     2026-07-22 與 2026-08-11 兩次休眠事故的真正根因就是這個：ping 本身沒問題，
 #     是排程被停用導致從未觸發。此處在接近門檻時自動推一個空 commit 重置計時。
@@ -11,7 +13,7 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
-    - cron: '17 3 */3 * *'   # 每 3 天 03:17 UTC
+    - cron: '17 3 * * *'     # 每天 03:17 UTC
   workflow_dispatch:          # 也可在 Actions 頁手動觸發
 
 permissions:
@@ -23,14 +25,24 @@ jobs:
     steps:
       - name: Ping Supabase REST endpoint
         run: |
-          code=$(curl -sS -o /dev/null -w "%{http_code}" \
-            "${{ secrets.VITE_SUPABASE_URL }}/rest/v1/trips?select=id&limit=1" \
-            -H "apikey: ${{ secrets.VITE_SUPABASE_ANON_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.VITE_SUPABASE_ANON_KEY }}")
+          ping() {
+            curl -sS -o /dev/null -w "%{http_code}" --max-time 30 \
+              "${{ secrets.VITE_SUPABASE_URL }}/rest/v1/trips?select=id&limit=1" \
+              -H "apikey: ${{ secrets.VITE_SUPABASE_ANON_KEY }}" \
+              -H "Authorization: Bearer ${{ secrets.VITE_SUPABASE_ANON_KEY }}" || true
+          }
+          ok() { [ "$1" -ge 200 ] && [ "$1" -lt 300 ]; }
+          code=$(ping)
           echo "Supabase responded with HTTP $code"
-          # 2xx / 4xx 都代表 DNS 與服務有回應（專案活著）；只有連不上才視為失敗
-          if [ "$code" -ge 500 ] || [ "$code" -eq 000 ]; then
-            echo "Keep-alive ping failed"; exit 1
+          # 只有 2xx 算成功。失敗先等 30 秒再試一次，避免偶發網路問題寄假警報
+          if ! ok "$code"; then
+            echo "第一次失敗，30 秒後重試"
+            sleep 30
+            code=$(ping)
+            echo "Supabase responded with HTTP $code (retry)"
+          fi
+          if ! ok "$code"; then
+            echo "Keep-alive ping failed (HTTP $code)"; exit 1
           fi
 
   anti-disable:
