@@ -11,7 +11,8 @@ import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense } from '@/lib/summary';
 import { money, memberLabel, firstGrapheme } from '@/lib/format';
-import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, guardedWrite } from '@/lib/messages';
+import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, guardedWrite } from '@/lib/messages';
+import { settlementView } from '@/lib/settlementView';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
 import TransferView from '@/components/shared/TransferView';
@@ -406,18 +407,14 @@ export default function SettlementPage() {
      不准吃 `netFromItems`。Rozi 看到「Ziyu 要給出 $24,192」與上面「大家給 Ning
      $24,209」打架，就是因為差額讀的是**上一次已確認結算**存的凍結值，
      而「實際付出」「應分攤」是即時的。已結算則維持凍結值（那才是對的）。 */
-  const frozen = items.length > 0;
-  const netNow: Record<string, number> = frozen
-    ? Object.fromEntries(t.members.map(m =>
-        [m.id, netFromItems.find(x => x.id === m.id)?.net ?? net[m.id] ?? 0]))
-    : net;
-  const txNow = frozen
-    ? items.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }))
-    : tx;
+  /* 🔴 修-11　凍結值還是即時值由 `settlementView()` 決定（分享頁同一支）。
+     原本是「有凍結的 items 就用凍結值」——「重新計算」之後行程回到 active，
+     那筆 confirmed 還在，於是「給誰多少」一直停在舊結算。 */
+  const view = settlementView(trip.status, settlement ? items : null, preview, t.members.map(m => m.id));
+  const txNow = view.tx;
   /* 已結算之後帳又被改過：即時淨額與凍結值任一人差 > 1 元就算有變動。
      只提示，指向既有的「重新計算」，不新做按鈕。 */
-  const staleSettlement = frozen
-    && t.members.some(m => Math.abs((net[m.id] ?? 0) - (netNow[m.id] ?? 0)) > 1);
+  const staleSettlement = view.stale;
 
   const DetailsBlock = showDetails ? (
     <div className="fld">
@@ -611,9 +608,7 @@ export default function SettlementPage() {
       {/* S-05-7　與 S-05-28 共用同一份 transferView */}
       <TransferView
         t={t}
-        tx={items.length
-          ? items.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }))
-          : tx}
+        tx={txNow}
         withClear
         clearedIds={clearedIds}
         onClear={x => {
@@ -630,7 +625,7 @@ export default function SettlementPage() {
           **只提示，指向下面既有的「重新計算」**，不新做按鈕。 */}
       {staleSettlement && (
         <p className="note warn" style={{ margin: '0 14px 8px' }}>
-          <Icon name="warn" size={14} />{' '}這次結算之後帳有變動，數字跟現在的帳不一樣了
+          <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
         </p>
       )}
 

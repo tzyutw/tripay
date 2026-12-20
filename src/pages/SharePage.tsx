@@ -18,7 +18,8 @@ import ExpenseGroups from '@/components/shared/ExpenseGroups';
 import MemberLedger from '@/components/shared/MemberLedger';
 import SettleBreakdown from '@/components/shared/SettleBreakdown';
 import ReadError from '@/components/shared/ReadError';
-import { MSG_READ_FAIL_EXP_T } from '@/lib/messages';
+import { MSG_READ_FAIL_EXP_T, MSG_SETTLE_CHANGED } from '@/lib/messages';
+import { settlementView } from '@/lib/settlementView';
 import { breakdownFor } from '@/pages/SettlementPage';
 import { Icon } from '@/components/Icon';
 import TransferView from '@/components/shared/TransferView';
@@ -105,22 +106,16 @@ export default function SharePage() {
   const S = tripSummary(trip as never, expenses, deriveDisplayStatus(trip as never));
   const t = S.t;
 
-  /* 已確認的轉帳用後端那一次的；挑不到 confirmed 就走前端預覽 */
+  /* 已確認的那一次（可能是重新計算前的舊結算——用不用它由 `settlementView()` 判斷） */
   const confirmed = pickConfirmed(data.settlements ?? []);
+  /* null ＝ 沒有 confirmed；[] ＝ confirmed 但 0 筆轉帳（大家打平） */
   const frozenItems = confirmed
-    ? data.settlement_items.filter(i => i.settlement_id === confirmed.id)
-    : [];
+    ? data.settlement_items.filter(i => i.settlement_id === confirmed.id) : null;
   const live = settleTrip(S, expenses, trip as never);
-  const tx = confirmed
-    ? frozenItems.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }))
-    : live.tx;
-  /* 實作-AC-4／AC-5　與 S-05 同一套規則：已確認就用凍結值，未結算用即時值。
-     凍結值反推淨額＝收到的 − 給出去的（與 `SettlementPage` 的 `netFromItems` 同義）。 */
-  const netNow: Record<string, number> = confirmed
-    ? Object.fromEntries(S.t.members.map(m => [m.id,
-        frozenItems.reduce((a, i) =>
-          a + (i.to_member_id === m.id ? i.amount : 0) - (i.from_member_id === m.id ? i.amount : 0), 0)]))
-    : live.net;
+  /* 🔴 修-11　凍結值還是即時值由 `settlementView()` 決定（結算頁同一支）。
+     原本「歷史上有過 confirmed 就用凍結值」——重新計算之後照這頁轉帳會少給錢。 */
+  const view = settlementView(data.trip.status, frozenItems, live, S.t.members.map(m => m.id));
+  const tx = view.tx;
 
   /* 🔴 實作-W-3　唯讀版的「{名字} 的帳」。
      ⚠️ 這一頁**不得有任何編輯入口**（驗收案例 A9）：消費列是 `<div>`、沒有
@@ -180,6 +175,12 @@ export default function SharePage() {
           兩處分開寫遲早會走鐘，理由與 statCard()／expenseGroups() 相同。 */}
       <div className="sec">誰付給誰</div>
       <TransferView t={t} tx={tx} variant="arrows" />
+      {/* 修-11　已結算之後帳又被改過：與結算頁同一句；分享頁不放按鈕（訪客沒有帳號） */}
+      {view.stale && (
+        <p className="note warn" style={{ margin: '0 14px 8px' }}>
+          <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
+        </p>
+      )}
 
       {/* 🔴 實作-AC-5　分享頁也要看得到計算依據。**與 S-05 同一支元件**
           （`SettleBreakdown`）——分享頁另寫一套就是「移植檢查」那條陷阱。
