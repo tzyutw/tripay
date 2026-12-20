@@ -114,6 +114,10 @@ export const TRIP_ID = Q.get('tripid') || 't1';
    base 假資料裡自己買的兩筆都填了金額，把 unsettledList 搬到篩選後面也照樣過關。
    「查了但沒查到」與「沒有問題」在輸出裡長得一模一樣。 */
 export const selfPending = Q.get('selfpending') === '1';
+/** 修-11　`?reopen=1`：有一次 confirmed 結算（A→C 100、B→C 100），之後多一筆 C 付 300 三人均分
+ *  → 即時應為 A→C 200、B→C 200。`?reopen=0`：同一組但沒有多那一筆（凍結值＝即時值）。
+ *  行程狀態預設 active（＝按過「重新計算」）；加 `&state=settled` 就是已結算。 */
+export const reopen = Q.get('reopen');
 
 /** 該幣別「好記的那個方向」的代表值 → 正確的兩欄組合 */
 function fullRateColumns(code: string) {
@@ -296,8 +300,18 @@ const selfPendingExpense = () => mk({
   parts: [M[1]], individual_member_id: M[1], payer_member_id: M[1],
 });
 
+const reopenBase = reopen != null ? [mk({
+  title: 'ZZ 結算前的一筆', category_emoji: '🍜', expense_date: '2026-03-15',
+  twd_amount: 300, parts: [M[0], M[1], M[2]], payer_member_id: M[2],
+})] : [];
+const reopenLater = reopen === '1' ? [mk({
+  title: 'ZZ 結算後補記', category_emoji: '🎫', expense_date: '2026-03-17',
+  twd_amount: 300, parts: [M[0], M[1], M[2]], payer_member_id: M[2],
+})] : [];
+
 export const expenses: ExpenseWithSplits[] =
-  selfPending ? [...baseExpenses, selfPendingExpense()]
+  reopen != null ? [...reopenBase, ...reopenLater]
+  : selfPending ? [...baseExpenses, selfPendingExpense()]
   : allSelf ? allSelfExpenses
   : fillRemainder ? [fillRemainderExpense]
   : fillAllTyped ? [fillAllTypedExpense]
@@ -340,10 +354,12 @@ const STALE_DELTA = [17, 203, 17, 169];
  * 真實的 confirmed 結算本來就是從消費算出來的，假資料照做才守得住那條恆等式。
  */
 export const settlementItems = (() => {
-  const S = tripSummary(trip as never, expenses, 'active');
+  /* 修-11　`?reopen=` 時凍結值只從「結算前」那一筆算——之後補記的不在凍結值裡 */
+  const frozenFrom = reopen != null ? reopenBase : expenses;
+  const S = tripSummary(trip as never, frozenFrom, 'active');
   /* hub 模式時 `settleTrip()` 會把每個人都轉給中心人——**假結算也要照那個結果**，
      不然 `?settle=hub` 進去看到的還是 direct 的清單，等於沒驗到。 */
-  const { tx } = settleTrip(S, expenses, trip as never);
+  const { tx } = settleTrip(S, frozenFrom, trip as never);
   return tx.map((x, i) => ({
     id: `i${i + 1}`, settlement_id: CONFIRMED_ID,
     from_member_id: x.from, to_member_id: x.to,

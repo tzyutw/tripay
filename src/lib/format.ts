@@ -45,9 +45,10 @@ export function money(
   /* 實作-T-7　外幣視角下**使用者自己填過的數字原樣顯示**，不要拿台幣去回推。
      Rozi：「消費紀錄內有填外幣數字，總行程頁的外幣紀錄就要顯示使用者填寫的，
      不要顯示自己回推的。」她截圖裡「₩ 692,235」正好等於 15,383 × 45，就是回推出來的。 */
-  if (sym && raw != null && Number.isFinite(raw)) return `${sym} ${Math.round(raw).toLocaleString()}`;
-  if (sym && rate) return `${sym} ${Math.round(v * rate).toLocaleString()}`;
-  return `$ ${Math.round(v).toLocaleString()}`;
+  if (sym && raw != null && Number.isFinite(raw)) return `${sym} ${(Math.round(raw) || 0).toLocaleString()}`;
+  if (sym && rate) return `${sym} ${(Math.round(v * rate) || 0).toLocaleString()}`;
+  /* 修-11　`Math.round(-0.3)` 是 -0，會顯示成「$ -0」（Rozi 截圖）——負零一律顯示 0 */
+  return `$ ${(Math.round(v) || 0).toLocaleString()}`;
 }
 
 /** 日期分組標題：出發前 ／ 第 N 天 · 3/14（六） */

@@ -1,0 +1,44 @@
+/* 修-11（Rozi 2026-12-20）「給誰多少」用凍結值還是即時值——**分享頁與結算頁共用這一支**，不准各寫一份。
+ *
+ * 由來：「釜山慶生🎉」12/15 確認過一次結算，之後補記一筆 2,400 並按了「重新計算」
+ * （行程回到 active）。但兩頁的判斷是「歷史上有過 confirmed 就用凍結值」，
+ * 於是 Xiu 卡片右上角「要給出 $8,949」（即時、對的），下面卻寫「給 Ning $8,469」（舊的），
+ * 照分享頁轉帳會少給 480。`reopen-settlement` 只改行程狀態、不動那筆 confirmed，所以凍結值永遠還在。
+ *
+ * 規則：
+ *   行程是 settled／archived 且有 confirmed 結算 → 用凍結值（tx 與由它反推的淨額）。
+ *     confirmed 但 0 筆轉帳（大家剛好打平）也算凍結——之後補記一筆才會出現「帳有變動」
+ *   `items` 傳 null／undefined ＝ 沒有 confirmed 結算
+ *   其他（planned／active，包含「重新計算」之後）→ 一律即時值
+ */
+import type { Tx } from './summary';
+
+export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number }
+
+export interface SettlementView {
+  /** 這一次顯示的是凍結值 */
+  frozen: boolean;
+  tx: Tx[];
+  net: Record<string, number>;
+  /** 已結算、但現在的帳跟凍結值任一人差 > 1 元 */
+  stale: boolean;
+}
+
+export function settlementView(
+  status: string,
+  items: FrozenItem[] | null | undefined,
+  live: { tx: Tx[]; net: Record<string, number> },
+  memberIds: string[],
+): SettlementView {
+  const frozen = (status === 'settled' || status === 'archived') && items != null;
+  if (!frozen) return { frozen: false, tx: live.tx, net: live.net, stale: false };
+  const its = items!;
+  const net: Record<string, number> = {};
+  for (const id of memberIds) {
+    net[id] = its.reduce((a, i) =>
+      a + (i.to_member_id === id ? i.amount : 0) - (i.from_member_id === id ? i.amount : 0), 0);
+  }
+  const tx = its.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }));
+  const stale = memberIds.some(id => Math.abs((live.net[id] ?? 0) - (net[id] ?? 0)) > 1);
+  return { frozen, tx, net, stale };
+}
