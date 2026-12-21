@@ -15,7 +15,8 @@ const EMOJI = ['🐵', '🐱', '🍋', '🐟'];
 
 function mkMembers(withEmoji: boolean): TripMember[] {
   return NAMES.map((name, i) => ({
-    id: M[i], trip_id: TRIP_ID, name, emoji: withEmoji ? EMOJI[i] : '', sort_order: i,
+    /* 實-12　長帳本：第二位沒有 emoji（走名字第一個字那條 fallback） */
+    id: M[i], trip_id: TRIP_ID, name, emoji: withEmoji && !(longLedger && i === 1) ? EMOJI[i] : '', sort_order: i,
     linked_profile_id: null, person_id: null, user_id: null, role: null,
     created_at: '2026-03-01',
   })) as TripMember[];
@@ -118,6 +119,10 @@ export const selfPending = Q.get('selfpending') === '1';
  *  → 即時應為 A→C 200、B→C 200。`?reopen=0`：同一組但沒有多那一筆（凍結值＝即時值）。
  *  行程狀態預設 active（＝按過「重新計算」）；加 `&state=settled` 就是已結算。 */
 export const reopen = Q.get('reopen');
+/** 實-12　`?ledger=long`：照原型「長帳本」——Alex「一起分的」≥ 30 筆、Robin 沒 emoji、
+ *  一筆名稱 ≥ 20 字、一筆金額未定案、一筆別人付只算某一人、各自金額、自己買給自己的、當場結清。
+ *  S-05／S-06 都吃這一份（`?screen=s05&ledger=long`、`?screen=s06&ledger=long`）。 */
+export const longLedger = Q.get('ledger') === 'long';
 
 /** 該幣別「好記的那個方向」的代表值 → 正確的兩欄組合 */
 function fullRateColumns(code: string) {
@@ -309,8 +314,33 @@ const reopenLater = reopen === '1' ? [mk({
   twd_amount: 300, parts: [M[0], M[1], M[2]], payer_member_id: M[2],
 })] : [];
 
+/* 實-12　長帳本。⚠️ 排在所有既有 `mk()` 之後——插在前面會把既有的 id 整組往後推 */
+const LONG_TITLES = ['早餐', '午餐', '晚餐', '咖啡', '門票', '計程車', '便利商店', '停車費',
+  '加油', '高速公路', '洗衣', '水果', '宵夜', '纜車', '租車', '行李托運'];
+const longExpenses = (): ExpenseWithSplits[] => !longLedger ? [] : [
+  ...Array.from({ length: 32 }, (_, i) => mk({
+    title: LONG_TITLES[i % LONG_TITLES.length] + (i >= LONG_TITLES.length ? ' 2' : ''),
+    category_emoji: '🍜', expense_date: `2026-03-${String(14 + (i % 5)).padStart(2, '0')}`,
+    twd_amount: 400 + i * 37, payer_member_id: M[i % 4] })),
+  mk({ title: '從機場到飯店的那一段很長很長的接駁巴士車資', category_emoji: '🚌', expense_date: '2026-03-14',
+       twd_amount: 1280, payer_member_id: M[1] }),                        // 名稱 ≥ 20 字
+  mk({ title: '國際通的計程車', category_emoji: '🚕', expense_date: '2026-03-16',
+       payer_member_id: M[2] }),                                           // 金額未定案
+  mk({ title: '幫 Kai 買的暈車藥', category_emoji: '💊', expense_date: '2026-03-15',
+       twd_amount: 180, parts: [M[3]], individual_member_id: M[3], payer_member_id: M[0] }),  // 別人付、只算 Kai
+  mk({ title: 'Sam 自己的防曬乳', category_emoji: '🧴', expense_date: '2026-03-15',
+       twd_amount: 420, parts: [M[2]], individual_member_id: M[2], payer_member_id: M[2] }),  // 自己買給自己的
+  mk({ title: '藥妝店', category_emoji: '🛍️', expense_date: '2026-03-17', twd_amount: 1500,
+       expense_type: 'individual', parts: [M[0], M[2]], indiv: { [M[0]]: 600, [M[2]]: 900 },
+       payer_member_id: M[2] }),                                           // 各付各的
+  mk({ title: '當場清掉的咖啡', category_emoji: '☕', expense_date: '2026-03-17',
+       twd_amount: 240, payer_member_id: M[0], settled_on_spot: true }),   // 當場結清：不列
+];
+const longList = longExpenses();
+
 export const expenses: ExpenseWithSplits[] =
-  reopen != null ? [...reopenBase, ...reopenLater]
+  longLedger ? longList
+  : reopen != null ? [...reopenBase, ...reopenLater]
   : selfPending ? [...baseExpenses, selfPendingExpense()]
   : allSelf ? allSelfExpenses
   : fillRemainder ? [fillRemainderExpense]

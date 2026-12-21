@@ -535,7 +535,8 @@ describe('AB　breakdownFor：四行組成', () => {
     expect(b.sharedN).toBe(1);
     /* 回傳的是 0，不是 undefined／不存在——畫面才畫得出「0 筆 $ 0」 */
     expect(Object.keys(b).sort()).toEqual(
-      ['due', 'each', 'eachN', 'fronted', 'frontedN', 'paid', 'paidN',
+      /* 實-12　多一個 `items`（每一行是哪幾筆）；既有的鍵與數字都沒變 */
+      ['due', 'each', 'eachN', 'fronted', 'frontedN', 'items', 'paid', 'paidN',
        'self', 'selfN', 'shared', 'sharedN', 'sponsor', 'sponsorHeld',
        'sponsorHeldN', 'sponsorN']);
   });
