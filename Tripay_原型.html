@@ -783,6 +783,9 @@ html.dev .ui .s00wrap{min-height:calc(100dvh - var(--devbar-h,54px))}
 .ui .partlist .ps{font-size:var(--fs-tag);color:var(--gr)}
 .ui .partlist b{white-space:nowrap;font-weight:600;color:var(--md);font-variant-numeric:tabular-nums;text-align:right}
 .ui .partlist .pltot{border-bottom:0}
+/* 原-12b　明細的每一筆點了進那一筆的編輯：整列可點、列高 ≥ 44（列尾不加指示，同 S-03 消費列） */
+.ui .partlist .pl:not(.pltot){min-height:var(--h-tap);align-items:center}
+.ui .partlist button.pl{width:100%;text-align:left;font:inherit;letter-spacing:inherit}
 .ui .partlist .pltot .pt{grid-column:1/3;font-weight:600}
 .ui .bar .bk{font-size:var(--fs-body);font-weight:600;color:var(--wi)}
 .ui .bar .ttl{font-size:var(--fs-body);font-weight:600;color:var(--md)}
@@ -1054,6 +1057,10 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
       <div class="t" style="margin-top:10px">示範資料（原-12 計算依據用）</div>
       <div class="row" id="s05data">
         <button data-f="t1">濟州島（預設）</button><button data-f="tlong">長帳本（一起分 33 筆）</button>
+      </div>
+      <div class="t" style="margin-top:10px">行程狀態（原-12b：已封存時明細不能點）</div>
+      <div class="row" id="s05st">
+        <button data-ts="planned">結算前</button><button data-ts="settled">已結算</button><button data-ts="archived">已封存</button>
       </div></div>
   </div>
   <div><p class="cnt">編號清單 · 30 項</p><div class="idx" id="idx-s05"></div></div>
@@ -3252,6 +3259,19 @@ function loadExp(id) {
   const e = expsOf(store.s03Trip).find(x => x.id === id);
   g = e ? JSON.parse(JSON.stringify(e)) : blankExp();
 }
+/* 打開一筆的編輯。S-03 消費列與 S-05 計算依據明細（原-12b）共用這一支，不另寫第二條路 */
+function openExpEdit(id) {
+  loadExp(id); g._edit = true; renderS04();
+  document.getElementById('s04').scrollIntoView({behavior:'smooth',block:'start'});
+}
+/* 原-12b　從結算頁打開的編輯：儲存或關掉之後回到結算頁，原本展開的那一行仍展開（store.s05part 沒動） */
+function backToS05(m) {
+  renderS05();
+  if (document.documentElement.classList.contains('dev')) { devScreen = 's05'; renderDevBar(); }
+  const row = m && document.querySelector(`#scr-s05 [data-partrow="${m}"][aria-expanded="true"]`);
+  const el = row || document.getElementById('s05');
+  el.scrollIntoView({ block: 'start' });
+}
 
 function renderS04() {
   if (!g) g = blankExp();
@@ -3532,10 +3552,14 @@ function partListHTML(t, L, fmt, key) {
     if (key === 'fronted' || key === 'self' || !e.payer) return `${n} 人分`;
     return `${esc(nm(e.payer))} 付・${n} 人分`;
   };
-  return `<div class="partlist" data-partlist="${key}">${L.items.map(({ e, v }) => `<div class="pl">
+  /* 原-12b　點一筆＝打開那一筆的編輯（跟 S-03 消費列同一個 openExpEdit）。
+     已結算仍可點（畫面地圖：點擊仍可編輯，重新計算）；已封存唯讀，連可點的樣子都不給 */
+  const can = statusOf(t) !== 'archived';
+  const tag = can ? 'button' : 'div';
+  return `<div class="partlist" data-partlist="${key}">${L.items.map(({ e, v }) => `<${tag} class="pl"${can ? ` data-plexp="${e.id}"` : ''}>
       <span class="pd">${md(e.date)}</span>
       <span class="pt"><span class="pn">${esc(e.title)}</span><span class="ps">${who(e)}</span></span>
-      <b class="money">${fmt(v)}</b></div>`).join('')}
+      <b class="money">${fmt(v)}</b></${tag}>`).join('')}
     <div class="pl pltot"><span class="pt">${L.items.length} 筆加起來</span><b class="money">${fmt(L.sum)}</b></div></div>`;
 }
 
@@ -3664,6 +3688,8 @@ function renderS05() {
   h += `<div id="s05toast"></div>`;
   $('#scr-s05').innerHTML = h;
   document.querySelectorAll('#s05rig button').forEach(x => x.classList.toggle('on', x.dataset.p === store.s05));
+  const st5 = t.status === 'settled' || t.status === 'archived' ? t.status : 'planned';
+  document.querySelectorAll('#s05st button').forEach(x => x.classList.toggle('on', x.dataset.ts === st5));
 }
 /* 代墊比例：某人付掉的錢佔整趟的比例。用來預選中心人，也用來判斷要不要提示 */
 function prepaidShare(tid) {
@@ -3829,7 +3855,7 @@ Object.assign(INDEX, {
     ['S-05-8','標記付清','op',''],
     ['S-05-9','已付清標記','st',''],
     ['S-05-10','查看計算依據','st','折疊，批三補'],
-    ['S-05-11','人話淨額','st','<b>改（#24-4）</b>：補上<b>對象</b>——由多筆轉帳組成時全部列出。<b>改（原-12）</b>：跟正式網站 <code>SettleBreakdown</code> 同一張卡——他幫大家先付的／一起分的／各付各的／（贊助兩行）／差額／自己買給自己的。筆數 ≥ 1 的行整列可點，在那一行正下方展開那幾筆（日期／名稱＋誰付・幾人分／這個人分到多少），最後一行「N 筆加起來」等於那一行；同一張卡一次只展開一行，筆數 0 與差額不可點'],
+    ['S-05-11','人話淨額','st','<b>改（#24-4）</b>：補上<b>對象</b>——由多筆轉帳組成時全部列出。<b>改（原-12）</b>：跟正式網站 <code>SettleBreakdown</code> 同一張卡——他幫大家先付的／一起分的／各付各的／（贊助兩行）／差額／自己買給自己的。筆數 ≥ 1 的行整列可點，在那一行正下方展開那幾筆（日期／名稱＋誰付・幾人分／這個人分到多少），最後一行「N 筆加起來」等於那一行；同一張卡一次只展開一行，筆數 0 與差額不可點。<b>改（原-12b）</b>：明細的每一筆整列可點（列高 ≥ 44），打開那一筆的編輯（跟 S-03 消費列同一個開啟函式）；儲存或關掉回到這裡、原本那一行仍展開。已封存不可點'],
     ['S-05-12','Excel 正負號提醒','del','已移除（#24-5）：那是四趟重謄期間為 Rozi 對帳加的，一般使用者不知道在講什麼。重謄已完成，`驗收基準表.md` 裡有寫'],
     ['S-05-13','四欄明細表','del','已移除（原-12）：併進 S-05-11 每人卡片——正式網站實作-AC 已拿掉四欄表，原型跟上'],
     ['S-05-14','空表說明','st',''],
@@ -3894,6 +3920,16 @@ document.addEventListener('click', ev => {
   const pr = t.closest('[data-partrow]');
   if (pr) { const o = store.s05part || (store.s05part = {}), k = pr.dataset.part, id = pr.dataset.partrow;
     o[id] = o[id] === k ? null : k; renderS05(); return; }
+  /* 原-12b　明細的一筆 → 那一筆的編輯（同 S-03 的 openExpEdit），記住從哪張卡來 */
+  const px = t.closest('[data-plexp]');
+  if (px) { const mem = px.closest('[data-member]');
+    openExpEdit(px.dataset.plexp); g._from = { scr: 's05', member: mem ? mem.dataset.member : null };
+    if (document.documentElement.classList.contains('dev')) { devScreen = 's04'; renderDevBar(); window.scrollTo({ top: 0 }); }
+    return; }
+  /* 原-12b　原型控制：行程狀態（已封存時明細唯讀） */
+  const rs5 = t.closest('#s05st button');
+  if (rs5) { const tr = tripOf(store.s03Trip); tr.status = rs5.dataset.ts;
+    renderS03(); renderS03d(); renderS05(); return; }
 
   // S-03
   if (t.closest('#s03demorate')) {
@@ -3936,8 +3972,7 @@ document.addEventListener('click', ev => {
     document.getElementById('s03d').scrollIntoView({behavior:'smooth',block:'start'}); return; }
   if (t.closest('#s03dback')) { document.getElementById('s03').scrollIntoView({behavior:'smooth',block:'start'}); return; }
   const ee = hit('data-editexp');
-  if (ee) { loadExp(ee.dataset.editexp); g._edit = true; renderS04();
-    document.getElementById('s04').scrollIntoView({behavior:'smooth',block:'start'}); return; }
+  if (ee) { openExpEdit(ee.dataset.editexp); return; }
 
   // S-04
   const pa = hit('data-pay');      if (pa) { g.pay = pa.dataset.pay; renderS04(); return; }
@@ -3966,7 +4001,7 @@ document.addEventListener('click', ev => {
     /* Phase 2 A「不用還」沿用贊助：帳單裡標成贊助＝主卡人自己吸收，不算任何人要還 */
     if (k === 'sponsor' && g.cardId) applyCardDefaults(g);
     renderS04(); return; }
-  if (t.closest('#s04cancel') || t.closest('#s04x')) { g = blankExp(); renderS04(); return; }
+  if (t.closest('#s04cancel') || t.closest('#s04x')) { const f = g && g._from; g = blankExp(); renderS04(); if (f) backToS05(f.member); return; }
   if (t.closest('#s04save')) { saveExpense(); return; }
 
   // S-05
@@ -4000,7 +4035,7 @@ function saveExpense() {
   if (cm) removeFromOtherStatements(g.id, t.id);
   const list = expsOf(cm ? t.id : store.s03Trip);
   const idx = list.findIndex(x => x.id === g.id);
-  const rec = JSON.parse(JSON.stringify(g)); delete rec._edit; delete rec._partsOpen;
+  const rec = JSON.parse(JSON.stringify(g)); delete rec._edit; delete rec._partsOpen; delete rec._from;
   if (idx >= 0) list[idx] = rec; else list.push(rec);
 
   let msg;
@@ -4013,9 +4048,12 @@ function saveExpense() {
     else msg = '已存。';
   }
   if (cm) msg = msg.replace(/^已存。/, `已存，記在 ${t.name}。`);
+  const from = g._from;
   g = blankExp();
   renderS04(); renderS03(); renderS03d(); renderS05();
   if (typeof renderP2 === 'function') renderP2();
+  /* 原-12b　從結算頁來的：回結算頁，提示也出在那裡 */
+  if (from) { backToS05(from.member); toast('#s05toast', msg); return; }
   toast('#s04toast', msg, 'S-04-36');   // §4 四種存檔提示
 }
 
