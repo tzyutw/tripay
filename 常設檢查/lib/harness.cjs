@@ -128,6 +128,11 @@ const SCAN = [
   { q: 'screen=s05&settle=hub',            name: 'S-05 結算（中心人模式）', expand: ['查看計算依據'] },
   { q: 'screen=s06',                       name: 'S-06 分享頁', expand: ['總花費', '查看計算依據'] },
   { q: 'screen=s06&member=0',              name: 'S-06 分享頁・某人的帳' },
+  /* 實-12　計算依據每一行可展開明細：展開狀態要被掃到（點開最長的「一起分的」33 筆） */
+  { q: 'screen=s05&ledger=long',           name: 'S-05 計算依據展開某一行（長帳本）', expand: ['查看計算依據'],
+    steps: [{ sel: '[data-settle-row] .partrow[data-part="shared"]' }] },
+  { q: 'screen=s06&ledger=long',           name: 'S-06 計算依據展開某一行（長帳本）', expand: ['查看計算依據'],
+    steps: [{ sel: '[data-settle-row] .partrow[data-part="shared"]' }] },
   { q: 'screen=s07',                       name: 'S-07 設定' },
 ];
 
