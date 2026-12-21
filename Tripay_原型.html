@@ -755,6 +755,35 @@ html.dev .ui .s00wrap{min-height:calc(100dvh - var(--devbar-h,54px))}
 .ui [data-settle-row]{border-bottom:1px solid #F5F6F3}
 .ui [data-settle-row]:last-child{border-bottom:0}
 .ui [data-settle-row] .detailrow{border-bottom:0}
+/* 原-12　計算依據每人卡片（同 src/index.css 的 .netcard／.partsline／.diffline／.selfline），
+   加上「每一行可以點開」：整列 ≥44px、右邊 20px chevron-down 裸 icon（工作色），展開轉朝上。
+   筆數 0 的行與差額留同寬的空位，金額才會對齊。 */
+.ui .netcard{background:#fff;border:1px solid var(--ln);border-radius:var(--r-base);padding:9px 10px}
+.ui .netrow{display:flex;align-items:center;gap:8px}
+.ui .netwho{margin-top:5px;font-size:var(--fs-sub);color:var(--gr);line-height:1.7}
+.ui .netcard .detailparts{padding:2px 0 0;gap:0}
+.ui .detailparts>div.partsline{display:block;height:1px;background:var(--ln);margin:5px 0 4px}
+.ui .detailparts>div.partrow,.ui .detailparts>button.partrow{display:grid;grid-template-columns:1fr auto auto 20px;gap:8px;
+  align-items:center;min-height:var(--h-tap);width:100%;text-align:left;font-size:var(--fs-sub);color:var(--gr)}
+.ui .detailparts>.partrow.selfline{grid-template-columns:1fr auto auto auto 20px;padding-left:10px}
+.ui .detailparts>.diffline>b{color:var(--md);font-weight:700}
+.ui .detailparts>.selfline>b{color:var(--gr);font-weight:500}
+.ui .detailparts>.selfline>em{font-style:normal;font-size:var(--fs-tag);color:var(--gr);
+  border:1px solid var(--ln);border-radius:var(--r-base);padding:1px 5px;white-space:nowrap}
+.ui .partrow .chv{display:flex;align-items:center;justify-content:center;width:20px;height:20px;color:var(--w)}
+.ui .partrow .chv svg{transition:transform .15s}
+.ui .partrow[aria-expanded="true"] .chv svg{transform:rotate(180deg)}
+/* 直接掛在 .detailparts 底下：要蓋掉 `.ui .detailparts>div`（0,2,1）的三欄 grid */
+.ui .detailparts>div.partlist{display:block;margin:0 0 6px;padding:2px 0 2px 10px;border-left:2px solid var(--ln)}
+.ui .partlist .pl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;
+  padding:6px 0;border-bottom:1px solid #F5F6F3;font-size:var(--fs-sub);color:var(--md)}
+.ui .partlist .pd{color:var(--gr);font-size:var(--fs-tag);font-variant-numeric:tabular-nums}
+.ui .partlist .pt{min-width:0;display:flex;flex-direction:column}
+.ui .partlist .pn{overflow-wrap:anywhere}
+.ui .partlist .ps{font-size:var(--fs-tag);color:var(--gr)}
+.ui .partlist b{white-space:nowrap;font-weight:600;color:var(--md);font-variant-numeric:tabular-nums;text-align:right}
+.ui .partlist .pltot{border-bottom:0}
+.ui .partlist .pltot .pt{grid-column:1/3;font-weight:600}
 .ui .bar .bk{font-size:var(--fs-body);font-weight:600;color:var(--wi)}
 .ui .bar .ttl{font-size:var(--fs-body);font-weight:600;color:var(--md)}
 
@@ -1021,6 +1050,10 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
       <div class="row" id="s05rig">
         <button data-p="pending">未結算</button><button data-p="check">檢查層</button>
         <button data-p="partial">部分付清</button><button data-p="done">全員付清</button>
+      </div>
+      <div class="t" style="margin-top:10px">示範資料（原-12 計算依據用）</div>
+      <div class="row" id="s05data">
+        <button data-f="t1">濟州島（預設）</button><button data-f="tlong">長帳本（一起分 33 筆）</button>
       </div></div>
   </div>
   <div><p class="cnt">編號清單 · 30 項</p><div class="idx" id="idx-s05"></div></div>
@@ -1880,7 +1913,7 @@ let mode = 'anno';
    互動照常，只是把稿件元素（徽章、右側清單、稿頭、章節標題）全部藏起來。 */
 const DEV_SCREENS = [['s00','登入'],['s01','首頁'],['s02','建立行程'],['s02b','編輯行程'],
   ['s02c','成員識別'],['s03','行程頁'],['s03more','⋯ 選單'],['s03b','分享／刪除'],['s03d','篩選'],
-  ['s04','記一筆'],['s05','結算'],['s06','分享頁'],['s07','設定']];
+  ['s04','記一筆'],['s05','結算'],['s05long','結算・長帳本'],['s06','分享頁'],['s07','設定']];
 let devScreen = 's03';
 /* #31-3 真機模式一次只顯示一個畫面，返回鍵原本點了完全沒反應——
    使用者點了沒反應就會再點幾次，這很可能就是「一直點」的來源。
@@ -1894,7 +1927,8 @@ function renderDevBar() {
       <button id="devmin">${document.documentElement.classList.contains('devmin') ? '展開清單' : '收起清單'}</button>
      </div>
      <div class="list">${DEV_SCREENS.map(([id,nm]) =>
-       `<button data-dev="${id}" class="${id===devScreen?'on':''}">${nm}</button>`).join('')}</div>`;
+       `<button data-dev="${id}" class="${(id==='s05long' ? devScreen==='s05' && store.s03Trip==='tlong'
+         : id===devScreen && !(id==='s05' && store.s03Trip==='tlong'))?'on':''}">${nm}</button>`).join('')}</div>`;
   document.querySelectorAll('.scr').forEach(el => el.classList.toggle('devon', el.id === devScreen));
   // 切換器的高度會隨「收起清單」與換行而變，量出來給版面用
   const bar = $('#devbar');
@@ -1915,8 +1949,11 @@ document.addEventListener('click', ev => {
   if (ev.target.closest('#devmin')) {
     document.documentElement.classList.toggle('devmin'); renderDevBar(); return; }
   const d = ev.target.closest('[data-dev]');
-  if (d) { devScreen = d.dataset.dev; renderDevBar();
-    window.scrollTo({ top: 0 }); return; }
+  if (d) {
+    /* 原-12　「結算・長帳本」＝結算頁換成長帳本示範資料；離開時換回濟州島 */
+    if (d.dataset.dev === 's05long') { useS05Fixture('tlong'); devScreen = 's05'; }
+    else { if (store.s03Trip === 'tlong') useS05Fixture('t1'); devScreen = d.dataset.dev; }
+    renderDevBar(); window.scrollTo({ top: 0 }); return; }
   // 真機模式下的返回鍵：走產品上該去的地方
   if (document.documentElement.classList.contains('dev')) {
     // 返回與關閉在真機模式下是同一件事：離開這一頁，回到它的上一層
@@ -2251,7 +2288,53 @@ store.s03Cur = 'TWD';       // #17-3 幣別切換
 /* Phase 2 A：帳單（kind='statement'）沿用行程的資料形狀（D1），所以 S-03／S-04／S-05／S-06
    查得到它就能直接重用。帳單存在 store.statements，S-01 的旅遊列表不讀這裡（S-01-12）。 */
 const tripOf = id => store.trips.find(x => x.id === id) || store.realTrips.find(x => x.id === id)
-  || (store.statements || []).find(x => x.id === id);
+  || (store.statements || []).find(x => x.id === id) || (store.fixtureTrips || []).find(x => x.id === id);
+
+/* 原-12　結算頁「計算依據」的長帳本示範資料。**不放進 S-01 的任何行程清單**
+   （只有 S-05 的原型控制與真機模式「結算・長帳本」切得到），其他畫面的預設樣子不受影響。
+   要覆蓋：一起分 ≥ 30 筆、某人某一行 0 筆（阿明沒幫大家付過；Alex 沒有各付各的）、
+   ≥ 20 字的長名稱、沒有 emoji 的成員（Alex）、一筆待填（不能出現在任何明細）、
+   一筆「只算一個人」而且是別人付的（幫阿明買的暈車藥 → 阿明的「各付各的」）、
+   一筆自己買給自己的、一筆當場結清的（不列）。 */
+store.fixtureTrips = [
+  { id:'tlong', name:'2026 沖繩長帳本', start:'2026-06-01', end:'2026-06-06', status:'active', tone:null,
+    currency:'JPY', members:[m('🐵','Rozi',1),m('','Alex'),m('🐱','小美'),m('🍋','阿明')],
+    toneSeq:4, pays:['現金','信用卡'], usedPays:{} },
+];
+function longExpenses() {
+  const t = store.fixtureTrips[0], M = t.members.map(x => x.id);
+  const names = [['機場巴士','🚌'],['早餐','🍳'],['租車','🚗'],['加油','⛽'],['午餐','🍜'],['水族館門票','🎡'],
+    ['晚餐','🍜'],['超市','🛍️'],['停車費','🚗'],['咖啡','☕'],['海灘陽傘','🏖️'],['燒肉','🍖'],['冰淇淋','🍦'],
+    ['伴手禮','🛍️'],['民宿第一晚','🏠'],['民宿第二晚','🏠'],['民宿第三晚','🏠'],['浮潛','🤿'],['居酒屋','🍶'],
+    ['便利商店','🛍️'],['首里城門票','🎡'],['拉麵','🍜'],['高速公路','🚗'],['早午餐','🍳'],['塔可飯','🍛'],
+    ['啤酒','🍺'],['甜點','🍰'],['沖繩麵','🍜'],['夜市','🍢'],['洗衣','🧺'],['機場午餐','🍜'],['行李托運','🧳']];
+  const payers = [M[0],M[0],M[1],M[0],M[2],M[0],M[1],M[0],M[2],M[0],M[0],M[1]];
+  const list = names.map(([title, emoji], i) => exp({ title, emoji,
+    date:`2026-06-0${1 + Math.floor(i * 6 / names.length)}`, twdAmt:String(300 + (i * 337) % 2600),
+    pay: i % 3 ? '信用卡' : '現金', type:'shared', parts:M, payer:payers[i % payers.length] }));
+  return list.concat([
+    exp({ title:'美麗海水族館門口排隊時買的黑糖刨冰和兩杯芒果冰沙', emoji:'🍧', date:'2026-06-03',
+          twdAmt:'960', pay:'現金', type:'shared', parts:M, payer:M[1] }),          // ≥ 20 字
+    exp({ title:'國際通的計程車', emoji:'🚕', date:'2026-06-04', pay:'現金',
+          type:'shared', parts:M, payer:M[2] }),                                   // 待填：任何明細都不能出現
+    exp({ title:'幫阿明買的暈車藥', emoji:'💊', date:'2026-06-02', twdAmt:'180', pay:'現金',
+          type:'single', parts:[M[3]], payer:M[0] }),                              // 別人付、只算阿明 → 各付各的
+    exp({ title:'小美自己的防曬乳', emoji:'🧴', date:'2026-06-02', twdAmt:'420', pay:'現金',
+          type:'single', parts:[M[2]], payer:M[2] }),                              // 自己買給自己的
+    exp({ title:'藥妝店', emoji:'🛍️', date:'2026-06-05', twdAmt:'1500', pay:'信用卡', type:'individual',
+          parts:[M[0],M[2]], indiv:{ [M[0]]:'600', [M[2]]:'900' }, payer:M[2] }),  // 各付各的（各自金額）
+    exp({ title:'當場清掉的咖啡', emoji:'☕', date:'2026-06-05', twdAmt:'240', pay:'現金',
+          type:'shared', parts:M, payer:M[0], onSpot:true }),                      // 當場結清：不列
+  ]);
+}
+function useS05Fixture(id) {
+  if (id === 'tlong' && !store.expenses.tlong) store.expenses.tlong = longExpenses();
+  store.s03Trip = id;
+  store.s05 = id === 'tlong' ? 'partial' : 'pending';
+  store.s05open = id === 'tlong'; store.s05part = {};
+  render();
+  document.querySelectorAll('#s05data button').forEach(x => x.classList.toggle('on', x.dataset.f === id));
+}
 const expsOf = id => store.expenses[id] || (store.expenses[id] = []);
 
 /* 行程現金匯率：外幣 ÷ 台幣。沒設定回 null */
@@ -3401,6 +3484,98 @@ function settleTrip(tid, modeOverride, hubOverride) {
   return { net, tx, S };
 }
 
+/* ═══ 原-12　結算頁「計算依據」：每人一張卡，每一行點了展開明細 ═══
+   卡片照 `src/components/shared/SettleBreakdown.tsx`（實作-AC，Rozi 拍板）：
+   行的順序、文字、`−$ 0` 不出現、筆數 0 的行照樣顯示、贊助兩行只在有贊助時出現、
+   「自己買給自己的」在差額下面灰字＋「不進結算」。
+   分組規則照 `SettlementPage.tsx` 的 `breakdownFor()` 抄，**不自己發明**。
+   每一行的金額**就是它那幾筆明細加起來**（同一個迴圈收集），「N 筆加起來」必然等於那一行。 */
+function breakdownOf(S, id) {
+  const t = S.t, z = () => ({ sum: 0, items: [] });
+  const r = { fronted: z(), shared: z(), each: z(), sponsor: z(), sponsorHeld: z(), self: z() };
+  const add = (L, e, v) => { L.sum += v; L.items.push({ e, v }); };
+  /* 排序跟行程頁（S-03 expenseGroups）同一個：日期由新到舊，同一天依記錄時間由新到舊 */
+  const order = [...S.list].sort((a, c2) => c2.date.localeCompare(a.date) || (c2.created || 0) - (a.created || 0));
+  for (const e of order) {
+    const c = calc(e, t);
+    /* 金額未定案（待填）的那一筆不列——結算本來就跳過它 */
+    if (c.twdPending) continue;
+    const mine = isSelfPaid(e);
+    /* 他幫大家先付的：他付的、不是 personal、不是當場結清、不是贊助、不是自己買給自己的；金額＝整筆台幣 */
+    if (!e.onSpot && !e.personal && !e.sponsor && e.payer === id && !mine) add(r.fronted, e, c.twdTotal);
+    let share = c.shares[id];
+    /* 原型的 calc() 對 personal 不產生分攤（沒有參與者）；正式網站的 calc 會把整筆算在付款人頭上。
+       這裡補成正式網站的樣子，只影響「自己買給自己的」那一行（它不進結算） */
+    if (share == null && e.personal && e.payer === id) share = c.twdTotal;
+    /* 分到 0 元的那一筆、當場結清的那一筆不列 */
+    if (share == null || share === 0 || e.onSpot) continue;
+    if (mine) add(r.self, e, share);
+    else if (e.sponsor) {
+      add(r.sponsor, e, -share);
+      if (e.payer === id) add(r.sponsorHeld, e, c.twdTotal);
+    }
+    else if (e.type === 'single' || e.type === 'individual') add(r.each, e, -share);
+    else add(r.shared, e, -share);
+  }
+  return r;
+}
+/* `−$ 0` 不准出現（同 SettleBreakdown 的 signedAmt） */
+const signedAmt = v => (v < 0 ? `−${money(-v)}` : money(v));
+/* 贊助折抵是替你抵掉的錢，正數帶 `+`（同 SettleBreakdown） */
+const plusAmt = v => (v > 0 ? `+${money(v)}` : signedAmt(v));
+
+function partListHTML(t, L, fmt, key) {
+  const nm = id => (t.members.find(x => x.id === id) || {}).name || '';
+  const who = e => {
+    const n = (e.parts || []).length || 1;
+    /* 付款人就是他自己的兩行，不用再寫誰付 */
+    if (key === 'fronted' || key === 'self' || !e.payer) return `${n} 人分`;
+    return `${esc(nm(e.payer))} 付・${n} 人分`;
+  };
+  return `<div class="partlist" data-partlist="${key}">${L.items.map(({ e, v }) => `<div class="pl">
+      <span class="pd">${md(e.date)}</span>
+      <span class="pt"><span class="pn">${esc(e.title)}</span><span class="ps">${who(e)}</span></span>
+      <b class="money">${fmt(v)}</b></div>`).join('')}
+    <div class="pl pltot"><span class="pt">${L.items.length} 筆加起來</span><b class="money">${fmt(L.sum)}</b></div></div>`;
+}
+
+function settleBreakdownHTML(t, tx, net, S) {
+  const open = store.s05part || (store.s05part = {});
+  return `<div class="gap">${t.members.map((m, i) => {
+    const v = net[m.id] ?? 0, r = breakdownOf(S, m.id);
+    const mine = tx.filter(x => x.from === m.id || x.to === m.id);
+    /* 差額 ＝ 上面幾行加起來（各行已帶正負號），三行真的加得起來 */
+    const diff = r.fronted.sum + r.shared.sum + r.each.sum + r.sponsor.sum + r.sponsorHeld.sum;
+    const row = (key, label, fmt, cls) => {
+      const L = r[key], n = L.items.length, on = open[m.id] === key;
+      const inner = `<span>${label}</span><i>${n} 筆</i><b class="money">${fmt(L.sum)}</b>${key === 'self' ? '<em>不進結算</em>' : ''}`;
+      /* 筆數 0：不可點、沒有箭頭（點了也沒東西，不要假裝可以按） */
+      if (!n) return `<div class="partrow ${cls}" data-part="${key}">${inner}<span class="chv"></span></div>`;
+      return `<button class="partrow ${cls}" data-part="${key}" data-partrow="${m.id}" aria-expanded="${on}">${inner}<span class="chv">${ic('down', 20)}</span></button>`
+        + (on ? partListHTML(t, L, fmt, key) : '');
+    };
+    return `<div class="netcard" data-settle-row data-member="${m.id}" data-diff="${diff}">
+      <div class="netrow">
+        ${avatarHTML(m, i, 28)}
+        <span style="flex:1;font-size:var(--fs-body);font-weight:600">${esc(m.name)}</span>
+        <span class="money" style="font-size:var(--fs-money);font-weight:600;color:${v > 0 ? 'var(--in)' : v < 0 ? 'var(--out)' : 'var(--gr)'}">${
+          v > 0 ? `可以拿回 ${money(v)}` : v < 0 ? `要給出 ${money(-v)}` : '剛好打平'}</span></div>
+      ${mine.length ? `<div class="netwho">${mine.map(x => x.from === m.id
+          ? `<div>給 ${esc(t.members.find(y => y.id === x.to).name)} <span class="money inline">${money(x.amount)}</span></div>`
+          : `<div>${esc(t.members.find(y => y.id === x.from).name)} 給你 <span class="money inline">${money(x.amount)}</span></div>`).join('')}</div>` : ''}
+      <div class="detailparts">
+        ${row('fronted', '他幫大家先付的', signedAmt, '')}
+        ${row('shared', '一起分的', signedAmt, '')}
+        ${row('each', '各付各的', signedAmt, '')}
+        ${r.sponsor.items.length ? row('sponsor', '贊助折抵', plusAmt, '') : ''}
+        ${r.sponsorHeld.items.length ? row('sponsorHeld', '代收要發出去', signedAmt, '') : ''}
+        <div class="partsline"></div>
+        <div class="partrow diffline"><span>差額</span><i></i><b class="money">${signedAmt(diff)}</b><span class="chv"></span></div>
+        ${row('self', '自己買給自己的', signedAmt, 'selfline')}
+      </div>
+    </div>`; }).join('')}</div>`;
+}
+
 function renderS05() {
   const { net, tx, S } = settleTrip(store.s03Trip), t = S.t;
   const bill = t.kind === 'statement';   // Phase 2 A：帳單換掉旅遊用語，旅遊行程一字不動
@@ -3453,51 +3628,9 @@ function renderS05() {
       + b('S-05-7', `<div>${transferView(t, tx, { withClear: true })}</div>`)
       + b('S-05-10', `<button class="detailtoggle" id="s05detail">查看計算依據 ${ic(store.s05open ? 'up' : 'down', 16)}</button>`)
       + (store.s05open ? `<div class="fld">
-          ${b('S-05-11', `<div class="gap">${t.members.map(m => { const v = net[m.id];
-            const mine = tx.filter(x => x.from === m.id || x.to === m.id);
-            return `<div style="background:#fff;border:1px solid var(--ln);border-radius:var(--r-base);padding:9px 10px">
-              <div style="display:flex;align-items:center;gap:8px">
-                ${avatarHTML(m, t.members.indexOf(m), 28)}
-                <span style="flex:1;font-size:var(--fs-body);font-weight:600">${esc(m.name)}</span>
-                <span class="money" style="font-size:var(--fs-money);font-weight:600;color:${v>0?'var(--in)':v<0?'var(--out)':'var(--gr)'}">${
-                  v>0?`可以拿回 ${money(v)}`:v<0?`要給出 ${money(-v)}`:'剛好打平'}</span></div>
-              ${mine.length ? `<div style="margin-top:5px;font-size:var(--fs-sub);color:var(--gr);line-height:1.7">${
-                mine.map(x => x.from === m.id
-                  ? `給 ${nmText(t, x.to)} <span class="money inline">${money(x.amount)}</span>`
-                  : `${nmText(t, x.from)} 給你 <span class="money inline">${money(x.amount)}</span>`).join('<br>')}</div>` : ''}
-            </div>`; }).join('')}</div>`)}
-          ${b('S-05-13', `<div style="margin-top:9px;background:#fff;border:1px solid var(--ln);border-radius:var(--r-base);overflow:hidden">
-            <div class="detailhd"><span>成員</span><span>實際付出</span><span>應分攤</span><span>差額</span></div>
-            ${/* 🔴 實作-T-4　把「應分攤」拆成組成。
-                  Rozi：「應該要看得到怎麼算出來的細節，例如第一段四人均分的費用，
-                  第二段是幫人代墊、被代墊的費用」——原本這張表只給結果不給組成。
-                  ⚠️ 只是把既有的計算攤開，**不改任何算式**。
-                  「他先付出去的」排除 personal（自己的那幾筆沒有人分攤，
-                  算進來的話「實際付出 − 應分攤 = 差額」就對不上）。 */''}
-            ${t.members.map(m => { const v = net[m.id];
-              let shared=0, sharedN=0, named=0, namedN=0, paid=0, paidN=0;
-              for (const e of S.list) {
-                const c = calc(e, t);
-                /*  是共用形狀上的旗標，不是 type（type 只有 shared／individual／single） */
-                if (!e.onSpot && !e.personal && e.payer === m.id && !c.twdPending) { paid += c.twdTotal; paidN++; }
-                const sh = c.shares[m.id];
-                if (sh == null || sh === 0 || e.onSpot) continue;
-                if (e.type === 'single' || e.type === 'individual') { named += sh; namedN++; }
-                else { shared += sh; sharedN++; }
-              }
-              const due = shared + named;
-              const sg = x => x < 0 ? `−${money(-x)}` : money(x);
-              return `<div data-settle-row data-member="${m.id}" data-shared="${shared}" data-named="${named}"
-                  data-due="${due}" data-paid="${paid}" data-diff="${v}">
-                <div class="detailrow tnum"><span style="font-family:var(--sans);display:flex;align-items:center;gap:4px;min-width:0">${avatarHTML(m, t.members.indexOf(m), 20)}<span>${esc(m.name)}</span></span>
-                  <span>${paid.toLocaleString()}</span><span>${due.toLocaleString()}</span>
-                  <span style="color:${v>=0?'var(--in)':'var(--out)'}">${v>=0?'+':''}${v.toLocaleString()}</span></div>
-                <div class="detailparts">
-                  ${sharedN ? `<div><span>一起分的</span><i>${sharedN} 筆</i><b class="money">${sg(shared)}</b></div>` : ''}
-                  ${namedN ? `<div><span>指名算他的</span><i>${namedN} 筆</i><b class="money">${sg(named)}</b></div>` : ''}
-                  ${paidN ? `<div><span>他先付出去的</span><i>${paidN} 筆</i><b class="money">−${money(paid)}</b></div>` : ''}
-                </div></div>`; }).join('')}
-          </div>`)}
+          ${/* 🔴 原-12　計算依據改成跟正式網站 `SettleBreakdown.tsx` 同一張卡（實作-AC），
+                原本的「人話淨額」卡（S-05-11）＋四欄表（S-05-13）合成一張；每一行點了展開明細 */''}
+          ${b('S-05-11', settleBreakdownHTML(t, tx, net, S))}
           ${b('S-05-14', `<p class="hint">待填的筆不進結算，所以這裡的數字可能小於總花費</p>`)}
         </div>` : '')
       + b('S-05-15', `<div class="btnrow"><span class="btn qt">重新計算</span><span class="btn">${bill ? '封存帳單' : '封存行程'}</span></div>`);
@@ -3696,9 +3829,9 @@ Object.assign(INDEX, {
     ['S-05-8','標記付清','op',''],
     ['S-05-9','已付清標記','st',''],
     ['S-05-10','查看計算依據','st','折疊，批三補'],
-    ['S-05-11','人話淨額','st','<b>改（#24-4）</b>：補上<b>對象</b>——由多筆轉帳組成時全部列出'],
+    ['S-05-11','人話淨額','st','<b>改（#24-4）</b>：補上<b>對象</b>——由多筆轉帳組成時全部列出。<b>改（原-12）</b>：跟正式網站 <code>SettleBreakdown</code> 同一張卡——他幫大家先付的／一起分的／各付各的／（贊助兩行）／差額／自己買給自己的。筆數 ≥ 1 的行整列可點，在那一行正下方展開那幾筆（日期／名稱＋誰付・幾人分／這個人分到多少），最後一行「N 筆加起來」等於那一行；同一張卡一次只展開一行，筆數 0 與差額不可點'],
     ['S-05-12','Excel 正負號提醒','del','已移除（#24-5）：那是四趟重謄期間為 Rozi 對帳加的，一般使用者不知道在講什麼。重謄已完成，`驗收基準表.md` 裡有寫'],
-    ['S-05-13','四欄明細表','st','實際付出／應分攤／差額'],
+    ['S-05-13','四欄明細表','del','已移除（原-12）：併進 S-05-11 每人卡片——正式網站實作-AC 已拿掉四欄表，原型跟上'],
     ['S-05-14','空表說明','st',''],
     ['S-05-15','重新計算／封存','st',''],
     ['S-05-16','慶祝畫面','op','全站唯一 orchestrated moment。<b>改（#25-2）</b>：原本是兩個圖形交叉淡入淡出，看不到「摺」這個動作，而且無限迴圈——結算完成只會發生一次，重播會把它降格成裝飾。<br>改成三拍、總長 1.4s、<b>只播一次</b>：①字線沿中央摺線收攏 ②帳單本體沿同一條摺線對摺（用 scaleX，不是用 opacity 代替）③紙飛機描線飛出，緩動改 <code>cubic-bezier(.4,0,.9,.4)</code> 加速離開。原本沒有語意的紅虛線改成飛行軌跡殘影，留在原地淡到 .35。<br>結束停在「飛機停在右上、帳單已不在」，不是空白；<code>prefers-reduced-motion:reduce</code> 直接呈現該畫面'],
@@ -3754,6 +3887,13 @@ document.addEventListener('click', ev => {
   }
   const rg5 = t.closest('#s05rig button');
   if (rg5) { store.s05 = rg5.dataset.p; renderS05(); return; }
+  /* 原-12　示範資料：濟州島（預設）／長帳本（一起分 33 筆、有人沒 emoji、有一筆待填） */
+  const rf5 = t.closest('#s05data button');
+  if (rf5) { useS05Fixture(rf5.dataset.f); return; }
+  /* 原-12　計算依據的行：同一張卡一次只展開一行，再點一次收合；不同人的卡各自獨立 */
+  const pr = t.closest('[data-partrow]');
+  if (pr) { const o = store.s05part || (store.s05part = {}), k = pr.dataset.part, id = pr.dataset.partrow;
+    o[id] = o[id] === k ? null : k; renderS05(); return; }
 
   // S-03
   if (t.closest('#s03demorate')) {
