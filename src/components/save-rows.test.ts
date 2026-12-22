@@ -352,3 +352,30 @@ describe('U-①　外幣總額空白時不可以把外幣當台幣', () => {
     expect(c.shares[M[1]]).toBe(414);
   });
 });
+
+/* 🔴 修-12　存檔路徑：游標還在欄位裡（沒觸發離開）就按存檔，也要先四捨五入。
+   斷言的是**送出去的 row**，不是畫面。 */
+describe('修-12　整數欄打小數點，存進去的是四捨五入後的整數', () => {
+  it('台幣 150.5 → twd_amount 151（不是 1505、不是 150.5）', () => {
+    const { row } = build(form({ twdAmt: '150.5' }), noRate);
+    expect(row.twd_amount).toBe(151);
+  });
+  it('台幣 150.4 → 150；150. → 150；1,234.56 → 1235', () => {
+    expect(build(form({ twdAmt: '150.4' }), noRate).row.twd_amount).toBe(150);
+    expect(build(form({ twdAmt: '150.' }), noRate).row.twd_amount).toBe(150);
+    expect(build(form({ twdAmt: '1,234.56' }), noRate).row.twd_amount).toBe(1235);
+  });
+  it('韓元外幣 20000.6 → foreign_amount 20001', () => {
+    expect(build(form({ forAmt: '20000.6' }), noRate).row.foreign_amount).toBe(20001);
+  });
+  it('各自金額用台幣填 300.5 → split_amount 301', () => {
+    const { splitRows } = build(form({ kind: 'individual', twdAmt: '901', fillCur: 'TWD',
+      indiv: { [M[0]]: '300.5', [M[1]]: '300', [M[2]]: '300' } }), noRate);
+    expect(splitRows.find(r => r.member_id === M[0])!.split_amount).toBe(301);
+  });
+  it('兩位小數的外幣（美元）不受影響：12.34 照存', () => {
+    const t = { ...tripOf(noRate), currency: 'USD' } as TripWithMembers;
+    const { row } = buildRows(form({ forAmt: '12.34' }), t, members, { tripId: 't1', userId: 'u1' });
+    expect(row.foreign_amount).toBe(12.34);
+  });
+});

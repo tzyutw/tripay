@@ -14,7 +14,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { getCurrencySymbol } from '@/lib/currencies';
 import { md, weekday, firstGrapheme } from '@/lib/format';
-import { parseAmount, formatAmount, caretAfterFormat } from '@/lib/amount';
+import { parseAmount, formatAmount, caretAfterFormat, roundWholeAmount } from '@/lib/amount';
 import { decimalsFor } from '@/lib/currencyTable';
 import { calc, tripRate } from '@/lib/summary';
 import type { ExpenseCalc } from '@/lib/summary';
@@ -153,6 +153,11 @@ function AmountInput({ id, value, decimals, className, placeholder, onChange, ar
           if (document.activeElement === el) { try { el.setSelectionRange(pos, pos); } catch { /* 不支援就算了 */ } }
         });
       }}
+      /* 🔴 修-12　整數欄離開時四捨五入（`150.5`→`151`）。打字當下不動，數字才不會併進整數 */
+      onBlur={() => {
+        if (decimals !== 0 || !value.includes('.')) return;
+        onChange(roundWholeAmount(value));
+      }}
     />
   );
 }
@@ -256,6 +261,19 @@ export function formToExpense(f: FormState, parts: string[]) {
  * 這個函式就是那一段。算式一律取自 `calc()`，**不在這裡另寫一套**——
  * 畫面顯示的數字與存進去的數字若不是同一段程式算的，早晚會差一塊錢而沒人發現。
  */
+/**
+ * 🔴 修-12　整數欄（台幣一律是；外幣看 `decimalsFor()`）四捨五入。
+ * 各自金額：填台幣 → 整數；填外幣 → 跟外幣欄同一個規則。兩位小數的欄位原樣不動。
+ */
+export function roundWholeFields(f: FormState, forDecimals: 0 | 2): FormState {
+  const forWhole = forDecimals === 0;
+  const indivWhole = f.fillCur === 'FOR' ? forWhole : true;
+  const indiv: Record<string, string> = {};
+  for (const [id, v] of Object.entries(f.indiv)) indiv[id] = indivWhole ? roundWholeAmount(v) : v;
+  return { ...f, twdAmt: roundWholeAmount(f.twdAmt),
+           forAmt: forWhole ? roundWholeAmount(f.forAmt) : f.forAmt, indiv };
+}
+
 export function buildRows(
   f: FormState,
   trip: TripWithMembers,
@@ -266,6 +284,9 @@ export function buildRows(
   splitRows: Record<string, unknown>[];
   c: ExpenseCalc;
 } {
+  /* 🔴 修-12　存檔前把整數欄四捨五入。游標還在欄位裡就按存檔（沒觸發離開）也一樣，
+     不准把 `150.5` 當 `1505` 或 `150.5` 存進去 */
+  f = roundWholeFields(f, decimalsFor(trip.currency));
   const parts = partsOfForm(f);
   const c = calc(formToExpense(f, parts) as never, trip, members);
   const sign = f.sponsor ? -1 : 1;

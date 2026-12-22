@@ -1,12 +1,11 @@
 # 常設 C3 的白名單（一行一個 glob）。**每一節指令開工時換成那一節的範圍。**
-# 目前這份是「實-12 結算頁計算依據可展開明細＋明細點一筆進編輯」那一節的範圍。
+# 目前這份是「修-12 整數金額欄打小數點改四捨五入；計算依據明細加列尾 ›」那一節的範圍。
+src/lib/amount.ts
+src/lib/amount.test.ts
+src/components/ExpenseFormSheet.tsx
+src/components/save-rows.test.ts
 src/components/shared/SettleBreakdown.tsx
-src/pages/SettlementPage.tsx
-src/pages/SettlementPage.test.tsx
-src/pages/SettlementPage.items.test.ts
 src/index.css
-src/test/harness/fixtures.ts
-實作_實12計算依據明細測試.cjs
-實作_每人卡片測試.cjs
-實作_計算依據四行測試.cjs
-常設檢查/**
+Tripay_原型.html
+實作_修12整數金額小數點測試.cjs
+常設檢查/C03_白名單.txt
