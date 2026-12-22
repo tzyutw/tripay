@@ -71,13 +71,16 @@ function PartList({ t, part, items, fmt, onOpen }: {
           <span className="pd">{md(x.date)}</span>
           <span className="pt"><span className="pn">{x.title}</span><span className="ps">{who(x)}</span></span>
           <b className="money">{fmt(x.amount)}</b>
+          {/* 🔴 修-12　可以點進編輯才有列尾 `›`（全站列尾同一個：next 16px、裸 icon）；
+              不可點的留同寬空位，金額才跟上面那一行對齊 */}
+          <span className="chv">{onOpen && <Icon name="next" size={16} />}</span>
         </>);
         return onOpen
           ? <button key={x.id} type="button" className="pl" data-plexp={x.id} onClick={() => onOpen(x.id)}>{inner}</button>
           : <div key={x.id} className="pl">{inner}</div>;
       })}
       <div className="pl pltot"><span className="pt">{items.length} 筆加起來</span>
-        <b className="money">{fmt(sum)}</b></div>
+        <b className="money">{fmt(sum)}</b><span className="chv" /></div>
     </div>
   );
 }
