@@ -89,6 +89,36 @@ describe('修-6　iOS 橡皮筋曲線', () => {
   });
 });
 
+describe('修-13　點一下不是下拉', () => {
+  /** 送一次 touchmove，回傳這次有沒有被攔（被攔＝iOS 會取消那一次點擊） */
+  const move = (el: HTMLElement, y: number) => {
+    const e = new Event('touchmove', { bubbles: true, cancelable: true });
+    (e as unknown as { touches: { clientY: number }[] }).touches = [{ clientY: y }];
+    act(() => { el.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+
+  it('手指往下抖 1～5px：不攔、整頁不動、放開也不重畫', async () => {
+    const onRefresh = vi.fn();
+    const el = mount(onRefresh);
+    act(() => { touch(el, 'touchstart', 0); });
+    for (const y of [1, 3, 5]) expect(move(el, y), `${y}px 不得攔`).toBe(false);
+    expect(pullNow()).toBe(0);
+    await act(async () => { touch(el, 'touchend', 5); });
+    expect(screen.queryByTestId('ind'), '不得出現下拉指示器').toBeNull();
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('反向：真的往下拉還是要攔，而且拉回來一點也不會中途放掉', () => {
+    const el = mount(() => {});
+    act(() => { touch(el, 'touchstart', 0); });
+    expect(move(el, 6)).toBe(true);
+    expect(move(el, 30)).toBe(true);
+    expect(move(el, 3)).toBe(true);
+    expect(pullNow()).toBe(3);
+  });
+});
+
 describe('修-7　轉太久要講話', () => {
   it('10 秒沒回應：停止轉圈、跳「現在連不上網路」、中止那個請求', async () => {
     let signal: AbortSignal | undefined;
