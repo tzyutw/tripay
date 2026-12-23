@@ -52,7 +52,7 @@ const num = t => Number(String(t).replace(/[^\d-]/g, '')) * (/[−-]/.test(Strin
     self: Number(n.dataset.self), each: Number(n.dataset.each),
     fronted: Number(n.dataset.fronted), sponsor: Number(n.dataset.sponsor ?? 0),
     held: Number(n.dataset.sponsorheld ?? 0),
-    parts: [...n.querySelectorAll('.detailparts > div')].map(d => ({
+    parts: [...n.querySelectorAll('.detailparts > :is(div, button)')].map(d => ({
       /* 分隔線那一列沒有 span／i／b，先濾掉；「差額」不是四行之一，也濾掉 */
       label: (d.querySelector('span') || {}).textContent,
       n: (d.querySelector('i') || {}).textContent,
@@ -161,7 +161,7 @@ const num = t => Number(String(t).replace(/[^\d-]/g, '')) * (/[−-]/.test(Strin
         const overScroll = scrollers.filter(el => el.scrollWidth > el.clientWidth + 1)
           .map(el => (el.className || '').toString().slice(0, 18));
         const bad = [];
-        for (const row of document.querySelectorAll('.detailparts > div')) {
+        for (const row of document.querySelectorAll('.detailparts > :is(div, button)')) {
           const rr = row.getBoundingClientRect();
           for (const ch of row.children)
             if (ch.getBoundingClientRect().right > rr.right + 0.5)

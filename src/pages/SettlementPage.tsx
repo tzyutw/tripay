@@ -11,11 +11,13 @@ import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense } from '@/lib/summary';
 import { money, memberLabel, firstGrapheme } from '@/lib/format';
-import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, guardedWrite } from '@/lib/messages';
+import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, guardedWrite } from '@/lib/messages';
+import { settlementView } from '@/lib/settlementView';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
 import TransferView from '@/components/shared/TransferView';
 import SettleBreakdown from '@/components/shared/SettleBreakdown';
+import ExpenseFormSheet from '@/components/ExpenseFormSheet';
 import type { TripWithMembers, SettlementItem, ExpenseWithSplits } from '@/types/database';
 import Avatar from '@/components/shared/Avatar';
 import { MemberTag } from '@/components/shared/Avatar';
@@ -59,11 +61,26 @@ export interface Breakdown {
      不是付款人時為 0，整行不顯示。 */
   sponsorHeld: number; sponsorHeldN: number;
   due: number;                       // 應分攤 ＝ shared + self + each
+  /* 🔴 實-12　每一行是哪幾筆（計算依據點開的明細）。**在累加金額的同一個地方記下**，
+     所以「清單加總＝那一行」是結構上保證的，不是事後對出來的。 */
+  items: BreakdownItems;
 }
+/** 明細的一筆。`amount` 就是那一行**累加進去的同一個數**（未加正負號），畫面再照那一行的格式顯示 */
+export interface BreakdownItem {
+  id: string; title: string; date: string; created: number;
+  payer: string | null; n: number; amount: number;
+}
+export interface BreakdownItems {
+  fronted: BreakdownItem[]; shared: BreakdownItem[]; each: BreakdownItem[];
+  sponsor: BreakdownItem[]; sponsorHeld: BreakdownItem[]; self: BreakdownItem[];
+}
+const emptyItems = (): BreakdownItems =>
+  ({ fronted: [], shared: [], each: [], sponsor: [], sponsorHeld: [], self: [] });
 export const EMPTY_BREAKDOWN: Breakdown = {
   shared: 0, sharedN: 0, self: 0, selfN: 0, each: 0, eachN: 0,
   paid: 0, paidN: 0, fronted: 0, frontedN: 0,
   sponsor: 0, sponsorN: 0, sponsorHeld: 0, sponsorHeldN: 0, due: 0,
+  items: emptyItems(),
 };
 
 /**
@@ -92,9 +109,15 @@ export function breakdownFor(
   let shared = 0, sharedN = 0, self = 0, selfN = 0, each = 0, eachN = 0;
   let paid = 0, paidN = 0, fronted = 0, frontedN = 0;
   let sponsor = 0, sponsorN = 0, sponsorHeld = 0, sponsorHeldN = 0;
+  const items = emptyItems();
   for (const e of expenses) {
     const c = calc(e, trip, trip.trip_members);
-    const mine = isSelfPaid(e, toSharedExpense(e, trip.trip_members));
+    const se = toSharedExpense(e, trip.trip_members);
+    const mine = isSelfPaid(e, se);
+    /** 實-12　記進明細：與累加的那一行**同一個數** */
+    const it = (amount: number): BreakdownItem => ({
+      id: e.id, title: e.title, date: e.expense_date, created: se.created ?? 0,
+      payer: e.payer_member_id, n: (se.parts ?? []).length || 1, amount });
     /* 「他付出去的」＝**代別人墊的**。`personal`（自己的）那幾筆沒有任何人分攤，
        算進來的話 `實際付出 − 應分攤` 就對不上 `差額`（實測差 300，就是那一筆）。 */
     /* ⚠️ 贊助**不算「他付出去的」**：它的 `twd_amount` 是負數（錢是進來的，
@@ -105,13 +128,13 @@ export function breakdownFor(
       paid += c.twdTotal; paidN += 1;
       /* 🔴 AC-2　他自己買給自己的那幾筆**不算幫大家墊**——錢左手換右手，
          對誰欠誰一點影響都沒有。 */
-      if (!mine) { fronted += c.twdTotal; frontedN += 1; }
+      if (!mine) { fronted += c.twdTotal; frontedN += 1; items.fronted.push(it(c.twdTotal)); }
     }
     const share = c.shares[id];
     /* 分攤是 0 的**這一筆**不算一段——「指名算他的 1 筆 $ 0」讀起來像壞掉。
        ⚠️ 這是針對單筆，不是針對整行：整行為 0 時仍然要顯示（AB-2，Rozi 拍板）。 */
     if (share == null || share === 0 || e.settled_on_spot) continue;
-    if (mine) { self += share; selfN += 1; }
+    if (mine) { self += share; selfN += 1; items.self.push(it(share)); }
     /* 🔴 贊助**先攔下來**，不要併進「一起分的」，而且**拆成兩行**（AD-2，B 案）：
          ① `sponsor`     他被抵掉的那一份（`-share`，正的）
          ② `sponsorHeld` 他若是收下贊助的那個人，那筆替大家收的錢（`twdTotal`，負的）
@@ -119,18 +142,21 @@ export function breakdownFor(
           四人差額加總會變成 50,000 而不是 0（實測過）。
        ⚠️ 這只是把既有的 `shares`／`twdTotal` 換一個位置呈現，**沒有改任何計算**。 */
     else if (e.is_sponsor) {
-      sponsor += -share; sponsorN += 1;
-      if (e.payer_member_id === id) { sponsorHeld += c.twdTotal; sponsorHeldN += 1; }
+      sponsor += -share; sponsorN += 1; items.sponsor.push(it(-share));
+      if (e.payer_member_id === id) { sponsorHeld += c.twdTotal; sponsorHeldN += 1; items.sponsorHeld.push(it(c.twdTotal)); }
     }
-    else if (e.individual_member_id || e.expense_type === 'individual') { each += share; eachN += 1; }
-    else { shared += share; sharedN += 1; }
+    else if (e.individual_member_id || e.expense_type === 'individual') { each += share; eachN += 1; items.each.push(it(share)); }
+    else { shared += share; sharedN += 1; items.shared.push(it(share)); }
   }
+  /* 排序跟行程頁消費列表一樣（`ExpenseGroups`：日期新到舊，同一天後記的在前） */
+  for (const L of Object.values(items) as BreakdownItem[][])
+    L.sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
   /* 應分攤 ＝ 前三行相加。**數值與拆之前逐元相同**，這一節只換呈現不改計算。 */
   /* ⚠️ `due`（應分攤）維持原意＝一起分＋自己買＋各付各的**再加回贊助的負額**，
      這樣拆出贊助之後總額還是與拆之前逐元相同（這一節不准改計算）。 */
   return { shared, sharedN, self, selfN, each, eachN, paid, paidN, fronted, frontedN,
            sponsor, sponsorN, sponsorHeld, sponsorHeldN,
-           due: shared + self + each - sponsor };
+           due: shared + self + each - sponsor, items };
 }
 
 export default function SettlementPage() {
@@ -142,6 +168,8 @@ export default function SettlementPage() {
   const [showDetails,   setShowDetails]   = useState(false);
   const { toast: showToast } = useToast();
   const [showWarnSheet, setShowWarnSheet] = useState(false);
+  /* 實-12　計算依據明細點某一筆 → 打開那一筆的編輯（與行程頁同一個 `ExpenseFormSheet`） */
+  const [editExpenseId, setEditExpenseId] = useState<string | null>(null);
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
@@ -406,18 +434,18 @@ export default function SettlementPage() {
      不准吃 `netFromItems`。Rozi 看到「Ziyu 要給出 $24,192」與上面「大家給 Ning
      $24,209」打架，就是因為差額讀的是**上一次已確認結算**存的凍結值，
      而「實際付出」「應分攤」是即時的。已結算則維持凍結值（那才是對的）。 */
-  const frozen = items.length > 0;
-  const netNow: Record<string, number> = frozen
-    ? Object.fromEntries(t.members.map(m =>
-        [m.id, netFromItems.find(x => x.id === m.id)?.net ?? net[m.id] ?? 0]))
-    : net;
-  const txNow = frozen
-    ? items.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }))
-    : tx;
+  /* 🔴 修-11　凍結值還是即時值由 `settlementView()` 決定（分享頁同一支）。
+     原本是「有凍結的 items 就用凍結值」——「重新計算」之後行程回到 active，
+     那筆 confirmed 還在，於是「給誰多少」一直停在舊結算。 */
+  const view = settlementView(trip.status, settlement ? items : null, preview, t.members.map(m => m.id));
+  const txNow = view.tx;
   /* 已結算之後帳又被改過：即時淨額與凍結值任一人差 > 1 元就算有變動。
      只提示，指向既有的「重新計算」，不新做按鈕。 */
-  const staleSettlement = frozen
-    && t.members.some(m => Math.abs((net[m.id] ?? 0) - (netNow[m.id] ?? 0)) > 1);
+  const staleSettlement = view.stale;
+  /* 實-12　判斷與行程頁 `ExpenseListPage` 同一支（`deriveDisplayStatus`） */
+  const displayNow   = deriveDisplayStatus(trip);
+  const isArchived   = displayNow === 'archived';
+  const isSettledNow = displayNow === 'settled';
 
   const DetailsBlock = showDetails ? (
     <div className="fld">
@@ -425,9 +453,26 @@ export default function SettlementPage() {
           三行算出來的差額是同一個數字——Rozi 抱怨的就是同一張畫面兩個數字打架。
           `tx`（給誰多少）已結算時仍用凍結值，那是真的要照著轉的金額；
           兩者若對不上，上面的 `staleSettlement` 提示會說明。 */}
-      <SettleBreakdown t={t} tx={txNow} net={net} breakdownOf={breakdownOf} />
+      {/* 🔴 實-12　明細點一筆 → 那一筆的編輯。已封存唯讀（同 `ExpenseListPage` 的 `openEdit()`），
+          不傳 `onOpenExpense`，明細就不是按鈕、沒有可點的樣子 */}
+      <SettleBreakdown t={t} tx={txNow} net={net} breakdownOf={breakdownOf}
+        onOpenExpense={isArchived ? undefined : setEditExpenseId} />
       {/* S-05-14。S-05-12（Excel 正負號提醒）已移除 */}
       <p className="hint">待填的筆不進結算，所以這裡的數字可能小於總花費</p>
+      {/* 實-12　同行程頁的掛法（`ExpenseListPage` 的 `ExpenseFormSheet`）。關掉或存檔後
+          留在結算頁：展開狀態在 `SettleBreakdown` 裡，不會因重抓資料被重設 */}
+      {editExpenseId && (
+        <ExpenseFormSheet
+          tripId={tripId!}
+          trip={trip}
+          expenseId={editExpenseId}
+          onClose={(saved?: boolean) => {
+            setEditExpenseId(null);
+            /* 已結算的行程改了帳，結算數字就過期了——同行程頁，講出來但不自動重算 */
+            if (saved && isSettledNow) showToast(MSG_SETTLED_STALE);
+          }}
+        />
+      )}
     </div>
   ) : null;
 
@@ -611,9 +656,7 @@ export default function SettlementPage() {
       {/* S-05-7　與 S-05-28 共用同一份 transferView */}
       <TransferView
         t={t}
-        tx={items.length
-          ? items.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }))
-          : tx}
+        tx={txNow}
         withClear
         clearedIds={clearedIds}
         onClear={x => {
@@ -630,7 +673,7 @@ export default function SettlementPage() {
           **只提示，指向下面既有的「重新計算」**，不新做按鈕。 */}
       {staleSettlement && (
         <p className="note warn" style={{ margin: '0 14px 8px' }}>
-          <Icon name="warn" size={14} />{' '}這次結算之後帳有變動，數字跟現在的帳不一樣了
+          <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
         </p>
       )}
 

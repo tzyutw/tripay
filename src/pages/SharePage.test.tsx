@@ -191,6 +191,7 @@ describe('B-6　S-06 分享頁', () => {
    改版前的 SharePage 有挑（`.eq('status','confirmed')`），SettlementPage 現在也還有。
    ══════════════════════════════════════════════════════════════ */
 describe('G-①　只畫 confirmed 那一次的轉帳', () => {
+  const settledTrip = () => ({ ...(payload.v as { trip: object }).trip, status: 'settled' });
   /* 三筆結算，各 3 個 item——不挑的話會畫成 9 列 */
   const three = {
     settlements: [
@@ -212,7 +213,8 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
   };
 
   it('三筆結算（superseded／confirmed／draft）只畫出 confirmed 那 3 列', async () => {
-    payload.v = { ...(payload.v as object), ...three };
+    /* 修-11　凍結值只在行程是 settled／archived 時才用——這組要驗的是「挑哪一次 confirmed」 */
+    payload.v = { ...(payload.v as object), ...three, trip: settledTrip() };
     await show();
 
     /* **比列數**，不是「有沒有出現某個字串」——重複的時候字串照樣在 */
@@ -228,9 +230,29 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
       expect(got, `畫到了不該畫的結算：${v}`).not.toContain(v);
   });
 
+  it('修-11　行程 active（重新計算之後）即使有 confirmed → 不畫凍結的轉帳', async () => {
+    /* 凍結值刻意與即時值不同（這組假消費的即時轉帳正好是 20,220／17,740／8,720） */
+    payload.v = {
+      ...(payload.v as object),
+      settlements: [{ id: 'now', trip_id: 't1', status: 'confirmed', settled_at: '2026-03-20T00:00:00Z' }],
+      settlement_items: [
+        { id: 'c1', settlement_id: 'now', from_member_id: M[3], to_member_id: M[0], amount: 11111 },
+        { id: 'c2', settlement_id: 'now', from_member_id: M[2], to_member_id: M[0], amount: 22222 },
+      ],
+    };
+    await show();
+    const got = flat();
+    for (const v of ['$11,111', '$22,222'])
+      expect(got, `active 卻畫出凍結的金額：${v}`).not.toContain(v);
+    expect(got, '即時的轉帳要出現').toContain('$20,220');
+    const rows = [...document.querySelectorAll('.rowb')].filter(r => (r.textContent ?? '').includes('→'));
+    expect(rows.length, '即時轉帳要畫出來').toBeGreaterThan(0);
+  });
+
   it('多筆 confirmed 時取 settled_at 最新的', async () => {
     payload.v = {
       ...(payload.v as object),
+      trip: settledTrip(),
       settlements: [
         { id: 'a', trip_id: 't1', status: 'confirmed', settled_at: '2026-03-19T00:00:00Z' },
         { id: 'b', trip_id: 't1', status: 'confirmed', settled_at: '2026-03-21T00:00:00Z' },
