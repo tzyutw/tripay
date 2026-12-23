@@ -25,6 +25,9 @@ export const MSG_TWD_PENDING = '先記著了。補上台幣金額就會算進結
    文案縮短（拿掉「會」）。320px 塞不下時由 CSS 縮成「填一邊就好」。 */
 export const MSG_FILL_ONE = '填一邊就好，另一邊自動換算';
 
+/* 修-11　已結算之後帳又被改過（結算頁與分享頁同一句） */
+export const MSG_SETTLE_CHANGED = '這次結算之後帳有變動，數字跟現在的帳不一樣了';
+
 /* 實作-R-4　已結算的行程改了帳之後。
    **不自動作廢那筆結算、不自動重算**——那會抹掉已經「標記付清」的紀錄，而且不可逆。 */
 export const MSG_SETTLED_STALE = '帳改了。記得到「結算」分頁按「重新計算」';

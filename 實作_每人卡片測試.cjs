@@ -43,11 +43,11 @@ const STALE_HINT = '這次結算之後帳有變動，數字跟現在的帳不一
     avatarsInWho: n.querySelectorAll('.netwho .avatar').length,
     /* ⚠️ 四行的標籤要**排除「差額」那一列**——它不是四行之一，它是三行的結果。
        不排除的話這條會拿五個標籤去比四個，永遠紅，而紅的原因跟實作無關。 */
-    labels: [...n.querySelectorAll('.detailparts > div')]
+    labels: [...n.querySelectorAll('.detailparts > :is(div, button)')]
       .map(d => (d.querySelector('span') || {}).textContent || null)
       .filter(x => x && x !== '差額'),
     /* 條件 3：「差額」要落在第 3 行與第 4 行之間 */
-    order: [...n.querySelectorAll('.detailparts > div')]
+    order: [...n.querySelectorAll('.detailparts > :is(div, button)')]
       .map(d => (d.querySelector('span') || {}).textContent || '(line)'),
     lines: n.querySelectorAll('.partsline').length,
     afterLine: (() => { const l = n.querySelector('.partsline');
@@ -234,11 +234,15 @@ const STALE_HINT = '這次結算之後帳有變動，數字跟現在的帳不一
     `分享頁的四行標籤與結算頁不同：${c6[0] && JSON.stringify(c6[0].labels)}`);
   const ro = await p.evaluate(() => {
     const box = document.querySelector('.detailtoggle').nextElementSibling;
-    return { btn: box.querySelectorAll('button').length, inp: box.querySelectorAll('input').length,
+    /* 🔴 實-12（Rozi 2026-12-21 拍板）：分享頁的計算依據**每一行可以展開明細**（同一支元件），
+       所以展開用的那幾顆 `.partrow` 是允許的按鈕；除此之外仍不准有可操作元素（明細點一筆進編輯只在結算頁） */
+    const btns = [...box.querySelectorAll('button')];
+    return { btn: btns.filter(x => !x.classList.contains('partrow')).length, toggles: btns.length,
+             inp: box.querySelectorAll('input').length,
              a: box.querySelectorAll('a').length, txt: document.body.innerText };
   });
-  console.log(`   分享頁展開區塊：button ${ro.btn}／input ${ro.inp}／a ${ro.a}`);
-  ok(ro.btn === 0 && ro.inp === 0 && ro.a === 0, '分享頁的計算依據區塊裡有可操作元素（A9）');
+  console.log(`   分享頁展開區塊：展開鈕 ${ro.toggles}／其他 button ${ro.btn}／input ${ro.inp}／a ${ro.a}`);
+  ok(ro.btn === 0 && ro.inp === 0 && ro.a === 0, '分享頁的計算依據區塊裡有展開鈕以外的可操作元素（A9，實-12 起展開鈕允許）');
   ok(!ro.txt.includes('標記付清') && !ro.txt.includes('重新計算'), '分享頁出現了「標記付清」或「重新計算」');
   /* 15　文字只能存在於共用元件那一個檔案裡 */
   const files = { settle: 'src/pages/SettlementPage.tsx', share: 'src/pages/SharePage.tsx',
@@ -310,9 +314,9 @@ const STALE_HINT = '這次結算之後帳有變動，數字跟現在的帳不一
   const spTxt = await p.evaluate(() => document.body.innerText);
   const spRows = await p.$$eval('[data-settle-row]', ns => ns.map(n => ({
     m: n.dataset.member,
-    has: [...n.querySelectorAll('.detailparts > div')]
+    has: [...n.querySelectorAll('.detailparts > :is(div, button)')]
       .some(d => (d.querySelector('span') || {}).textContent === '贊助折抵'),
-    amt: (() => { const d = [...n.querySelectorAll('.detailparts > div')]
+    amt: (() => { const d = [...n.querySelectorAll('.detailparts > :is(div, button)')]
       .find(x => (x.querySelector('span') || {}).textContent === '贊助折抵');
       return d ? d.querySelector('b').textContent.trim() : null; })() })));
   console.log(`   贊助折抵：${spRows.map(r => `${r.m} ${r.has ? r.amt : '（無此行）'}`).join('、')}`);
@@ -335,9 +339,9 @@ const STALE_HINT = '這次結算之後帳有變動，數字跟現在的帳不一
   /* 🔴 AD-2　「代收要發出去」**只有收下贊助的那個人**有 */
   const held = await p.$$eval('[data-settle-row]', ns => ns.map(n => ({
     m: n.dataset.member, v: +(n.dataset.sponsorheld ?? 0),
-    has: [...n.querySelectorAll('.detailparts > div')]
+    has: [...n.querySelectorAll('.detailparts > :is(div, button)')]
       .some(d => (d.querySelector('span') || {}).textContent === '代收要發出去'),
-    amt: (() => { const d = [...n.querySelectorAll('.detailparts > div')]
+    amt: (() => { const d = [...n.querySelectorAll('.detailparts > :is(div, button)')]
       .find(x => (x.querySelector('span') || {}).textContent === '代收要發出去');
       return d ? d.querySelector('b').textContent.trim() : null; })() })));
   console.log(`   代收要發出去：${held.map(h => `${h.m} ${h.has ? h.amt : '（無）'}`).join('、')}`);
