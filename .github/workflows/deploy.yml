@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  # 測試版的分支更新之後，手動（或用 API）觸發一次，正式版照樣從 main 建
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,6 +52,34 @@ jobs:
           mkdir -p dist/privacy dist/terms
           cp dist/index.html dist/privacy/index.html
           cp dist/index.html dist/terms/index.html
+
+      # ── 測試版 /tripay/beta/ ──────────────────────────────────────────
+      # 從 BETA_REF 那個分支建，放進同一包一起上架；正式版永遠只來自 main。
+      # 測試版建不起來時不擋正式版：整段 continue-on-error，失敗就只是沒有 beta 資料夾。
+      - name: Checkout beta branch
+        id: beta_src
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: claude/project-thread-p74g1q
+          path: beta-src
+
+      - name: Build beta
+        if: steps.beta_src.outcome == 'success'
+        continue-on-error: true
+        working-directory: beta-src
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          grep -q '/tripay/beta/assets/' dist/index.html
+          rm -f dist/404.html
+          mkdir -p ../dist/beta && cp -r dist/. ../dist/beta/
+          # GitHub Pages 整站只有一份 404.html；在測試版內頁按重新整理時帶回測試版首頁
+          sed -i "s#<head>#<head><script>if(location.pathname.indexOf('/tripay/beta/')===0)location.replace('/tripay/beta/')</script>#" ../dist/404.html
+        env:
+          TRIPAY_BASE: /tripay/beta/
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
