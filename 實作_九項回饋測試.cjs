@@ -278,8 +278,10 @@ const parseRgb = s => (s.match(/\d+/g) || []).slice(0, 3).map(Number);
   });
   const cf = contrast(parseRgb(col.f)), ct = contrast(parseRgb(col.t)), cph = contrast(parseRgb(col.ph));
   console.log(`   外幣 ${col.f}（${cf.toFixed(2)}）｜台幣 ${col.t}（${ct.toFixed(2)}）｜placeholder（${cph.toFixed(2)}）`);
-  ok(cf >= 4.4 && cf <= 4.7, `外幣對比應落在 4.4～4.7，實際 ${cf.toFixed(2)}`);
-  ok(ct >= 17.0, `台幣對比應 ≥17.0，實際 ${ct.toFixed(2)}`);
+  /* 薄荷海（2026-12-23）：要在戶外看得清楚，外幣加深到 7 以上，但仍要比台幣淺一截 */
+  ok(cf >= 7 && cf <= 9, `外幣對比應落在 7～9，實際 ${cf.toFixed(2)}`);
+  ok(ct >= 15, `台幣對比應 ≥15，實際 ${ct.toFixed(2)}`);
+  ok(cph >= 4.5 && cph <= 5.5, `還沒填的 0 應落在 4.5～5.5（看得到、又比填好的淡），實際 ${cph.toFixed(2)}`);
   ok(ct > cf, '台幣必須比外幣深（方向做反也要抓得到）');
   ok(Math.abs(cf - cph) >= 1.8, `外幣有值與 placeholder 只差 ${Math.abs(cf - cph).toFixed(2)}，應 ≥1.8`);
   ok(col.fw === col.tw && col.fz === col.tz && col.fn === col.tn,

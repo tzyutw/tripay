@@ -65,7 +65,7 @@ export default function PaymentMethods({ pays, used, onChange, onBlocked }: Paym
         {pays.map((p, i) => {
           const n = used[p] ?? 0;
           return (
-            <div className="rowb" data-payrow={i} key={p} style={{ padding: '11px 14px' }}>
+            <div className="rowb" data-payrow={i} key={p}>
               <span
                 className="grip"
                 role="button"
@@ -75,14 +75,14 @@ export default function PaymentMethods({ pays, used, onChange, onBlocked }: Paym
               >
                 <Icon name="menu" size={16} />
               </span>
-              <span style={{ flex: 1, fontSize: 'var(--fs-body)', fontWeight: 600 }}>{p}</span>
+              <span style={{ flex: 1, fontSize: 'var(--fs-body)' }}>{p}</span>
               <span style={{ fontSize: 'var(--fs-sub)', color: 'var(--gr)' }}>
                 {n ? `${n} 筆在用` : '還沒用到'}
               </span>
               <button
                 className="rmbtn"
                 aria-label={`移除${p}`}
-                style={{ color: n ? '#CDD3D0' : 'var(--gr)' }}
+                style={{ color: n ? 'var(--fl)' : 'var(--gr)' }}
                 onClick={() => remove(i)}
               >
                 <Icon name="close" size={16} />

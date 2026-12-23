@@ -4,6 +4,7 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { searchCurrencies } from '@/lib/currencies';
 import { Icon } from '@/components/Icon';
+import PlaceMap from '@/components/map/PlaceMap';
 import { calc, tripRate } from '@/lib/summary';
 import { rateDirection, rateColumns, rateFromColumns, type RateDir } from '@/lib/currencyTable';
 import PaymentMethods from '@/components/shared/PaymentMethods';
@@ -570,7 +571,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
         {/* Sheet */}
         <div className="relative bg-white rounded-t-panel shadow-sheet max-h-[93%] flex flex-col animate-sheet-up">
           {/* Drag bar */}
-          <div className="w-9 h-1 bg-[#D0CBC5] rounded-chip mx-auto mt-3 flex-shrink-0" />
+          <div className="sheetgrab" />
 
           {/* Header */}
           <div className="px-5 pt-4 pb-0 flex items-center justify-between flex-shrink-0">
@@ -585,15 +586,15 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
           {/* Scrollable body */}
           {/* `tripform`：這個捲動區已經有 20px 左右內距，裡面的 `.fld` 不要再加 14px
               ——雙重內距會讓同一頁出現 350 與 322 兩種寬度（實作-T-5）。 */}
-          <div className="tripform flex-1 overflow-y-auto scrollbar-hide px-5 pt-4 pb-0">
-
+          <div className="tripform flex-1 overflow-y-auto scrollbar-hide px-5 pt-3 pb-0">
+            <PlaceMap name={name} currency={currency} />
 
             {/* S-02b-14　行程名稱。**兩頁同一個名字**「這趟叫什麼？」
                 （Rozi 2026-09-06：「編輯行程的介面應該跟建立新行程的欄位一致」——
                 同一個欄位在兩頁叫兩個名字，是最容易讓人以為在改不同東西的寫法）。
                 頁面標題不動：建立頁維持「這趟去哪？」、編輯頁維持「編輯行程」。 */}
             <div className="mb-5">
-              <label className="block text-sub font-bold text-md tracking-wide mb-2 req">
+              <label className="block text-body text-md mb-1 req">
                 這趟叫什麼？
               </label>
               <input
@@ -602,7 +603,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                 value={name}
                 onChange={e => { setName(e.target.value); setErrors(ev => ({ ...ev, name: '' })); }}
                 placeholder="例如：沖繩四人行 ☀️"
-                className="w-full px-[14px] bg-white rounded-base border-[1.5px] border-[#E4DFD9] text-input text-ink placeholder-gr outline-none focus:border-w transition-colors"
+                className="w-full"
               />
               {errors.name && <p className="text-tag text-out mt-1">{errors.name}</p>}
             </div>
@@ -613,7 +614,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
 
             {/* Currency */}
             <div className="mb-5">
-              <label className="block text-sub font-bold text-md tracking-wide mb-2 req">當地幣別</label>
+              <label className="block text-body text-md mb-1 req">當地幣別</label>
               <button
                 ref={currencyBtnRef}
                 onClick={() => setShowCurrency(v => {
@@ -621,15 +622,15 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                   if (!v) requestAnimationFrame(() => currencyInputRef.current?.focus());
                   return !v;
                 })}
-                className="fieldh w-full px-[14px] bg-white rounded-base border-[1.5px] border-[#E4DFD9] text-left text-input text-ink flex items-center justify-between"
+                className="fieldh w-full text-left text-input text-ink flex items-center justify-between"
               >
                 <span>{currency}</span>
-                <span className="text-gr text-sm">▾</span>
+                <Icon name="down" size={16} className="text-gr" />
               </button>
               {errors.currency && <p className="text-tag text-out mt-1">{errors.currency}</p>}
               {showCurrency && (
-                <div className="mt-2 bg-white rounded-base border border-[#E4DFD9] max-h-52 overflow-y-auto scrollbar-hide">
-                  <div className="p-3 border-b border-[#E4DFD9]">
+                <div className="mt-2 bg-white rounded-base border border-ln max-h-52 overflow-y-auto scrollbar-hide">
+                  <div className="p-3 border-b border-ln">
                     {/* **禁止 autofocus**：它綁的是「元素被放進 DOM」，不是「使用者要編輯」。
                         只要有任何一次重繪把它插回畫面，瀏覽器就再聚焦一次——
                         手機上就是鍵盤關掉又跳出來。改由使用者按下「幣別」時才 focus。 */}
@@ -639,7 +640,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                       value={currencySearch}
                       onChange={e => setCurrencySearch(e.target.value)}
                       placeholder="搜尋幣別名稱或代碼"
-                      className="w-full px-3 bg-[#F5F4F2] rounded-base text-input outline-none"  /* 常設 C5：原本 text-sm（14px），iOS 聚焦會整頁放大 */
+                      className="w-full"  /* 常設 C5：原本 text-sm（14px），iOS 聚焦會整頁放大 */
                     />
                   </div>
                   {filteredCurrencies.map(c => (
@@ -652,7 +653,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                            不是依幣別預先擺好的，所以沒有「換邊」這回事。 */
                         setShowCurrency(false); setCurrencySearch('');
                       }}
-                      className={`w-full px-4 py-[11px] text-left text-body flex items-center justify-between hover:bg-[#F5F4F2] ${c.code === currency ? 'text-w font-bold' : 'text-ink'}`}
+                      className={`w-full px-4 py-[11px] text-left text-body flex items-center justify-between hover:bg-pl ${c.code === currency ? 'text-w font-bold' : 'text-ink'}`}
                     >
                       <span>{c.code} · {c.name}</span>
                       <span className="text-gr text-sm">{c.symbol}</span>
@@ -702,14 +703,14 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
 
             {/* Members */}
             <div className="mb-5">
-              <label className="block text-sub font-bold text-md tracking-wide mb-1 req">誰一起去？</label>
+              <label className="block text-body text-md mb-1 req">誰一起去？</label>
               {!isEdit && prefill && members.length > 0 && (
                 <p className="text-tag text-w mb-3 -mt-2">
                   已帶入原本那趟的成員與幣別，可以改
                 </p>
               )}
 
-              <div className="flex flex-col gap-2">
+              <div className="gap">
                 {members.map((m, i) => {
                   const used = m.id ? (memberUsage[m.id] ?? 0) : 0;
                   return (
@@ -749,9 +750,9 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                         onClick={() => inline.begin(`m:${i}`)}
                       />
                     )}
-                    <span className="flex-1 text-input font-semibold text-ink">{m.name}</span>
+                    <span className="flex-1 text-input text-ink">{m.name}</span>
                     {myMemberIdx === i && (
-                      <span className="text-tag font-bold text-w bg-w/10 px-2 py-[2px] rounded-chip">這是我</span>
+                      <span className="text-tag font-bold text-w bg-pl px-2 py-[2px] rounded-chip">這是我</span>
                     )}
                     <button
                       onClick={e => { e.stopPropagation(); removeMember(i); }}
@@ -759,7 +760,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                       title={used > 0 ? '這位已經有消費紀錄，不能移除' : '移除'}
                       /* tap44：24×24 的圖形不變，用透明 ::after 把可點區撐到 44×44。
                          ⚠️ 不要放大圖示本身，也不要把 border box 撐大——那會把同一列的內容擠掉。 */
-                      className={`tap44 text-sm ml-1 w-6 h-6 flex items-center justify-center ${used > 0 ? 'text-[#D8D2CC] cursor-not-allowed' : 'text-gr'}`}
+                      className={`tap44 text-sm ml-1 w-6 h-6 flex items-center justify-center ${used > 0 ? 'text-fl cursor-not-allowed' : 'text-gr'}`}
                     >
                       {/* 實作-S-2　這裡原本是**文字字元**當 icon（樣子由系統字體決定、
                           大小跟字級走），違反 `Icon.tsx` 開頭那條規則，換成 Feather 的 close。
@@ -777,7 +778,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
 
               {/* Add member inline form */}
               {addingMember ? (
-                <div className="mt-3 bg-white rounded-base p-3 border border-[#E4DFD9]">
+                <div className="subform">
                   <p className="text-sub font-bold text-md mb-2">加一個人</p>
                   {/* 原型 S-02-15（`Tripay_原型.html:1207–1213`）這一塊**只有**
                       標題＋名字輸入框＋取消／加進來，**沒有頭像**。
@@ -791,19 +792,19 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                     onChange={e => setNewMemberName(e.target.value.slice(0, 10))}
                     onKeyDown={e => e.key === 'Enter' && addMember()}
                     placeholder="叫什麼名字？"
-                    className="w-full px-3 bg-[#F5F4F2] rounded-base text-input text-ink outline-none mb-3"  /* 常設 C5：原本 text-body（15px） */
+                    className="w-full mb-3"  /* 常設 C5：原本 text-body（15px） */
                   />
                   <div className="flex gap-2">
                     <button
                       onClick={() => setAddingMember(false)}
-                      className="flex-1 h-10 rounded-base border-[1.5px] border-[#E4DFD9] text-md text-sm font-bold"
+                      className="btn gh flex-1"
                     >
                       取消
                     </button>
                     <button
                       onClick={addMember}
                       disabled={!newMemberName.trim()}
-                      className="flex-1 h-10 rounded-base bg-w text-white text-sm font-bold disabled:opacity-45"
+                      className="btn flex-1"
                     >
                       加進來
                     </button>
@@ -813,7 +814,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
                 <button
                   ref={memberAddRef}
                   onClick={() => setAddingMember(true)}
-                  className="mt-3 w-full h-11 rounded-base border-[1.5px] border-dashed border-[#C8BFB8] text-md text-sm font-semibold flex items-center justify-center gap-2"
+                  className="addrow"
                 >
                   <Icon name="add" size={16} /> 新增成員
                 </button>
@@ -851,19 +852,18 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
           {/* Action buttons */}
           {/* Y-1　這張 sheet 是 fixed inset-0，這一列就貼在視窗最下緣——
               沒有安全區時維持 32px（不改既有外觀），有瀏海的機型才往下多留。 */}
-          <div className="px-5 pt-[14px] flex gap-[10px] flex-shrink-0 border-t border-black/[0.05]"
+          <div className="px-5 pt-[14px] flex gap-[10px] flex-shrink-0"
                style={{ paddingBottom: 'calc(32px + var(--sab))' }}>
             <button
               onClick={onClose}
-              className="flex-1 h-[50px] bg-white text-w rounded-base border-[1.5px] border-w text-body font-bold active:scale-[0.97] transition-transform duration-100"
+              className="btn gh flex-1 active:scale-[0.97] transition-transform duration-100"
             >
               取消
             </button>
             <button
               onClick={handleSubmit}
               disabled={mutation.isPending}
-              className="flex-1 h-[50px] bg-w text-white rounded-base text-body font-bold active:scale-[0.97] transition-transform duration-100 disabled:opacity-60"
-              style={{ boxShadow: '0 3px 14px rgba(124,45,18,0.36)' }}
+              className="btn flex-1 active:scale-[0.97] transition-transform duration-100"
             >
               {mutation.isPending ? '儲存中…' : isEdit ? '儲存' : '出發！'}
             </button>

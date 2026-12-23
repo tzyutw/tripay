@@ -102,7 +102,7 @@ const SUB   = '可能已經被刪掉了，或這個連結已經失效。';
   console.log(`   .rmbtn ::after ${rm && rm.aw}×${rm && rm.ah}｜color=${rm && rm.color}`);
   ok(rm !== null, '找不到「還沒用到」那一列的移除鈕，這條等於沒驗');
   ok(rm && rm.aw >= 44 && rm.ah >= 44, `.rmbtn 可點區 ${rm && rm.aw}×${rm && rm.ah}，應 ≥44`);
-  ok(rm && rm.color === 'rgb(106, 121, 128)', `.rmbtn color=${rm && rm.color}，應為 var(--gr)`);
+  ok(rm && rm.color === 'rgb(67, 87, 94)', `.rmbtn color=${rm && rm.color}，應為 var(--gr)`);
 
   /* ── 5 「自己的」三種情況 ──────────────────────────────────────────── */
   await go('screen=s03');
@@ -111,7 +111,7 @@ const SUB   = '可能已經被刪掉了，或這個連結已經失效。';
     for (const row of document.querySelectorAll('.exprow')) {
       const title = row.querySelector('.t') ? row.querySelector('.t').textContent.trim() : '';
       const pills = [...row.querySelectorAll('.pill')].map(x => ({
-        t: x.textContent.trim(), bg: getComputedStyle(x).backgroundColor }));
+        t: x.textContent.trim(), bg: getComputedStyle(x).backgroundColor, fg: getComputedStyle(x).color }));
       if (pills.length) out[title] = pills;
     }
     return out;
@@ -132,9 +132,11 @@ const SUB   = '可能已經被刪掉了，或這個連結已經失效。';
      ⚠️ 指令寫「與『各付各的』那顆相同（灰，非藍）」——但**「各付各的」實際上是藍的**
      （`pill ind`）。以括號裡的「灰，非藍」為準，對照組改用同為 `pill gr` 的「當場就清了」。 */
   const grey = (spot.find(x => x.t === '當場就清了') || {}).bg;
+  /* 換裝後標籤不再有底色塊，靠字色分 */
+  const greyFg = (spot.find(x => x.t === '當場就清了') || {}).fg;
   const blue = (badges['藥妝店'] || []).find(x => x.t === '各付各的');
   ok(!!grey, '找不到「當場就清了」那顆當灰色對照，這條等於沒驗');
-  ok(!!blue && blue.bg !== grey, '「各付各的」竟然與灰色同色？對照組失效');
+  ok(!!blue && blue.fg !== greyFg, '「各付各的」竟然與灰色同色？對照組失效');
   for (const [name, arr] of [['紀念品', own], ['阿明的計程車', hist]]) {
     const pill = arr.find(x => x.t === '自己的');
     ok(pill && pill.bg === grey, `${name} 的「自己的」底色 ${pill && pill.bg}，應與「各付各的」相同（灰）`);

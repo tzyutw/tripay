@@ -5,6 +5,7 @@
    **只改顯示順序，不動任何計算。**
    逐字對齊 Tripay_原型.html 的 expenseGroups()／expenseRow()。 */
 import { money, dayLabel } from '@/lib/format';
+import { localToday } from '@/lib/tripDays';
 import type { SharedSummary, SharedExpense, SharedCalc, MoneyOpts } from './types';
 import { MemberTag } from './Avatar';
 
@@ -100,7 +101,7 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
   const parts0 = e.parts ?? [];
   const cantSplit = !pend && !S.readonly && parts0.length > 0
     && parts0.every(id => c.shares?.[id] == null);
-  const cls = `exprow${pend || cantSplit ? ' pend' : ''}`;
+  const cls = `exprow rt-row${pend || cantSplit ? ' pend' : ''}`;
   /* 封存態的列**維持不可編輯**（決策 B），但點下去要有話講——
      現在完全沒反應，跟壞掉分不出來。 */
   if (readonly)
@@ -129,11 +130,15 @@ export default function ExpenseGroups({ S, readonly, money: mo, onEdit, onReadon
       arr ? arr.push(e) : groups.set(k, [e]);
     });
 
+  /* 一站一天。`data-day` 給封皮的路線捲過來用；「今天」只在旅途中才標 */
+  const today = S.readonly ? '' : localToday();
   return (
     <>
       {[...groups.entries()].map(([label, arr]) => (
         <div key={label}>
-          <div className="sec">{label}</div>
+          <div className={`sec rt-stn${arr[0].date === today ? ' rt-now' : ''}`} data-day={arr[0].date}>
+            {label}{arr[0].date === today && <em>今天</em>}
+          </div>
           {arr.map(e => (
             <ExpenseRow key={e.id} e={e} c={S.calcOf(e)} S={S} readonly={readonly}
               money={mo} onEdit={onEdit} onReadonlyTap={onReadonlyTap} />

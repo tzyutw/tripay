@@ -93,7 +93,7 @@ beforeEach(() => {
 const flat = () => (document.body.textContent ?? '').replace(/\s+/g, '');
 const show = async () => {
   render(<SharePage />, { route: '/share/tok', path: '/share/:token' });
-  await waitFor(() => expect(screen.getByText('2026 濟州島四寶團')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('2026 濟州島四寶團', { selector: '.tt' })).toBeInTheDocument());
 };
 
 /* Rozi 2026-09-05 裁示分享頁 hero 不帶成員 emoji（與 S-03 一致）。
@@ -118,7 +118,8 @@ describe('B-6　S-06 分享頁', () => {
     expect(list, '原型的 hero 又帶回成員 emoji 了').not.toContain(KNOWN_DIVERGENCE);
 
     const got = flat();
-    const missing = list.filter(t => !got.includes(t.replace(/\s+/g, '')));
+    /* 換裝後「誰付給誰」用線表達，不再印箭頭字元；方向由 aria-label 守（SettlementPage 那一條） */
+    const missing = list.filter(t => t !== '→').filter(t => !got.includes(t.replace(/\s+/g, '')));
     expect(missing, `原型有、App 沒有：${missing.join(' ｜ ')}`).toEqual([]);
   });
 
@@ -218,8 +219,7 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
     await show();
 
     /* **比列數**，不是「有沒有出現某個字串」——重複的時候字串照樣在 */
-    const rows = [...document.querySelectorAll('.rowb')]
-      .filter(r => (r.textContent ?? '').includes('→'));
+    const rows = [...document.querySelectorAll('[data-tx]')];
     expect(rows.length, `畫出 ${rows.length} 列，應該只有 confirmed 那 3 列`).toBe(3);
 
     const got = flat();
@@ -245,7 +245,7 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
     for (const v of ['$11,111', '$22,222'])
       expect(got, `active 卻畫出凍結的金額：${v}`).not.toContain(v);
     expect(got, '即時的轉帳要出現').toContain('$20,220');
-    const rows = [...document.querySelectorAll('.rowb')].filter(r => (r.textContent ?? '').includes('→'));
+    const rows = [...document.querySelectorAll('[data-tx]')];
     expect(rows.length, '即時轉帳要畫出來').toBeGreaterThan(0);
   });
 
@@ -265,8 +265,7 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
       ],
     };
     await show();
-    const rows = [...document.querySelectorAll('.rowb')]
-      .filter(r => (r.textContent ?? '').includes('→'));
+    const rows = [...document.querySelectorAll('[data-tx]')];
     expect(rows.length).toBe(1);
     expect(flat()).toContain('$20,220');
     expect(flat(), 'settled_at 為 null 應視為最舊').not.toContain('$333');
@@ -289,8 +288,7 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
     expect(got, 'draft 不該被畫出來').not.toContain('$999');
     expect(got, 'superseded 不該被畫出來').not.toContain('$111');
     /* 前端預覽算出來的是 Rozi 收三筆 */
-    const rows = [...document.querySelectorAll('.rowb')]
-      .filter(r => (r.textContent ?? '').includes('→'));
+    const rows = [...document.querySelectorAll('[data-tx]')];
     expect(rows.length).toBe(3);
   });
 

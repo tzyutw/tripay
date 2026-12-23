@@ -3,6 +3,11 @@ import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { bootAuthError } from '@/lib/authError';
 import type { AuthError } from '@/lib/authError';
+import HomeMap from '@/components/map/HomeMap';
+
+/* 裝飾用的三條航線，不是使用者的行程 */
+const SHOW = ['東京', '濟州島', '沖繩'].map(name => ({ id: name, name }));
+const PAD = { x: 62, t: 380, b: 370 };
 
 /* 實作-B-2　S-00 登入（4 項）
  *   S-00-1 App icon — 已移除：App 未設計 logo，不放代用圖示
@@ -28,21 +33,19 @@ export default function LoginPage() {
 
   return (
     <div className="s00wrap">
-      <div className="s00pad" style={{ flex: 1 }} />
-
       <div className="s00brand">
         <div className="s00logo">Tripay</div>
         <div className="s00slogan">每一趟，都記得</div>
-        {/* 標語與登入鈕共用同一個 240px 欄，單行不折 */}
+        {/* 標語與登入鈕共用同一欄，單行不折 */}
         <div className="s00col">
           <div className="s00tag">大家一起出發，帳交給 Tripay。</div>
         </div>
       </div>
 
-      <div className="s00pad" style={{ flex: 1.35 }} />
+      <div className="s00map"><HomeMap trips={SHOW} H={1000} pad={PAD} zoom={0.8} dx={26} /></div>
 
       <div className="s00col s00act">
-        {/* 🔴 實作-登-1　訊息在按鈕**上方**、同一個 240px 欄之內。
+        {/* 🔴 實作-登-1　訊息在按鈕**上方**、同一欄之內。
             文案是 Copywriter 定稿，逐字照抄，**不要照 error code 分支寫十種**。 */}
         {authErr && (
           <div className="loginerr" role="alert">

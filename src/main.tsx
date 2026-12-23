@@ -5,6 +5,7 @@ import App from './App';
 import { installUpdater, installChunkRecovery } from '@/lib/swUpdate';
 import { installErrorLogFlush } from '@/lib/errorLog';
 import './index.css';
+import './map-theme.css';
 
 /* 新版一部署好就換掉，並在 chunk 載不到時自救。
    規則與理由全部寫在 `@/lib/swUpdate`——這裡只負責把真正的 `registerSW` 注進去

@@ -88,7 +88,9 @@ const num = s => Number(String(s).replace(/[^\d.-]/g, ''));
   const borders = await p.evaluate(() => {
     const rows = [...document.querySelectorAll('.exprow')].map(r => ({
       t: (r.querySelector('.t') || {}).textContent || '',
-      bc: getComputedStyle(r).borderLeftColor, bw: getComputedStyle(r).borderLeftWidth }));
+      /* 換裝後左邊那條紅線畫在 ::after 上（左側要讓位給路線），沒有這條的列 content 是 none */
+      bc: getComputedStyle(r, '::after').content === 'none' ? '無' : getComputedStyle(r, '::after').backgroundColor,
+      bw: getComputedStyle(r, '::after').width }));
     return rows;
   });
   const bad = borders.find(r => r.t.includes('總額空白＋有人沒填'));
@@ -96,12 +98,12 @@ const num = s => Number(String(s).replace(/[^\d.-]/g, ''));
   console.log(`   U-6 算不出來的那一列 border-left ${bad && bad.bc} ${bad && bad.bw}｜` +
               `正常列 ${normal && normal.bc} ${normal && normal.bw}`);
   ok(!!bad && !!normal, '找不到對照的兩列，這條等於沒驗');
-  ok(bad.bc !== 'rgb(223, 225, 218)', '算不出來的那一列跟正常列一模一樣——看不出來要調整哪一筆');
+  ok(bad.bc !== '無', '算不出來的那一列跟正常列一模一樣——看不出來要調整哪一筆');
   ok(bad.bc !== normal.bc, `兩列的左框色相同（${bad.bc}）`);
   /* 反向：算得出來的筆不得被誤標 */
-  ok(normal.bc === 'rgb(223, 225, 218)', `正常列被誤標成警示色：${normal.bc}`);
+  ok(normal.bc === '無', `正常列被誤標成警示色：${normal.bc}`);
   const wrongly = borders.filter(r => !r.t.includes('藥局') && !r.t.includes('計程車')
-    && !r.t.includes('只有外幣') && r.bc !== 'rgb(223, 225, 218)');
+    && !r.t.includes('只有外幣') && r.bc !== '無');
   console.log(`   被標成警示色的其他列：${wrongly.map(r => r.t).join('、') || '無'}`);
 
   /* ── 3 U-2 `{名字} 的帳` ─────────────────────────────────────────────── */
@@ -256,7 +258,7 @@ const num = s => Number(String(s).replace(/[^\d.-]/g, ''));
   /* ── 7 U-5 hub 模式 ──────────────────────────────────────────────────── */
   console.log('');
   const txOf = async q => { await go(q); return p.evaluate(() =>
-    [...document.querySelectorAll('.txrow')].map(r => (r.textContent || '').replace(/\s+/g, ' '))); };
+    [...document.querySelectorAll('.fpay')].map(r => (r.textContent || '').replace(/\s+/g, ' '))); };
   const hub = await txOf('screen=s05&state=settled&settle=hub');
   const dir = await txOf('screen=s05&state=settled');
   console.log(`   hub 轉帳 ${hub.length} 筆｜direct 轉帳 ${dir.length} 筆`);

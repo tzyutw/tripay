@@ -129,7 +129,7 @@ function serve(dir) {
   ok(d02b.length === 2, `s02b 應有兩個日期欄，實際 ${d02b.length}`);
   for (const [nm, arr] of [['s02', d02], ['s02b', d02b]])
     for (const d of arr) {
-      ok(d.h === '40px', `${nm} 日期欄高度應 40px，實際 ${d.h}`);
+      ok(d.h === '44px', `${nm} 日期欄高度應 44px，實際 ${d.h}`);
       ok(d.ap === 'none', `${nm} 日期欄 appearance 應 none（iOS 會用長格式撐爆），實際 ${d.ap}`);
     }
 

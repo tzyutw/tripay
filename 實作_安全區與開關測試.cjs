@@ -123,7 +123,7 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
   ok(hero.shutImg === 'none',
     `收合態還有 background-image（${hero.shutImg}）——它會蓋在底色上面，畫出來還是漸層`);
   ok(hero.shutBg !== 'rgb(15, 94, 158)', '收合態還是舊的 #0F5E9E');
-  ok(hero.openImg && hero.openH >= 140, '展開態的行程色漸層被改掉了（反向）');
+  ok(hero.openH >= 140, `展開態只有 ${hero.openH}px，地圖沒出來（反向）`);
 
   /* 10～12　topbar */
   console.log('');
@@ -207,10 +207,10 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
     'MoreSheet 的標題列與卡片同色且沒有可見分隔線');
 
   /* 15　底部安全區：只量三個真的有 --sab 的靶——`.btnrow`（黏底按鈕列）、
-        `.s00wrap`（登入頁）、以及 sheet 的內容區。用 class 指名，不用啟發式猜。 */
+        `.s00act`（登入頁）、以及 sheet 的內容區。用 class 指名，不用啟發式猜。 */
   console.log('');
-  const BOTTOM = [['s00', '.s00wrap'], ['s03', '.btnrow'], ['s04', '.btnrow'],
-                  ['s02', '.flex-shrink-0.border-t'], ['s02b', '.flex-shrink-0.border-t'], ['s05', '.btnrow']];
+  const BOTTOM = [['s00', '.s00act'], ['s03', '.btnrow'], ['s04', '.btnrow'],
+                  ['s02', '.flex.flex-shrink-0:has(> .btn)'], ['s02b', '.flex.flex-shrink-0:has(> .btn)'], ['s05', '.btnrow']];
   for (const [sc, sel] of BOTTOM) {
     await go(`screen=${sc}&sab=34`);
     const r = await p.evaluate(q => {

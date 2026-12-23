@@ -5,8 +5,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { getCurrencySymbol } from '@/lib/currencies';
-import { destinationOf } from '@/lib/destinations';
-import { dateRange, money } from '@/lib/format';
+import TripCover from '@/components/map/TripCover';
+import { money } from '@/lib/format';
 import { tripSummary, tripRate } from '@/lib/summary';
 import { useToast } from '@/contexts/ToastContext';
 import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_DELETE_FAIL,
@@ -100,12 +100,12 @@ function ShareSheet({
     <div className="fixed inset-0 z-50">
       <div className="absolute inset-0 bg-black/40" style={{ backdropFilter: 'blur(3px)' }} onClick={onClose} />
       <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-panel shadow-sheet animate-sheet-up p-5 pb-10">
-        <div className="w-9 h-1 bg-[#D0CBC5] rounded-chip mx-auto mb-5" />
+        <div className="sheetgrab" style={{ margin: '0 auto 20px' }} />
         {opts.map(opt => (
           <button
             key={opt.title}
             onClick={opt.action}
-            className="w-full flex items-center gap-3 py-4 border-b border-[#EFEBE6] last:border-0 active:bg-black/5 transition-colors text-left"
+            className="w-full flex items-center gap-3 py-4 border-b border-ln last:border-0 active:bg-black/5 transition-colors text-left"
           >
             <div className="flex-1">
               <p className="text-body font-semibold text-ink">{opt.title}</p>
@@ -113,7 +113,7 @@ function ShareSheet({
             </div>
           </button>
         ))}
-        <button onClick={onClose} className="w-full h-[50px] mt-4 rounded-base border-[1.5px] border-[#E4DFD9] text-md font-bold text-body">取消</button>
+        <button onClick={onClose} className="btn gh mt-4">取消</button>
       </div>
     </div>,
     document.body,
@@ -169,6 +169,25 @@ export default function ExpenseListPage() {
     ioRef.current = io;
   }, []);
   useEffect(() => () => ioRef.current?.disconnect(), []);
+
+  /* 封皮收合時少掉多少高度（行程名可能兩行，所以用量的）。收合中不量，留著展開時的值。
+     56 是收合後那一條的高度，與 `map-theme.css` 的 `.is-compact` 同值；安全區兩種樣子都有，相減抵銷 */
+  const [gone, setGone] = useState(0);
+  const roRef = useRef<ResizeObserver | null>(null);
+  const coverRef = useCallback((el: HTMLDivElement | null) => {
+    roRef.current?.disconnect();
+    roRef.current = null;
+    if (!el) return;
+    const read = () => {
+      if (el.classList.contains('is-compact')) return;
+      const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
+      setGone(Math.max(0, Math.round(el.offsetHeight - pad - 56)));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    roRef.current = new ResizeObserver(read);
+    roRef.current.observe(el);
+  }, []);
 
   const swKey = `tripay.onlyshared.${tripId}`;
   const [onlyShared, setOnlyShared] = useState<boolean>(() => {
@@ -331,6 +350,7 @@ export default function ExpenseListPage() {
   const curMode    = rateNow ? currencyMode : 'TWD';
   const moneyOpts  = curMode === 'TWD' ? undefined : { sym: symbol, rate: rateNow };
   const nUn        = S.unsettledList.length;
+  const showUn     = nUn > 0 && !S.readonly;
 
   /* #30-6 只數「因為沒設匯率而算不出台幣」的那幾筆——有外幣金額、缺台幣金額。
      完全沒填金額的不算在這裡：補上匯率也救不回來，而且 S-03-29 已經在講它們了。
@@ -400,7 +420,8 @@ export default function ExpenseListPage() {
   const selfMoneyOpts = moneyOpts?.sym && moneyOpts.rate && selfBucket.hasRaw
     ? { ...moneyOpts, raw: selfBucket.forRaw + Math.round(selfBucket.forBackTwd * moneyOpts.rate) }
     : moneyOpts;
-  const SelfSummaryRow = () => (
+  /* 是一個值、不是元件：寫成元件的話每次重繪都會換掉整顆按鈕，捲動中按下去會落空 */
+  const selfSummaryRow = (
     <button className="selfsum" onClick={() => setSp({ self: '1' }, { replace: true })}>
       <span>
         另有 {selfBucket.list.length} 筆自己買的 ·{' '}
@@ -461,7 +482,7 @@ export default function ExpenseListPage() {
           onRowTap={id => (isArchived ? showToast(MSG_ARCHIVED_TAP) : openEdit(id))}
           footer={/* 實作-X-2　開關開著的時候這一頁也少了幾筆，
                      不說一聲的話三段加總跟剛剛點的那個數字就對不起來 */
-            onlyShared && selfBucket.list.length > 0 ? <SelfSummaryRow /> : null} />
+            onlyShared && selfBucket.list.length > 0 ? selfSummaryRow : null} />
         <div style={{ height: 18 }} />
       </div>
     );
@@ -512,60 +533,58 @@ export default function ExpenseListPage() {
       )}
 
       {/* 🔴 實作-Z-2　收合的哨兵。放在**捲得走**的地方（sticky 的 wrapper 裡面的
-          東西會跟著黏住，永遠不會離開視窗）。越過 110px 就切 `.is-compact`。
+          東西會跟著黏住，永遠不會離開視窗）。
           用 IntersectionObserver 不用捲動事件／捲動驅動動畫：後者的進度綁在
           捲動範圍上，iOS Safari 的網址列一伸縮，範圍就變、進度就跳——
-          Rozi 看到的抖動與「名字停在淡出到一半」都是這麼來的。 */}
+          Rozi 看到的抖動與「名字停在淡出到一半」都是這麼來的。
+          高度＝封皮收合時少掉的那一段：剛好在兩種樣子的下緣重合的那一刻切換。 */}
       <div ref={sentinelRef} aria-hidden
-        style={{ position: 'absolute', top: 0, left: 0, width: 1, height: 110, pointerEvents: 'none' }} />
+        style={{ position: 'absolute', top: 0, left: 0, width: 1, height: Math.max(1, gone), pointerEvents: 'none' }} />
 
-      {/* S-03-1　hero：目的地色調。副標只有日期區間，沒有成員 emoji */}
-      {/* 🔴 實作-Z-2　外面包一層 `.herowrap` 承擔安全區的留白與塗色，
-          `.hero` 本身高度固定——`env(safe-area-inset-top)` 在 iOS 上會變，
-          放進 sticky 元素自己的 padding 就會讓那一條的高度跟著跳。
-          漸層畫在 wrapper 上，一路蓋滿安全區，所以沒有接縫。
-          🔴 實作-Z-1　收合時 `backgroundImage` 要**真的拿掉**：Y-2 只設了
-          `background-color`，而漸層是 `background-image`、蓋在它上面，
-          畫出來還是綠漸層。
-          ⚠️ 這裡與 CSS 的 `.herowrap.is-compact{background-image:none !important}`
-          **兩道都在**，而且**各自都夠**（`!important` 蓋得過 inline style，
-          實測拿掉任一道都還是純藍，兩道都拿掉才會變回漸層）。
-          留兩道是因為 inline style 這一端最容易在改版時被順手加回來。 */}
-      <div className={`herowrap${compact ? ' is-compact' : ''}`}
-        style={compact ? undefined : { backgroundImage: destinationOf(trip.name, trip.id).gradient }}>
-        <div className="hero">
-          <div className="sc" />
-          <div className="navrow">
-            {/* #28-6b hero 右上只留「返回」與「⋯」。編輯／複製／分享／封存／刪除全部進 ⋯ 選單 */}
+      {/* S-03-1　封皮：目的地的地圖＋標題牌＋路線（與 S-06 共用 `TripCover`）。
+          外層 `.herowrap` 承擔安全區的留白與底色，封皮本身高度固定——
+          `env(safe-area-inset-top)` 在 iOS 上會變，放進會黏住的那一層就會跟著跳。
+          #28-6b 右上只留「⋯」。編輯／複製／分享／封存／刪除全部在 ⋯ 裡 */}
+      <div ref={coverRef} className={`herowrap${compact ? ' is-compact' : ''}`}
+        style={{ '--gone': `${gone}px` } as React.CSSProperties}>
+        <TripCover trip={trip} status={display}
+          left={
             <button className="ic2" aria-label="返回" onClick={() => navigate('/')}>
               <Icon name="back" size={20} />
-            </button>
-            {/* 收合之後大標會縮掉，行程名改在這一列顯示——不然只剩兩顆鍵，不知道在哪一趟。
-                ⚠️ Z-2：收合時它就是要在，**不透明、不做淡入淡出** */}
-            <span className="navttl">{trip.name}</span>
+            </button>}
+          right={
             <button className="ic2" aria-label="更多" onClick={() => setMenuOpen(true)}>
               <Icon name="more" size={20} />
-            </button>
-          </div>
-          <div className="tt">{trip.name}</div>
-          <div className="dt tnum">{dateRange(trip.start_date, trip.end_date)}</div>
-        </div>
+            </button>} />
       </div>
 
-      {/* S-03-33　分段控制 */}
-      <div className="fld" style={{ paddingTop: 12 }}>
+      {/* S-03-33　分段控制；S-03-12　整頁金額可切外幣，放在同一列的右邊。
+          結算恆為台幣，所以只在「消費」分頁出現（既有決策） */}
+      <div className="tabrow">
         <Seg
           options={[{ value: 'exp', label: '消費' }, { value: 'settle', label: '結算' }]}
           value={tab}
           onChange={setTab}
         />
+        {tab === 'exp' && (
+          <div className="curswitch">
+            <Seg
+              options={[
+                { value: 'TWD', label: '$ 台幣' },
+                { value: 'FOR', label: `${symbol} ${trip.currency}`, disabled: !rateNow },
+              ]}
+              value={curMode}
+              onChange={setCurrencyMode}
+            />
+          </div>
+        )}
       </div>
 
       {tab === 'settle' ? (
         /* 「結算」分頁的內容就是 S-05 整頁，**一個字都沒動**。
            S-05 自己帶著導覽列（‹ 結算），放進分頁裡會變成兩顆返回鍵疊在一起——
            用 CSS 收起來（.settlepane > .bar），不動 S-05 的輸出。 */
-        <div className="settlepane"><SettlementPage /></div>
+        <div className="settlepane"><SettlementPage inTab /></div>
       ) : (
         <>
           {/* S-03-9／27／28　統計卡：與 S-06 共用同一份 */}
@@ -577,27 +596,29 @@ export default function ExpenseListPage() {
             {statOpen && <StatCardFoot S={S} />}
           </div>
 
-          {/* S-03-12　整頁金額可切外幣。結算恆為台幣，不受影響（既有決策） */}
-          <div className="curswitch">
-            <Seg
-              options={[
-                { value: 'TWD', label: '$ 台幣' },
-                { value: 'FOR', label: `${symbol} ${trip.currency}`, disabled: !rateNow },
-              ]}
-              value={curMode}
-              onChange={setCurrencyMode}
-            />
-            {nGap > 0 && (
+          {/* S-03-29　未定案入口。N＝0 整條不顯示。跟總花費放一起：它講的就是那個數字 */}
+          {showUn && (
+            <button className="unsettled" onClick={() => setUnsettledView('all')}>
+              <span><Icon name="warn" size={16} /> 有 {nUn} 筆還沒算清楚</span>
+              <Icon name="next" size={16} />
+            </button>
+          )}
+          {/* #30-6　只填了外幣的那幾筆。上面已經說了「有 N 筆」就接著講是其中幾筆，
+              不然兩個筆數並排，看不出是包含還是相加 */}
+          {nGap > 0 && (
+            <div className={`gaphint${showUn ? ' sub' : ''}`}>
               <p className="hint">
-                總花費還少了 {nGap} 筆，它們只填了外幣。
+                {showUn
+                  ? `其中 ${nGap} 筆只填了外幣，還沒算進總花費。`
+                  : `總花費還少了 ${nGap} 筆，它們只填了外幣。`}
                 {!rateNow && (
                   <button className="ratelink" onClick={openTripEdit}>
                     設現金匯率 <Icon name="next" size={13} />
                   </button>
                 )}
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* 🔴 實作-Z-3　「只看共同的帳」搬進清單標頭那一行的右邊
               （Rozi：「按鈕有點太大了，長得太明顯」）。字級與左邊的標頭同一級、
@@ -610,14 +631,6 @@ export default function ExpenseListPage() {
               只看共同的帳
             </button>
           </div>
-
-          {/* S-03-29　未定案入口。N＝0 整條不顯示 */}
-          {nUn > 0 && !S.readonly && (
-            <button className="unsettled" onClick={() => setUnsettledView('all')}>
-              <span><Icon name="warn" size={16} /> 有 {nUn} 筆還沒算清楚</span>
-              <Icon name="next" size={16} />
-            </button>
-          )}
 
           {expLoading && <div className="spin"><i /></div>}
 
@@ -656,7 +669,7 @@ export default function ExpenseListPage() {
 
           {/* 實作-X-1　被收起來的那幾筆的去處。錢不會憑空消失：
               總花費(關) − 共同的帳(開) 就等於這一行的金額。 */}
-          {onlyShared && selfBucket.list.length > 0 && <SelfSummaryRow />}
+          {onlyShared && selfBucket.list.length > 0 && selfSummaryRow}
 
           {/* 🔴 實作-S-6　主鈕**貼在畫面下緣**（`.btnrow.sticky`）。
               Rozi：「消費紀錄變多之後就會被排擠到後面」——量到的是

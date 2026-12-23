@@ -10,17 +10,18 @@ import { useToast } from '@/contexts/ToastContext';
 import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense } from '@/lib/summary';
-import { money, memberLabel, firstGrapheme } from '@/lib/format';
+import { money, memberLabel } from '@/lib/format';
 import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, guardedWrite } from '@/lib/messages';
 import { settlementView } from '@/lib/settlementView';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
 import TransferView from '@/components/shared/TransferView';
+import TripMap from '@/components/map/TripMap';
+import { placeOf } from '@/lib/map/places';
 import SettleBreakdown from '@/components/shared/SettleBreakdown';
 import ExpenseFormSheet from '@/components/ExpenseFormSheet';
 import type { TripWithMembers, SettlementItem, ExpenseWithSplits } from '@/types/database';
 import Avatar from '@/components/shared/Avatar';
-import { MemberTag } from '@/components/shared/Avatar';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -159,7 +160,8 @@ export function breakdownFor(
            due: shared + self + each - sponsor, items };
 }
 
-export default function SettlementPage() {
+/** `inTab`：掛在行程頁的「結算」分頁裡。上面已經有那張地圖，這裡就不再放第二張 */
+export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const { id: tripId } = useParams<{ id: string }>();
   const navigate        = useNavigate();
   const qc              = useQueryClient();
@@ -515,7 +517,7 @@ export default function SettlementPage() {
       <div className="min-h-screen bg-bg flex flex-col">
         {Nav}
         <div className="fld" style={{ paddingTop: 16 }}>
-          <div className="text-strong font-bold mb-[5px]">有 {nUn} 筆還沒算清楚</div>
+          <div className="text-strong font-semibold mb-[5px]">有 {nUn} 筆還沒算清楚</div>
           <div className="text-body text-md mb-3">結算之後金額就固定了。要先去看一下嗎？</div>
           <div className="gap">
             {/* 🔴 實作-Q-3　點這一列**直接開那一筆的編輯表單**。
@@ -526,7 +528,7 @@ export default function SettlementPage() {
               <button key={e.id} className="rowb"
                 onClick={() => navigate(`/trips/${tripId}?expense=${e.id}`)}>
                 <span className="text-title">{e.emoji}</span>
-                <span className="flex-1 font-semibold">{e.title}</span>
+                <span className="flex-1 text-left">{e.title}</span>
                 <span className="text-sub text-gr">
                   {c.twdPending ? '金額還沒填' : `${c.blanks.length} 人還沒填`}
                 </span>
@@ -575,14 +577,27 @@ export default function SettlementPage() {
 
   // ── 狀態 3　全員付清：摺紙 signature（S-05-16）＋ 回顧卡 ──────────────────────
   if (pageState === 'done') {
+    const place = placeOf(trip);
+    const DoneText = (
+      <>
+        <div className="donetitle">帳算清楚了</div>
+        <div className="donesub">下次去哪？</div>
+      </>
+    );
     return (
       <div className="min-h-screen bg-bg flex flex-col">
         {Nav}
-        <div className="empty" style={{ padding: '30px 22px' }}>
-          <FoldSignature />
-          <p style={{ fontSize: 'var(--fs-title)', marginTop: 10 }}>帳算清楚了</p>
-          <p>下次去哪？</p>
-        </div>
+        {place && !inTab ? (
+          <div className="donemap">
+            <TripMap place={place} H={170} at={[0.67, 104]} zoom={1.4} avoid={[180, 90]} />
+            <div className="plate">{DoneText}</div>
+          </div>
+        ) : inTab ? <div className="doneplate" style={{ paddingTop: 16 }}>{DoneText}</div> : (
+          <div className="empty" style={{ padding: '30px 22px' }}>
+            <FoldSignature />
+            <div style={{ marginTop: 10 }}>{DoneText}</div>
+          </div>
+        )}
 
         {/* S-05-17　G-08 回顧卡：數字帶符號，標籤純文字 */}
         {highlights && (
@@ -602,21 +617,8 @@ export default function SettlementPage() {
           </div>
         )}
 
-        <div className="fld">
-          <span className="lbl">誰付給誰</span>
-          {tx.map(x => (
-            <div className="rowb" key={`${x.from}>${x.to}`} style={{ marginBottom: 6 }}>
-              <span className="flex-1 text-body arrowrow">
-                <MemberTag m={t.members.find(m => m.id === x.from)}
-                  index={t.members.findIndex(m => m.id === x.from)} />
-                <span className="text-gr">→</span>
-                <MemberTag m={t.members.find(m => m.id === x.to)}
-                  index={t.members.findIndex(m => m.id === x.to)} />
-              </span>
-              <span className="money">{money(x.amount)}</span>
-            </div>
-          ))}
-        </div>
+        <div className="sec">誰付給誰</div>
+        <TransferView t={t} tx={tx} clearedIds={tx.map(x => `${x.from}>${x.to}`)} />
 
         {DetailsToggle}
         {DetailsBlock}
@@ -694,21 +696,21 @@ function FoldSignature() {
     <svg className="anim fold" viewBox="0 -6 102 82" style={{ width: 86, height: 69 }}
       aria-label="一疊帳摺起來寄出去">
       <g className="sheetline">
-        <path d="M14 10 h54 l18 18 v40 h-72 z" fill="#fff" stroke="#0F5E9E"
+        <path d="M14 10 h54 l18 18 v40 h-72 z" fill="#fff" stroke="var(--line)"
           strokeWidth="1.6" strokeLinejoin="round" />
-        <path d="M68 10 v18 h18" fill="none" stroke="#0F5E9E"
+        <path d="M68 10 v18 h18" fill="none" stroke="var(--line)"
           strokeWidth="1.6" strokeLinejoin="round" />
         <g className="lines">
-          <path d="M26 26 h30 M26 36 h38 M26 46 h22" stroke="#9FB0BA"
+          <path d="M26 26 h30 M26 36 h38 M26 46 h22" stroke="var(--fl)"
             strokeWidth="1.4" strokeLinecap="round" />
         </g>
       </g>
       {/* 軌跡在 .plane 之外：飛機飛走之後它要留在原地，那才叫殘影 */}
-      <path className="trail" d="M48 46 L84 22" fill="none" stroke="#9B1B14"
+      <path className="trail" d="M48 46 L84 22" fill="none" stroke="var(--now)"
         strokeWidth="1" strokeDasharray="3 3" />
       <g className="plane">
         <path pathLength={100} d="M18 44 L84 22 L56 60 L48 46 Z" fill="none"
-          stroke="#0F5E9E" strokeWidth="1.8" strokeLinejoin="round" />
+          stroke="var(--line)" strokeWidth="1.8" strokeLinejoin="round" />
       </g>
     </svg>
   );

@@ -148,7 +148,7 @@ const num = s => Number(String(s).replace(/[^\d-]/g, ''));
     '四位成員在開與關之下數字完全一樣——這條等於沒驗（篩選沒生效）');
 
   /* 12　結算完全不受影響（反向） */
-  const tx = async q => { await go(q); return p.$$eval('.txrow', ns => ns.map(n => n.textContent.replace(/\s+/g, ' ').trim())); };
+  const tx = async q => { await go(q); return p.$$eval('.fpay', ns => ns.map(n => n.textContent.replace(/\s+/g, ' ').trim())); };
   const x0 = await tx('screen=s05'), x1 = await tx('screen=s05&onlyshared=1');
   console.log(`   結算：${x0.length} 列｜逐字相同 ${JSON.stringify(x0) === JSON.stringify(x1)}`);
   ok(x0.length > 0, '結算頁一列都沒有，這條等於沒驗');
@@ -200,7 +200,7 @@ const num = s => Number(String(s).replace(/[^\d-]/g, ''));
     const r = await p.evaluate(() => {
       const d = document.documentElement;
       const over = [...document.querySelectorAll('body *')]
-        .filter(el => el.getBoundingClientRect().right > window.innerWidth + 0.5)
+        .filter(el => !el.ownerSVGElement && el.getBoundingClientRect().right > window.innerWidth + 0.5)
         .map(el => (el.className || '').toString().slice(0, 18));
       const scr = [...document.querySelectorAll('body *')]
         .filter(el => el.scrollWidth > el.clientWidth + 1)

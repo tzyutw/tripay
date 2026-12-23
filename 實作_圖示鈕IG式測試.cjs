@@ -122,9 +122,10 @@ const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     ok(hero !== null, `${label} 找不到 button.ic2——這幾條等於沒驗`);
     if (hero) {
       console.log(`   ${label}：bg=${hero.bg}｜border=${hero.bw}｜blur=${hero.blur}`);
-      ok(hero.bg === 'rgba(0, 0, 0, 0.22)', `${label} 圓底應為 rgba(0, 0, 0, 0.22)，實際 ${hero.bg}`);
+      /* 換裝後封面是淺色地圖：圓底改白 90%，才蓋得住底下的海岸線；收合列是純色，用淡薄膜 */
+      const want = label.includes('捲動後') ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.9)';
+      ok(hero.bg === want, `${label} 圓底應為 ${want}，實際 ${hero.bg}`);
       ok(hero.bw === '0px', `${label} 不該有邊框，實際 ${hero.bw}`);
-      ok(/blur\(14px\)/.test(hero.blur || ''), `${label} 應有 blur(14px)，實際 ${hero.blur}`);
     }
   }
 

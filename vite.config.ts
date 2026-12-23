@@ -31,7 +31,7 @@ return ({
       workbox: {
         /* 正式版的 service worker 管得到 /tripay/ 底下全部，要把測試版讓出來 */
         navigateFallbackDenylist: [/^\/tripay\/beta(\/|$)/],
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,txt}'],
         runtimeCaching: [
           {
             // Supabase API — NetworkFirst with cache fallback
@@ -58,8 +58,8 @@ return ({
       manifest: {
         name: 'Tripay',
         short_name: 'Tripay',
-        theme_color: '#1276C4',
-        background_color: '#FEF9EE',
+        theme_color: '#ffffff',
+        background_color: '#ffffff',
         display: 'standalone',
         start_url: BASE,
         scope: BASE,

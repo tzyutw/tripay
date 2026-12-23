@@ -14,6 +14,11 @@ const flat = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, '');
 describe('B-2　S-00 登入', () => {
   it('原型上的每一段文字都要出現，而且不多不少', () => {
     render(<LoginPage />);
+    /* 背景地圖上的地名是裝飾，讀螢幕的人聽不到，也不算文案 */
+    const map = document.querySelector('.s00map svg')!;
+    expect(map, '找不到背景地圖').not.toBeNull();
+    expect(map.closest('[aria-hidden="true"]'), '背景地圖要 aria-hidden').not.toBeNull();
+    map.remove();
     const got = flat(document.body);
 
     /* 目標不存在時要變紅：先確認基準本身有東西，再比內容 */
