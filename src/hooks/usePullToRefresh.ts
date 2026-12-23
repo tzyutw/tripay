@@ -39,6 +39,11 @@ export interface PullToRefresh {
 
 /** 位移量到這裡就算數（不是手指距離——手指要拉約 67px） */
 const THRESHOLD = 60;
+/** 🔴 修-13（Rozi 2026-12-23：「按鈕變得很難點」）　手指往下移不到這麼多，算「點一下」不算「下拉」。
+ *  由來：原本往下 1px 就 `preventDefault`，iOS 會因此**取消那一次點擊**，而且整頁被推下去 1px——
+ *  頁面停在最頂端時，手指稍微一滑按鈕就沒反應。
+ *  ⚠️ 不要調到 10 以上：iOS 約 10px 就開始原生捲動，那時才攔已經攔不住，會變成兩種回彈疊在一起。 */
+const TAP_SLOP = 6;
 /** 拉到底最多顯示這麼多。公式本身會趨緩，這條只是最後的保險 */
 const MAX_PULL = 120;
 
@@ -87,6 +92,7 @@ export function usePullToRefresh(
   useEffect(() => {
     if (!el) return;
     let startY: number | null = null;
+    let pulling = false;                               // 這一次手勢已經真的在下拉
     /* ⚠️ 有些頁面**自己不捲，是整份文件在捲**（S-03 就是）。
        那時候 `el.scrollTop` 永遠是 0，光看它會以為「一直在頂端」，
        於是使用者在頁面中間往下滑也會觸發下拉——所以要看真正在捲的那一個。 */
@@ -106,6 +112,7 @@ export function usePullToRefresh(
     const onStart = (e: TouchEvent) => {
       /* 只有「已經在最頂端」才進入下拉模式；否則這一次手勢完全不管 */
       startY = scrollTop() <= 0 ? e.touches[0].clientY : null;
+      pulling = false;
       /* 又摸上來了就把回彈中斷掉，不然新的拖曳會帶著上一次的 transition 跑 */
       clearTimeout(releaseTimer.current);
       setReleasing(false);
@@ -114,16 +121,18 @@ export function usePullToRefresh(
       if (startY == null) return;
       const dy = e.touches[0].clientY - startY;
       if (dy <= 0) { setPull(0); return; }            // 往上滑＝正常捲動，放行
+      if (!pulling && dy < TAP_SLOP) return;   // 點一下時的手抖，不攔
       if (scrollTop() > 0) { startY = null; setPull(0); return; }
       /* 到這裡才是真的在下拉——這時候才攔，不要一律攔 */
+      pulling = true;
       e.preventDefault();
       setPull(Math.min(MAX_PULL, rubber(dy)));         // 橡皮筋，前 20px 幾乎跟手
     };
     const onEnd = async () => {
       const reached = pullRef.current >= THRESHOLD;
       startY = null;
-      springBack();
-      if (!reached || busyRef.current) return;
+      if (pulling) springBack();                        // 沒有拉就不要重畫整頁
+      if (!pulling || !reached || busyRef.current) return;
       setRefreshing(true);
 
       /* 🔴 修-7　十秒沒回應就中止並講話。
