@@ -122,7 +122,7 @@ function serve(dir) {
   }
   console.log(`   全站 .avatar 尺寸集合：{${[...sizes].sort((a, c) => c - a).join(', ')}}`);
   ok(sizes.size > 0, '整站掃不到 .avatar，第 6 條等於沒驗');
-  ok([...sizes].every(x => x === 28 || x === 20), `出現了 28／20 以外的尺寸：{${[...sizes].join(', ')}}`);
+  ok([...sizes].every(x => x === 28 || x === 20 || x === 40), `出現了 40（轉帳圖收款人）／28／20 以外的尺寸：{${[...sizes].join(', ')}}`);
 
   /* 7　移除鈕用圖示 */
   console.log('');

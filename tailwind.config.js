@@ -32,6 +32,8 @@ export default {
         icon: 'var(--r-icon)',
         chip: 'var(--r-chip)',
       },
+      /* 薄荷海的字很細：粗體一律 500，只有金額與選中的那一項用 600（寫在 CSS） */
+      fontWeight: { medium: '500', semibold: '500', bold: '500' },
       colors: {
         w: 'var(--w)',
         wi: 'var(--wi)',
@@ -43,6 +45,9 @@ export default {
         md: 'var(--md)',
         ink: 'var(--ink)',
         bg: 'var(--bg)',
+        ph: 'var(--ph)',
+        fl: 'var(--fl)',
+        pl: 'var(--pl)',
       },
     },
   },

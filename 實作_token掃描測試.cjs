@@ -35,7 +35,7 @@ console.log(`\n=== 掃描範圍 ===\n   ${files.length} 個檔案（${SRC_DIR}/�
 /* 1　九個字級：定義、數值、用量 */
 console.log('\n=== 1　字級 ===');
 const WANT_FS = { tag: '12px', sub: '13px', body: '15px', input: '16px', strong: '17px',
-                  title: '20px', money: '16px', 'money-lg': '26px', logo: '44px' };
+                  title: '20px', money: '16px', 'money-lg': '30px', logo: '44px' };
 const defined = {};
 for (const m of CSS_SRC.matchAll(/--fs-([a-z-]+):\s*([0-9]+px)/g)) defined[m[1]] = m[2];
 console.log('   定義:', Object.entries(defined).map(([k, v]) => `${k}=${v}`).join(' '));
@@ -66,7 +66,8 @@ const hardR = [...SRC.matchAll(/rounded(-t|-b|-l|-r)?-\[[^\]]+\]|rounded(-(sm|md
 const usedR = [...SRC.matchAll(/rounded(-[tblr])?-(base|panel|icon|chip)\b/g)];
 console.log(`   寫死的圓角 ${hardR.length} 處｜token 圓角 ${usedR.length} 處`);
 ok(hardR.length === 0, `src/ 仍有寫死的圓角：${[...new Set(hardR)].join(' ')}`);
-ok(usedR.length >= 20, `token 圓角用量 ${usedR.length} 處，低於下限 20`);
+/* 換裝之後大多數按鈕與輸入框改吃 .btn／.fieldrow，元件裡自己寫圓角的地方變少 */
+ok(usedR.length >= 8, `token 圓角用量 ${usedR.length} 處，低於下限 8`);
 
 /* 3　等寬字體：禁字清單 */
 console.log('\n=== 3　全站移除等寬 ===');

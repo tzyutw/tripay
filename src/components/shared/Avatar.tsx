@@ -21,9 +21,10 @@ export interface AvatarProps {
   /**
    * 28＝獨立的識別圖位（成員列、統計卡、逐人列）。
    * 20＝chip／列內「識別 ＋ 名字」並排時用，避免把 chip 撐高。
+   * 40＝轉帳圖上收款的那個人（`Flow.tsx`）。
    * 尺寸只由這個 prop 決定，**不要在元件外另寫 style 覆蓋**。
    */
-  size?: 28 | 20;
+  size?: 40 | 28 | 20;
   className?: string;
   onClick?: () => void;
   'aria-label'?: string;
@@ -38,7 +39,7 @@ export default function Avatar({
   /* 實作-R-1c　**當按鈕用的時候**才擴可點區到 44×44（透明 ::after，看得見的圖形不變）。
      s03／s05 那些 20px 的純顯示 avatar 不掛——它們不是按鈕，擴了會蓋住鄰居。 */
   const cls = (extra = '') =>
-    `avatar${size === 20 ? ' sm' : ''}${extra}${onClick ? ' tap44' : ''}${className ? ' ' + className : ''}`;
+    `avatar${size === 20 ? ' sm' : size === 40 ? ' lg' : ''}${extra}${onClick ? ' tap44' : ''}${className ? ' ' + className : ''}`;
 
   if (emoji) return <Tag className={cls()} {...common}>{emoji}</Tag>;
 

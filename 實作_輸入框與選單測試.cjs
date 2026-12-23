@@ -50,10 +50,10 @@ function serve(dir) {
      集合相等由 `實作_高度階梯與圖示測試.cjs` 全站掃。 */
   const pay = inputs.find(i => i.tag.includes('新增一種支付方式'));
   ok(pay, '找不到「新增一種支付方式」欄，這條等於沒驗');
-  ok(pay && Math.abs(pay.h - 40) <= 1, `支付方式欄高 ${pay && pay.h}px，應為 40（--h-field）`);
+  ok(pay && Math.abs(pay.h - 44) <= 1, `支付方式欄高 ${pay && pay.h}px，應為 44（--h-field）`);
   const rates = inputs.filter(i => i.cls.includes('rateinput'));
   ok(rates.length === 1, `匯率欄應只有一個（Q-1 兩格改一格），實際 ${rates.length}`);
-  ok(rates.every(r => Math.abs(r.h - 40) <= 1), `匯率欄高 ${rates.map(r => r.h)}，應為 40（--h-field）`);
+  ok(rates.every(r => Math.abs(r.h - 44) <= 1), `匯率欄高 ${rates.map(r => r.h)}，應為 44（--h-field）`);
 
   /* ── 2 破框沒有壞回去（實作-J 修好的） ─────────────────────────────── */
   await p.evaluate(() => { const a = document.querySelector('.rowb .avatar'); if (a) a.click(); });
@@ -109,8 +109,8 @@ function serve(dir) {
   console.log(`   S-02b-14 行程名："${nameField && nameField.value}" h=${nameField && nameField.h}`);
   ok(nameField !== null, '編輯行程沒有行程名欄位');
   ok(nameField && nameField.value.length > 0, '行程名欄位沒有帶入現有的行程名');
-  ok(nameField && Math.abs(nameField.h - 40) <= 1,
-    `行程名欄高 ${nameField && nameField.h}px，應為 40（實作-P 收斂成兩階，原本是 46）`);
+  ok(nameField && Math.abs(nameField.h - 44) <= 1,
+    `行程名欄高 ${nameField && nameField.h}px，應為 44（換裝後的 --h-field；實作-P 收斂成兩階，原本是 46）`);
 
   /* ── 實作-Q-1　匯率改成**一個空格**（Rozi 2026-09-06 拍板方案 C，覆蓋實作-O-7）──
      方向判定、白話那一行、「換個方向」、端到端換算，全部在

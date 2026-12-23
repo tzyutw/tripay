@@ -171,8 +171,8 @@ describe('結算與家人手機上一模一樣', () => {
   const amountsOnSettlementPage = async () => {
     st.rows = { trips: [baseTripOverride ?? baseTrip], expenses: demoExpenses(), settlements: st.rows.settlements ?? [] };
     const r = render(<SettlementPage />, { route: '/trips/t1/settlement', path: '/trips/:id/settlement' });
-    await waitFor(() => expect(document.querySelectorAll('.txrow').length).toBeGreaterThan(0));
-    const got = [...document.querySelectorAll('.txrow')].map(x =>
+    await waitFor(() => expect(document.querySelectorAll('[data-tx]').length).toBeGreaterThan(0));
+    const got = [...document.querySelectorAll('[data-tx]')].map(x =>
       x.querySelector('.money')!.textContent!.replace(/[^\d]/g, '')).map(Number).sort((a, b) => a - b);
     r.unmount();
     return got;
