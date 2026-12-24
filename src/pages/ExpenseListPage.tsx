@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -153,22 +153,6 @@ export default function ExpenseListPage() {
         存 localStorage 就夠了——不為了這個加資料庫欄位。
      量測靶用 `?onlyshared=1` 直接以開啟狀態載入（與 `?view=foreign` 同一個做法）：
      靠腳本去點按鈕再等 render，量到的會是動畫中途的狀態。 */
-  /* 捲過封皮的標題牌之後，上緣換成一條「返回・行程名・更多」。
-     **那一條是另外疊上去的，封皮本身從頭到尾不變形**——以前是把封皮收矮，
-     iOS 慣性捲動時高度晚一拍才補回來，底下的內容就會跳（Rozi 2026-12-24 手機上看到）。
-     ⚠️ 用 callback ref 不用 `useEffect([])`：資料回來之前這一頁先 `return <spin>`，
-     封皮還沒進 DOM，空依賴的 effect 之後不會再跑一次。 */
-  const [compact, setCompact] = useState(false);
-  const ioRef = useRef<IntersectionObserver | null>(null);
-  const coverRef = useCallback((el: HTMLDivElement | null) => {
-    ioRef.current?.disconnect();
-    ioRef.current = null;
-    const plate = el?.querySelector('.plate');
-    if (!plate || typeof IntersectionObserver === 'undefined') { setCompact(false); return; }
-    ioRef.current = new IntersectionObserver(([e]) => setCompact(!e.isIntersecting));
-    ioRef.current.observe(plate);
-  }, []);
-
   const swKey = `tripay.onlyshared.${tripId}`;
   const [onlyShared, setOnlyShared] = useState<boolean>(() => {
     if (new URLSearchParams(window.location.search).get('onlyshared') === '1') return true;
@@ -391,7 +375,6 @@ export default function ExpenseListPage() {
     );
   }
 
-  /* 封皮與捲動後的那一條用同一對按鈕 */
   const backBtn = (
     <button className="ic2" aria-label="返回" onClick={() => navigate('/')}>
       <Icon name="back" size={20} />
@@ -522,20 +505,10 @@ export default function ExpenseListPage() {
         </div>
       )}
 
-      {/* 捲過封皮之後的那一條。外層高度是 0，出現或消失都不會推動底下的內容 */}
-      <div className="stickbar">
-        <div className={`stickin${compact ? ' on' : ''}`}>
-          {backBtn}
-          <span className="navttl" aria-hidden="true">{trip.name}</span>
-          {moreBtn}
-        </div>
-      </div>
-
-      {/* S-03-1　封皮：目的地的地圖＋標題牌＋路線（與 S-06 共用 `TripCover`）。
+      {/* S-03-1　封皮：標題列＋目的地的地圖＋路線（與 S-06 共用 `TripCover`）。
+          標題列從頭到尾是同一條，捲動時留在上緣、地圖從底下滑走——不切換、不聽捲動。
           #28-6b 右上只留「⋯」。編輯／複製／分享／封存／刪除全部在 ⋯ 裡 */}
-      <div ref={coverRef} className="herowrap">
-        <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} />
-      </div>
+      <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} pinned />
 
       {/* S-03-33　分段控制；S-03-12　整頁金額可切外幣，放在同一列的右邊。
           結算恆為台幣，所以只在「消費」分頁出現（既有決策） */}

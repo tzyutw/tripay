@@ -97,7 +97,11 @@ input, textarea, select { font-size: var(--fs-input); }
    `position:sticky`（S-03 的「記一筆」）就黏不住了。
    ⚠️ 不要把動畫拿掉——那是既有的視覺設計，只是實作方式會撐寬文件。 */
 .animate-slide-in { overflow-x: clip; }
-.animate-slide-in > * { animation: slideInRight 200ms ease forwards; }
+/* 🔴 **不可以加 `forwards`**（Rozi 2026-12-24 錄影：首頁「Tripay」那一列邊滑邊抖）。
+   加了之後動畫播完仍留著 transform，裡面黏在上緣的那一列在 Safari 上會先跟著內容
+   漂走、再被拉回來。終點就是原本的位置，不留也一樣。
+   守在 `常設檢查/C18_黏住列不殘留位移.cjs`。 */
+.animate-slide-in > * { animation: slideInRight 200ms ease; }
 @supports not (overflow-x: clip) {
   .animate-slide-in { overflow-x: hidden; }
 }
@@ -429,7 +433,7 @@ input:focus { border-color:var(--w) }
 .topbarwrap { position:sticky;top:0;z-index:30;background:#fff;padding-top:var(--sat) }
 .topbar { background:#fff;padding-top:16px }
 .topbarwrap::before { content:'';position:absolute;left:0;right:0;top:-12px;height:12px; background:inherit;pointer-events:none }
-.herowrap { position:relative;padding-top:var(--sat) }
+.herowrap { position:relative }
 .hero { padding:30px 14px 13px;color:#fff;position:relative }
 .hero { transition:padding .18s ease }
 .hero .tt { transition:font-size .18s ease,opacity .18s ease,max-height .18s ease }

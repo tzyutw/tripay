@@ -11,6 +11,7 @@
  *   ③ C5 輸入框 16px【同版注入】：把 S-04 第一個輸入框字級改成 13px
  *   ④ C1 成員識別【同版注入】：把 S-03 一顆填色圓底的底色改成白色（沒 emoji 組）
  *   ⑤ C2 宣告＝渲染【同版注入】：把 S-01 一顆 `.ic2` 改成 36px 寬
+ *   ⑥ C18 黏住的那一列【同版注入】：把 S-01 頂部列補回 `translateX(0)`
  * 判定：每一隻「原狀全綠、弄壞後至少一列紅，而且紅的那一列講的就是被弄壞的那個東西」
  */
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -72,7 +73,7 @@ module.exports = {
       if (dir) fs.rmSync(dir, { recursive: true, force: true });
     }
 
-    /* ②～⑤ 同版注入 */
+    /* ②～⑥ 同版注入 */
     const inj = async (mod, scanName, fn, name, re, extra = {}) => {
       const scan = pick(scanName).map(s => ({ ...s, ...extra }));
       const before = await C(mod).run({ ...ctx, scan });
@@ -96,6 +97,9 @@ module.exports = {
     await inj('C02_宣告與渲染尺寸', 'S-01 行程列表', () => {
       const a = document.querySelector('.ic2'); if (a) a.style.setProperty('width', '36px', 'important');
     }, '⑤ C2 宣告＝渲染（一顆 .ic2 改成 36px 寬）', /宣告 40×40，渲染 36/);
+    await inj('C18_黏住列不殘留位移', 'S-01 行程列表', () => {
+      document.querySelector('.topbarwrap').style.transform = 'translateX(0)';
+    }, '⑥ C18 黏住的那一列（補回殘留的位移）', /topbarwrap.*matrix/);
     return { rows };
   },
 };

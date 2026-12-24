@@ -4,6 +4,7 @@
    同一天之內依「記錄的時間」由新到舊——不然今天剛記的那一筆要滑到最下面才看得到。
    **只改顯示順序，不動任何計算。**
    逐字對齊 Tripay_原型.html 的 expenseGroups()／expenseRow()。 */
+import CatEmoji from '@/components/shared/CatEmoji';
 import { money, dayLabel } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
 import type { SharedSummary, SharedExpense, SharedCalc, MoneyOpts } from './types';
@@ -77,7 +78,7 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
 
   const inner = (
     <>
-      <span className="ic">{e.emoji}</span>
+      <span className="ic"><CatEmoji emoji={e.emoji} /></span>
       <span className="mid">
         <span className="t">{e.title}</span>
         <span className="s">

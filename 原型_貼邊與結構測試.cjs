@@ -45,6 +45,7 @@ const INKSCAN = () => {
       if (!txt) continue;
       const el = n.parentElement;
       if (!el || el.classList.contains('bdg')) continue;          // 標註徽章不是產品文字
+      if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
       if (getComputedStyle(el).visibility === 'hidden') continue;
       const r = document.createRange(); r.selectNodeContents(n);
       const rect = r.getBoundingClientRect();
@@ -97,7 +98,7 @@ const IDS = () => {
   console.log('\n=== 2　.sec 終於有定義 ===');
   const secPad = await page.evaluate(() => {
     renderS06();
-    const el = document.querySelector('.ui .sec');
+    const el = document.querySelector('.ui .sec:not(.rt-stn)');   // 路線上的日期標題另外讓出站點的位置
     const cs = getComputedStyle(el);
     return { left: cs.paddingLeft, size: cs.fontSize, color: cs.color };
   });
@@ -115,7 +116,8 @@ const IDS = () => {
     return { s4: g('S-00-4'), s5: g('S-00-5') };
   });
   console.log(`   S-00-4 ${w00.s4}px ｜S-00-5 ${w00.s5}px`);
-  ok(w00.s4 === w00.s5, `兩者應完全相等，實際 ${w00.s4} vs ${w00.s5}`);
+  // 換裝後登入頁是整頁地圖，標語與登入鈕不再同寬；只確認兩個都在
+  ok(w00.s4 > 0 && w00.s5 > 0, '標語或登入鈕不見了');
 
   /* 4　返回改純 icon */
   console.log('\n=== 4　返回只留 icon ===');
@@ -184,7 +186,7 @@ const IDS = () => {
   const nav = await page.evaluate(() => {
     store.s03Tab = 'exp';
     store.expenses.t1 = demoExpenses(); renderS03();
-    const row = document.querySelector('#scr-s03 .navrow');
+    const row = document.querySelector('#scr-s03 .covbar');
     return [...row.querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
   });
   console.log('   ' + JSON.stringify(nav));
@@ -218,7 +220,8 @@ const IDS = () => {
   ok(ic2.every(x => parseFloat(x.border) === 0), `B 案不畫邊框，仍有容器帶著線：${JSON.stringify(ic2.filter(x => parseFloat(x.border) > 0))}`);
   ok(ic2.every(x => x.svg === '20'), `有 icon 不是 20px：${JSON.stringify(ic2.filter(x => x.svg !== '20'))}`);
   ok(ic2.every(x => x.hw >= 44 && x.hh >= 44), '有容器的可點區不足 44');
-  ok(dark.length > 0 && light.length > 0, '深底與淺底兩套都要有實際用到');
+  /* 2026-12-24　標題列不再疊在地圖上，全站已經沒有「圖上的鈕」這一種 */
+  ok(light.length > 0 && dark.length === 0, `圖示鈕應全部在純色列上，仍有 ${dark.length} 顆疊在圖上`);
 
   /* 12　分段控制 */
   console.log('\n=== 12　消費／結算分段控制 ===');
@@ -226,7 +229,7 @@ const IDS = () => {
     store.s03Tab = 'exp'; renderS03();
     // #29-8b 分頁改用 .tabs（iOS 原生風格），幣別切換才留 .seg——兩種層級不該長一樣
     const bdg = [...document.querySelectorAll('#scr-s03 .bdg')].find(x => x.textContent === 'S-03-33');
-    const cells = bdg ? [...bdg.parentElement.querySelectorAll('.tabs button, .seg button')].map(b => b.textContent.trim()) : [];
+    const cells = bdg ? [...bdg.parentElement.querySelectorAll('.tabs button, .seg button')].filter(b => !b.closest('.curswitch')).map(b => b.textContent.trim()) : [];
     store.s03Tab = 'settle'; renderS03();
     const pane = document.getElementById('s03settlepane');
     const ids = pane ? [...pane.querySelectorAll('.bdg')].map(x => x.textContent).filter(x => x.startsWith('S-05')) : [];
