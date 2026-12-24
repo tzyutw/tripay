@@ -372,6 +372,7 @@ begin
     select amount - repaid - waived into v_left from household_shares
       where entry_id = r.entry_id and member_id = v_debtor for update;
     if v_left is distinct from r.l then raise exception 'changed' using errcode = 'HH001'; end if;
+    continue when r.repaid = 0 and r.waived = 0;   -- 這次沒還到，不算結清過
     update household_shares set repaid = repaid + r.repaid, waived = waived + r.waived
       where entry_id = r.entry_id and member_id = v_debtor;
     update household_entries set updated_at = clock_timestamp(), updated_by = auth.uid() where id = r.entry_id;
@@ -458,7 +459,7 @@ create trigger zz_audit_household_settlements after insert or update or delete o
   for each row execute function public.household_audit_change();
 
 -- ── 5. 有人刪帳號 ────────────────────────────────────────────────────────────
--- 只有他自己看得到的帳跟著刪（連同紀錄）；一起分的留給其他家人。家裡沒有任何帳號了，整個家刪掉。
+-- 只剩他看得到的帳跟著刪（連同紀錄）；跟其他有帳號的家人分的留著。家裡沒有任何帳號了，整個家刪掉。
 create function public.household_member_left()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_gone uuid[];
@@ -469,7 +470,13 @@ begin
     delete from households where id = new.household_id;
     delete from household_audit where coalesce(new_row, old_row)->>'household_id' = new.household_id::text;
   else
-    select array_agg(id) into v_gone from household_entries where payer_member_id = new.id and split_mode = 'self';
+    -- 跟這筆有關的人都沒有帳號了＝再也沒有人看得到
+    select array_agg(e.id) into v_gone from household_entries e where e.household_id = new.household_id
+       and not exists (select 1 from household_shares s join household_members m on m.id = s.member_id where s.entry_id = e.id and m.user_id is not null);
+    v_gone := v_gone || (select array_agg(s.id) from household_settlements s where s.household_id = new.household_id
+       and not exists (select 1 from household_members m where m.id in (s.from_member_id, s.to_member_id) and m.user_id is not null));
+    delete from household_settlements where id = any (v_gone);
+    delete from household_settlement_items where entry_id = any (v_gone);
     delete from household_entries where id = any (v_gone);
   end if;
   delete from household_audit where row_id = any (v_gone);

@@ -143,7 +143,8 @@ export function settlePlan(L: HEntry[], me: string, other: string, transferred: 
   }
   return {
     net, gap, amount: net ? transferred * dir : 0,
-    items: items.map(i => ({ entry_id: i.e.id, left: i.sign * i.left, repaid: i.sign * i.repaid || 0, waived: i.sign * i.waived || 0 })),
+    /* 這次一毛都沒還到的不送，不然會被當成結清過 */
+    items: items.filter(i => i.repaid || i.waived).map(i => ({ entry_id: i.e.id, left: i.sign * i.left, repaid: i.sign * i.repaid || 0, waived: i.sign * i.waived || 0 })),
   };
 }
 
@@ -170,7 +171,7 @@ export function billText(L: HEntry[], me: HMember, other: HMember, today: string
   const lines = [...L].sort(byNewest).reverse().map(e => {
     const v = leftWith(e, me.id, other.id) * dir, h = howSplit(e), { s } = between(e, me.id, other.id)!;
     /* 還過一部分的，要寫出原本多少、還了多少，不然算式跟最後的數字對不起來 */
-    const done = s.repaid || s.waived ? `${s.repaid ? `，已經還 $${n(s.repaid)}` : ''}${s.waived > 0 ? `，$${n(s.waived)} 不用補` : ''}，${s.amount - s.repaid - s.waived < 0 ? '多還' : '還剩'} $${n(v)}` : '';
+    const done = s.repaid || s.waived ? `${s.repaid ? `，已經還 $${n(s.repaid)}` : ''}${s.waived ? `，${s.waived > 0 ? '' : '多的 '}$${n(s.waived)} ${s.waived > 0 ? '不用補' : '不用找'}` : ''}，${s.amount - s.repaid - s.waived < 0 ? '多還' : '還剩'} $${n(v)}` : '';
     return `${v < 0 ? '扣 ' : ''}${shortDate(e.entry_date)} ${e.title} ${h ? `${h} ＝ ` : ''}$${n(done ? s.amount : v)}${done}`;
   });
   const [from, to] = net > 0 ? [other, me] : [me, other];
@@ -237,8 +238,9 @@ export function draftShares(d: Draft, me: string, amount: number): { member_id: 
   if (d.kind === 'in' || d.mode === 'self') return [row(me, amount)];
   if (d.mode === 'lend') return d.payer === me ? [row(me, 0), row(d.who[0], amount)] : [row(d.payer, 0), row(me, amount)];
   const ids = partIds(d, me), v = splitAmounts(amount, d.payer, ids, d.fix);
-  /* 沒分完的補給付錢的人之後，那一格就不是自己填的數字了，下次改金額才不會卡住 */
-  return ids.map(i => row(i, v[i], d.fix[i] != null && d.fix[i] === v[i]));
+  /* 每個人都填了卻沒分完，剩的會補給付錢的人：那一格就不算自己填的，下次改金額才不會卡住 */
+  const full = ids.every(i => d.fix[i] != null);
+  return ids.map(i => row(i, v[i], d.fix[i] != null && !(full && d.fix[i] !== v[i])));
 }
 
 export function draftOf(e: HEntry, me: string): Draft {
