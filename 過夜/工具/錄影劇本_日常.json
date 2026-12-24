@@ -1,0 +1,13 @@
+[
+  {"open": "daily:data=empty&joined=0", "wait": 1200},
+  {"tap": "旅遊", "wait": 1200}, {"tap": "帳單", "wait": 1200}, {"tap": "日常", "wait": 1200},
+  {"shot": "日常_1第一次打開.png"},
+  {"tap": "記一筆", "wait": 900}, {"sel": ".keys button:text-is('1')", "wait": 250}, {"sel": ".keys button:text-is('2')", "wait": 250}, {"sel": ".keys button:text-is('0')", "wait": 250}, {"sel": ".keys button:text-is('0')", "wait": 500},
+  {"sel": ".cg button:has-text('水電雜費')", "wait": 600}, {"sel": ".meta .wh", "wait": 900}, {"sel": ".hhsheet [role=tab]:has-text('一起分')", "wait": 700}, {"sel": ".hhsheet .chips >> nth=1 >> button:has-text('小美')", "wait": 900},
+  {"shot": "日常_2跟小美分.png"}, {"tap": "好了", "wait": 700}, {"tap": "記下來", "wait": 1500}, {"shot": "日常_3記好了.png"},
+  {"sel": ".owerow", "wait": 1000}, {"tap": "邀家人一起記", "wait": 1000}, {"tap": "還沒加入", "wait": 1200}, {"tap": "複製邀請連結", "wait": 1500}, {"shot": "日常_4邀小美.png"},
+  {"open": "daily:as=mei&direct=1&route=/daily-invite/demo&inv=move", "wait": 2200}, {"shot": "日常_5小美點開連結.png"}, {"tap": "我是小美", "wait": 2000}, {"shot": "日常_6小美的日常.png"},
+  {"open": "daily:", "wait": 1800}, {"shot": "日常_7用了一陣子.png"}, {"tap": "看各類花多少", "wait": 1500}, {"sel": "button[aria-label=回上一頁]", "wait": 900},
+  {"sel": ".owerow", "wait": 1000}, {"tap": "小美", "wait": 1300}, {"tap": "結清", "wait": 1000}, {"fill": ["input[aria-label=實際轉帳金額]", "21745"], "wait": 1200}, {"shot": "日常_8結清.png"},
+  {"sel": ".hhsheet .btn:has-text('結清')", "wait": 1800}, {"shot": "日常_9結清了.png"}
+]

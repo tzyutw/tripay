@@ -78,3 +78,4 @@ supabase/tests/030_household_test.sql
 常設檢查/lib/daily-flows.js
 supabase/migrations/032_household_invite.sql
 supabase/tests/032_household_invite_test.sql
+supabase/tests/032_同時按.cjs
