@@ -19,7 +19,7 @@ begin;
 -- ── 1. 資料表 ────────────────────────────────────────────────────────────────
 create table public.households (
   id         uuid primary key default gen_random_uuid(),
-  owner_id   uuid not null references public.profiles(id) on delete cascade,
+  owner_id   uuid references public.profiles(id) on delete set null,      -- 開家的人刪帳號，其他家人的帳還在
   created_at timestamptz not null default now()
 );
 create unique index households_owner_uniq on public.households (owner_id);
@@ -67,7 +67,7 @@ create table public.household_entries (
 );
 create index household_entries_list on public.household_entries (household_id, entry_date desc) where deleted_at is null;
 
--- 指向家人的外鍵用 deferred：刪帳號會連帶刪整個家，家人和帳的先後不固定，等整批刪完再檢查。
+-- 指向家人的外鍵用 deferred：刪掉整個家時，家人和帳的先後不固定，等整批刪完再檢查。
 
 -- 每個跟這筆有關的人一列。amount＝這個人該出多少，全部加起來＝這筆的金額。
 create table public.household_shares (
@@ -172,7 +172,8 @@ create policy "household_categories: self delete" on public.household_categories
 
 -- ── 3. 寫入 ──────────────────────────────────────────────────────────────────
 -- 錯誤用 errcode 分辨，前端照代碼換成看得懂的話：
---   HH001 剛被別人改過　HH002 已經結清過，要先改回還沒結　HH003 內容不對　42501 不是你的帳
+--   HH001 剛被別人改過　HH002 已經結清過，要先改回還沒結　HH003 內容不對
+--   HH004 只有付錢的人或記帳的人能做　42501 不是你的帳
 
 -- 第一次打開「日常」：建一個家，把自己和通訊錄的人放進去。已經有家就直接回傳。
 create function public.ensure_household()
@@ -242,14 +243,15 @@ begin
 end $$;
 
 -- 新增（p.id 空的，p.new_id 是手機產生的）或修改一筆。p.shares：[{member_id, amount, fixed}]，付錢的人一定要有一列。
+-- 回傳 {id, updated_at}
 create function public.save_household_entry(p jsonb)
-returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_uid uuid := auth.uid(); v_me uuid := my_household_member_id(); v_home uuid := my_household_id();
   v_id uuid := (p->>'id')::uuid; v_new uuid := coalesce((p->>'new_id')::uuid, gen_random_uuid()); v_payer uuid := (p->>'payer_member_id')::uuid;
   v_amount int := (p->>'amount')::int; v_kind text := coalesce(p->>'kind', 'out');
   v_mode text := coalesce(p->>'split_mode', 'self'); v_scope text := coalesce(p->>'scope', 'personal');
-  v_shares jsonb := p->'shares'; v_n int; v_old household_entries;
+  v_shares jsonb := p->'shares'; v_n int; v_old household_entries; v_at timestamptz := clock_timestamp();
 begin
   if v_me is null then raise exception 'no household' using errcode = '42501'; end if;
   if jsonb_typeof(v_shares) is distinct from 'array' then raise exception 'no shares' using errcode = 'HH003'; end if;
@@ -272,15 +274,19 @@ begin
   if v_id is null and exists (select 1 from household_entries where id = v_new) then
     if not exists (select 1 from household_entries where id = v_new and created_by = v_uid) then
       raise exception 'not yours' using errcode = '42501'; end if;
+    -- 存好之後、重送之前，家人已經改過：不能悄悄蓋掉
+    if p->>'updated_at' is null and exists (select 1 from household_entries where id = v_new and updated_by is distinct from v_uid) then
+      raise exception 'changed by someone else' using errcode = 'HH001'; end if;
     v_id := v_new;
   end if;
   if v_id is null then
     insert into household_entries (id, household_id, kind, entry_date, category, category_emoji, title, amount,
-                                   payer_member_id, split_mode, created_by, updated_by)
+                                   payer_member_id, split_mode, created_by, updated_by, updated_at)
       values (v_new, v_home, v_kind, (p->>'entry_date')::date, p->>'category', coalesce(p->>'category_emoji', ''),
-              btrim(p->>'title'), v_amount, v_payer, v_mode, v_uid, v_uid)
+              btrim(p->>'title'), v_amount, v_payer, v_mode, v_uid, v_uid, v_at)
       on conflict (id) do nothing returning id into v_id;
-    if v_id is null then return v_new; end if;   -- 兩次幾乎同時到，另一次已經存好
+    if v_id is null then                           -- 兩次幾乎同時到，另一次已經存好
+      return (select jsonb_build_object('id', id, 'updated_at', updated_at) from household_entries where id = v_new); end if;
   else
     select * into v_old from household_entries where id = v_id and deleted_at is null for update;
     if not found or not can_see_household_entry(v_id) then raise exception 'not yours' using errcode = '42501'; end if;
@@ -292,16 +298,21 @@ begin
          and not exists (select 1 from jsonb_array_elements(v_shares) x left join household_shares s
                           on s.entry_id = v_id and s.member_id = (x->>'member_id')::uuid
                          where s.amount is distinct from (x->>'amount')::int
-                            or (s.member_id = v_me and s.scope <> v_scope)) then return v_id; end if;
+                            or (s.member_id = v_me and s.scope <> v_scope)) then
+        return jsonb_build_object('id', v_id, 'updated_at', v_old.updated_at); end if;
       raise exception 'changed by someone else' using errcode = 'HH001'; end if;
-    -- 已經還過錢的，不能換付錢的人，也不能把還錢的人拿掉：那筆還款會不知道算誰的
-    if exists (select 1 from household_shares s where s.entry_id = v_id and (s.repaid <> 0 or s.waived <> 0)
+    -- 結清過的，不能換付錢的人，也不能把還錢的人拿掉：那筆還款會不知道算誰的。
+    -- 看結清紀錄，不看 repaid 是不是 0：一正一負兩次結清加起來也是 0
+    if exists (select 1 from household_settlement_items i where i.entry_id = v_id
                 and (v_payer <> v_old.payer_member_id
-                     or not exists (select 1 from jsonb_array_elements(v_shares) x where (x->>'member_id')::uuid = s.member_id))) then
+                     or not exists (select 1 from jsonb_array_elements(v_shares) x where (x->>'member_id')::uuid = i.member_id))) then
       raise exception 'already settled' using errcode = 'HH002'; end if;
+    -- 別人付的錢，不能由欠錢的人改成自己付的
+    if v_payer <> v_old.payer_member_id and v_me <> v_old.payer_member_id and v_old.created_by is distinct from v_uid then
+      raise exception 'payer only' using errcode = 'HH004'; end if;
     update household_entries set kind = v_kind, entry_date = (p->>'entry_date')::date, category = p->>'category',
            category_emoji = coalesce(p->>'category_emoji', ''), title = btrim(p->>'title'), amount = v_amount,
-           payer_member_id = v_payer, split_mode = v_mode, updated_by = v_uid, updated_at = clock_timestamp()
+           payer_member_id = v_payer, split_mode = v_mode, updated_by = v_uid, updated_at = v_at
      where id = v_id;
     delete from household_shares s where s.entry_id = v_id
        and not exists (select 1 from jsonb_array_elements(v_shares) x where (x->>'member_id')::uuid = s.member_id);
@@ -313,18 +324,21 @@ begin
       from jsonb_array_elements(v_shares) x
     on conflict (entry_id, member_id) do update set amount = excluded.amount, fixed = excluded.fixed,
        scope = case when household_shares.member_id = v_me then excluded.scope else household_shares.scope end;
-  return v_id;
+  return jsonb_build_object('id', v_id, 'updated_at', v_at);
 end $$;
 
 create function public.delete_household_entry(p_entry uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_old household_entries;
 begin
   if exists (select 1 from household_entries where id = p_entry and deleted_at is not null and updated_by = auth.uid()) then
     return; end if;                              -- 同一次刪除送了兩遍
-  perform 1 from household_entries where id = p_entry and deleted_at is null for update;
+  select * into v_old from household_entries where id = p_entry and deleted_at is null for update;
   if not found or not can_see_household_entry(p_entry) then raise exception 'not yours' using errcode = '42501'; end if;
-  if exists (select 1 from household_shares where entry_id = p_entry and (repaid <> 0 or waived <> 0)) then
+  if exists (select 1 from household_settlement_items where entry_id = p_entry) then
     raise exception 'already settled' using errcode = 'HH002'; end if;
+  if v_old.payer_member_id <> my_household_member_id() and v_old.created_by is distinct from auth.uid() then
+    raise exception 'payer only' using errcode = 'HH004'; end if;
   update household_entries set deleted_at = now(), updated_by = auth.uid(), updated_at = clock_timestamp() where id = p_entry;
 end $$;
 
@@ -334,7 +348,7 @@ end $$;
 create function public.settle_household(p_other uuid, p_amount int, p_on date, p_items jsonb, p_new_id uuid default gen_random_uuid())
 returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  v_me uuid := my_household_member_id(); v_home uuid := my_household_id(); v_id uuid; v_sum bigint := 0;
+  v_me uuid := my_household_member_id(); v_home uuid := my_household_id(); v_id uuid; v_sum bigint := 0; v_gain bigint := 0;
   r record; v_payer uuid; v_debtor uuid; v_left int;
 begin
   if v_me is null or p_other = v_me
@@ -342,11 +356,13 @@ begin
     raise exception 'not yours' using errcode = '42501'; end if;
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'no items' using errcode = 'HH003'; end if;
-  if exists (select 1 from household_settlements where id = p_new_id and created_by = auth.uid()) then
-    return p_new_id; end if;                     -- 同一次結清送了兩次
   insert into household_settlements (id, household_id, from_member_id, to_member_id, amount, settled_on, created_by)
     values (p_new_id, v_home, case when p_amount >= 0 then p_other else v_me end, case when p_amount >= 0 then v_me else p_other end,
-            abs(p_amount), p_on, auth.uid()) returning id into v_id;
+            abs(p_amount), p_on, auth.uid()) on conflict (id) do nothing returning id into v_id;
+  if v_id is null then                           -- 同一次結清送了兩次；金額不一樣就不是同一次
+    if exists (select 1 from household_settlements where id = p_new_id and created_by = auth.uid()
+                and p_other in (from_member_id, to_member_id) and amount = abs(p_amount)) then return p_new_id; end if;
+    raise exception 'changed' using errcode = 'HH001'; end if;
   for r in select (x->>'entry_id')::uuid entry_id, (x->>'left')::int as l, (x->>'repaid')::int repaid,
                   coalesce((x->>'waived')::int, 0) waived
              from jsonb_array_elements(p_items) x order by 1 loop
@@ -362,7 +378,10 @@ begin
     insert into household_settlement_items (settlement_id, entry_id, member_id, repaid, waived)
       values (v_id, r.entry_id, v_debtor, r.repaid, r.waived);
     v_sum := v_sum + case when v_debtor = p_other then r.repaid else -r.repaid end;
+    v_gain := v_gain + case when v_debtor = p_other then -r.waived else r.waived end;
   end loop;
+  -- 自己佔便宜的零頭最多 10 元，更多要由吃虧的那一位來說不用補
+  if v_gain > 10 then raise exception 'waive only by creditor' using errcode = 'HH003'; end if;
   if v_sum <> p_amount then raise exception 'sum mismatch' using errcode = 'HH003'; end if;
   return v_id;
 end $$;
@@ -370,13 +389,20 @@ end $$;
 -- 結錯了：改回還沒結
 create function public.undo_household_settlement(p_settlement uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_n int; v_items int;
 begin
   perform 1 from household_settlements where id = p_settlement
      and my_household_member_id() in (from_member_id, to_member_id) for update;
   if not found then raise exception 'not yours' using errcode = '42501'; end if;
+  -- 先鎖帳再動分攤，順序跟記帳一樣，兩邊同時按才不會互卡
+  perform 1 from household_entries where id in (select entry_id from household_settlement_items where settlement_id = p_settlement)
+    order by id for update;
+  select count(*) into v_items from household_settlement_items where settlement_id = p_settlement;
   update household_shares s set repaid = s.repaid - i.repaid, waived = s.waived - i.waived
     from household_settlement_items i
    where i.settlement_id = p_settlement and s.entry_id = i.entry_id and s.member_id = i.member_id;
+  get diagnostics v_n = row_count;
+  if v_n <> v_items then raise exception 'undo mismatch' using errcode = 'HH003'; end if;
   update household_entries e set updated_at = clock_timestamp(), updated_by = auth.uid()
     from household_settlement_items i where i.settlement_id = p_settlement and e.id = i.entry_id;
   delete from household_settlements where id = p_settlement;
@@ -391,13 +417,66 @@ grant execute on function public.my_household_member_id(), public.my_household_i
   public.save_household_entry(jsonb), public.delete_household_entry(uuid),
   public.settle_household(uuid, int, date, jsonb, uuid), public.undo_household_settlement(uuid) to authenticated;
 
--- ── 4. 留紀錄：沿用 018 的函式 ───────────────────────────────────────────────
+-- ── 4. 留紀錄（刪掉或改錯時救得回來）────────────────────────────────────────
+-- 不寫進 018 的 audit_log：後台的 admin_audit() 會整張回傳，等於看得到每個人的薪水和個人花費。
+-- 這張表沒有任何人讀得到，要開放給後台看，得先經 Rozi 同意。
+create table public.household_audit (
+  id         bigint generated always as identity primary key,
+  at         timestamptz not null default now(),
+  actor      uuid,
+  table_name text not null,
+  op         text not null,
+  row_id     uuid,                               -- 帳或結清的 id；分攤那張表記的是帳的 id
+  old_row    jsonb,
+  new_row    jsonb
+);
+create index household_audit_row on public.household_audit (row_id, at desc);
+alter table public.household_audit enable row level security;
+revoke all on public.household_audit from anon, authenticated;
+
+create function public.household_audit_change()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_old jsonb; v_new jsonb; v_row jsonb;
+begin
+  if tg_op <> 'INSERT' then v_old := to_jsonb(old); end if;
+  if tg_op <> 'DELETE' then v_new := to_jsonb(new); end if;
+  -- 只動到「誰記的、誰改的」（有人刪帳號時）不留紀錄，不然刪掉的人的帳會在這裡又冒出來
+  if v_old - array['created_by', 'updated_by'] is not distinct from v_new - array['created_by', 'updated_by'] then return null; end if;
+  v_row := coalesce(v_new, v_old);
+  insert into household_audit (actor, table_name, op, row_id, old_row, new_row)
+    values (auth.uid(), tg_table_name, tg_op, coalesce(v_row->>'id', v_row->>'entry_id')::uuid, v_old, v_new);
+  return null;
+exception when others then
+  raise warning 'household_audit skipped: %', sqlerrm;   -- 寫紀錄失敗不擋住原本的動作
+  return null;
+end $$;
 create trigger zz_audit_household_entries     after insert or update or delete on public.household_entries
-  for each row execute function public.audit_row_change();
+  for each row execute function public.household_audit_change();
 create trigger zz_audit_household_shares      after insert or update or delete on public.household_shares
-  for each row execute function public.audit_row_change();
+  for each row execute function public.household_audit_change();
 create trigger zz_audit_household_settlements after insert or update or delete on public.household_settlements
-  for each row execute function public.audit_row_change();
+  for each row execute function public.household_audit_change();
+
+-- ── 5. 有人刪帳號 ────────────────────────────────────────────────────────────
+-- 只有他自己看得到的帳跟著刪（連同紀錄）；一起分的留給其他家人。家裡沒有任何帳號了，整個家刪掉。
+create function public.household_member_left()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_gone uuid[];
+begin
+  if not exists (select 1 from household_members where household_id = new.household_id and user_id is not null) then
+    select array_agg(id) into v_gone from household_entries where household_id = new.household_id;
+    v_gone := v_gone || (select array_agg(id) from household_settlements where household_id = new.household_id);
+    delete from households where id = new.household_id;
+  else
+    select array_agg(id) into v_gone from household_entries where payer_member_id = new.id and split_mode = 'self';
+    delete from household_entries where id = any (v_gone);
+  end if;
+  delete from household_audit where row_id = any (v_gone);
+  return null;
+end $$;
+create trigger household_member_left after update of user_id on public.household_members
+  for each row when (old.user_id is not null and new.user_id is null) execute function public.household_member_left();
+revoke execute on function public.household_audit_change(), public.household_member_left() from public, anon, authenticated;
 
 commit;
 
@@ -405,6 +484,7 @@ commit;
 -- drop function if exists public.undo_household_settlement(uuid), public.settle_household(uuid, int, date, jsonb, uuid),
 --   public.delete_household_entry(uuid), public.save_household_entry(jsonb), public.remove_household_member(uuid),
 --   public.add_household_member(text, text), public.ensure_household();
--- drop table if exists public.household_categories, public.household_settlement_items, public.household_settlements,
+-- drop table if exists public.household_audit, public.household_categories, public.household_settlement_items, public.household_settlements,
 --   public.household_shares, public.household_entries, public.household_members, public.households cascade;
--- drop function if exists public.can_see_household_entry(uuid), public.my_household_id(), public.my_household_member_id();
+-- drop function if exists public.can_see_household_entry(uuid), public.my_household_id(), public.my_household_member_id(),
+--   public.household_audit_change(), public.household_member_left();

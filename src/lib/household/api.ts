@@ -129,7 +129,8 @@ export const savePayload = ({ d, me, amount, title, emoji }: SaveArgs) => ({
   payer_member_id: d.kind === 'in' ? me : d.payer, split_mode: d.kind === 'in' ? 'self' as const : d.mode,
   scope: d.scope, shares: draftShares(d, me, amount),
 });
-export const useSaveEntry = () => useWrite((a: SaveArgs) => rpc<string>('save_household_entry', { p: savePayload(a) }), applySave);
+export interface Saved { id: string; updated_at: string }
+export const useSaveEntry = () => useWrite((a: SaveArgs) => rpc<Saved>('save_household_entry', { p: savePayload(a) }), applySave);
 export const useDeleteEntry = () => useWrite((id: string) => rpc<null>('delete_household_entry', { p_entry: id }),
   (H, id) => ({ ...H, entries: H.entries.filter(e => e.id !== id) }));
 export interface SettleArgs { other: string; on: string; plan: SettlePlan; newId: string }
@@ -146,11 +147,10 @@ export const useSaveCategory = () => useWrite(async (row: HCategoryRow) => {
   if (error) throw error;
 }, (H, row) => ({ ...H, categories: [...H.categories.filter(c => c.kind !== row.kind || c.name !== row.name), row] }));
 
-export function applySave(H: Household, a: SaveArgs, id: string): Household {
+export function applySave(H: Household, a: SaveArgs, { id, updated_at }: Saved): Household {
   const { shares, id: _id, new_id: _new, updated_at: _at, scope, ...e } = savePayload(a), old = H.entries.find(x => x.id === id);
-  const now = new Date().toISOString();
   const next: HEntry = {
-    ...e, id, updated_at: old?.updated_at ?? now, created_at: old?.created_at ?? now,
+    ...e, id, updated_at, created_at: old?.created_at ?? updated_at,
     created_by: old ? old.created_by : H.members.find(m => m.id === H.me)?.user_id ?? null,
     household_shares: shares.map(s => {
       const o = old?.household_shares.find(x => x.member_id === s.member_id);

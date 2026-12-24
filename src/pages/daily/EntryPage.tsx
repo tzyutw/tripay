@@ -1,6 +1,6 @@
 /* 記一筆／修改一筆。先點類別，金額用自己的計算機按鍵，不跳系統鍵盤。 */
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/contexts/ToastContext';
 import { Icon, type IconName } from '@/components/Icon';
@@ -11,8 +11,9 @@ import type { HEntry, Household, Kind } from '@/lib/household/types';
 import { categoriesOf, defaultOf, OTHER, type Category } from '@/lib/household/categories';
 import { evaluate, press, pretty, tokens } from '@/lib/household/calc';
 import { draftOf, findDuplicate, hasFix, isOver, needsWho, recentTitles, spaced, toggleWho, withPayer, ymOf, type Candidate, type Draft } from '@/lib/household/ledger';
+import { useBack } from '@/lib/household/hooks';
 import { keepDraft, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
-import { codeOf, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED } from '@/lib/household/messages';
+import { codeOf, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
 import { SCOPE } from '@/components/household/EntryRow';
 import { AddPanel, EMPTY, type NewItem } from '@/components/household/AddPanel';
 import { Dialog } from '@/components/household/BottomSheet';
@@ -34,19 +35,25 @@ const blank = (me: string, date: string): Draft => ({
   payer: me, mode: 'self', who: [], fix: {}, scope: 'personal', scopeSet: false,
 });
 
+/** 補記上個月的帳，多半是月底那幾天 */
+const monthEnd = (ym: string) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).toISOString().slice(0, 10);
+
 export default function EntryPage({ H }: { H: Household }) {
-  const { id } = useParams(), navigate = useNavigate(), [q] = useSearchParams();
+  const { id } = useParams(), back = useBack('/daily'), [q] = useSearchParams();
   const old = id ? H.entries.find(e => e.id === id) : undefined;
   /* 開著的時候被家人刪掉，表單不要整個消失：打開那一刻的內容先留著，按存檔再說 */
   const [first] = useState(old);
-  if (id && !first) return <div className="hh hhpage"><TitleBar title="修改" onBack={() => navigate(-1)} /><div className="empty"><p>{MSG_GONE}</p></div></div>;
+  if (id && !first) return <div className="hh hhpage"><TitleBar title="修改" onBack={back} /><div className="empty"><p>{MSG_GONE}</p></div></div>;
   const today = localToday(), m = q.get('m');
-  return <Form H={H} entry={first} date={m && m !== ymOf(today) && /^\d{4}-\d{2}$/.test(m) ? `${m}-01` : today} from={m} />;
+  return <Form H={H} entry={first} date={m && m !== ymOf(today) && /^\d{4}-\d{2}$/.test(m) ? monthEnd(m) : today} from={m} />;
 }
 
 function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: string; from: string | null }) {
-  const navigate = useNavigate(), location = useLocation(), qc = useQueryClient(), { toast } = useToast();
-  const [restored, setRestored] = useState(() => (entry ? null : readDraft(H.me)));
+  const navigate = useNavigate(), back = useBack('/daily'), qc = useQueryClient(), { toast } = useToast();
+  const [restored, setRestored] = useState(() => {
+    const x = entry ? null : readDraft(H.me);
+    return x && H.entries.some(e => e.id === x.newId) ? null : x;   // 其實存進去了，不是打到一半
+  });
   const [d, setD] = useState<Draft>(() => (entry ? openDraft(entry, H.me) : restored ?? blank(H.me, date)));
   const [adding, setAddingRaw] = useState<Adding>(''), [item, setItem] = useState<NewItem>(EMPTY);
   const [removing, setRemoving] = useState(false), [sheet, setSheet] = useState(false);
@@ -56,6 +63,8 @@ function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: st
   const save = useSaveEntry(), del = useDeleteEntry(), addMember = useAddMember(), rmMember = useRemoveMember(), saveCat = useSaveCategory();
   const nearby = useNearby(d.date, !entry && d.kind === 'out');
 
+  /* 家人付的、也不是我記的，刪掉要由他來 */
+  const mayDelete = entry && (entry.payer_member_id === H.me || entry.created_by === memberOf(H, H.me).user_id);
   const cats = categoriesOf(H.categories, d.kind);
   const catOf = (x: Draft): Category => categoriesOf(H.categories, x.kind).find(c => c.name === x.category)
     ?? { name: x.category || OTHER, emoji: x.emoji, scope: x.scope };
@@ -67,11 +76,17 @@ function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: st
     if (!entry && !left.current) keepDraft(H.me, d.expr || d.title ? d : null);
   }, [d, entry, H.me]);
 
+  /* 打開之後才讀到「上次那筆其實存好了」：沒動過就重新開始，動過就當成另一筆，不蓋掉存好的 */
+  const sent = useRef(false), stored = !!restored && !sent.current && H.entries.some(e => e.id === d.newId);
+  useEffect(() => {
+    if (!stored) return;
+    setRestored(null); setD(x => (x === restored ? blank(H.me, date) : { ...x, newId: crypto.randomUUID() }));
+  }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const leave = (ym?: string) => {
     left.current = true;
-    if (location.key === 'default') navigate('/daily', { replace: true });
-    else if (!entry && ym && ym !== (from ?? ymOf(localToday()))) navigate(`/daily?m=${ym}`, { replace: true });
-    else navigate(-1);
+    if (!entry && ym && ym !== (from ?? ymOf(localToday()))) navigate(`/daily?m=${ym}`, { replace: true });
+    else back();
   };
   const key = (k: string) => { setErr(false); setD(x => ({ ...x, expr: press(x.expr, k) })); };
 
@@ -130,21 +145,22 @@ function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: st
       const hit = findDuplicate(amount, x.date, [...(nearby.data ?? []), ...mine]);
       if (hit) { setDup(hit); return; }
     }
-    setDup(null);
+    setDup(null); sent.current = true;
     try {
       await save.mutateAsync({ d: { ...x, scope: x.scopeSet ? x.scope : c.scope }, me: H.me, amount, title, emoji: c.emoji });
       left.current = true; keepDraft(H.me, null); leave(ymOf(x.date));
+      if (x.settled && amount !== entry?.amount) toast(MSG_SETTLED_EDIT);
     } catch (e) {
       if (codeOf(e) !== 'changed') { toast(errorText(e)); return; }
       /* 家人剛改過：先說一聲，再按一次才蓋掉 */
       await qc.refetchQueries({ queryKey: ['household'] });
-      const now = qc.getQueryData<Household>(['household'])?.entries.find(y => y.id === x.id);
+      const now = qc.getQueryData<Household>(['household'])?.entries.find(y => y.id === (x.id ?? x.newId));
       setD(y => ({ ...y, updatedAt: now?.updated_at ?? y.updatedAt }));
       toast(now ? MSG_CHANGED_ENTRY : MSG_GONE);
     }
   }
   async function remove() {
-    try { await del.mutateAsync(entry!.id); left.current = true; navigate(-1); } catch (e) { setDeleting(false); toast(errorText(e)); }
+    try { await del.mutateAsync(entry!.id); leave(); } catch (e) { setDeleting(false); toast(errorText(e)); }
   }
   async function closeSheet() {
     let x = d;
@@ -182,7 +198,7 @@ function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: st
         </div>
         <div className="cgfoot">
           <button onClick={() => { setAdding(''); setRemoving(!removing); }}>{removing ? '好了' : '拿掉用不到的類別'}</button>
-          {entry && !removing && <button className="danger" onClick={() => setDeleting(true)}>刪除這筆</button>}
+          {mayDelete && !removing && <button className="danger" onClick={() => setDeleting(true)}>刪除這筆</button>}
         </div>
       </div>
       <div className="dock">
@@ -252,6 +268,6 @@ function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: st
 function whoText(d: Draft, H: Household): string {
   const n = (id: string) => spaced(memberOf(H, id).name), pre = d.payer === H.me ? '' : `${n(d.payer).trimStart()}付，`;
   if (d.mode === 'self') return '自己出';
-  if (d.mode === 'lend') return pre + (d.payer !== H.me ? '幫我付' : `幫${d.who.length ? n(d.who[0]) : '家人'}付`);
+  if (d.mode === 'lend') return d.payer !== H.me ? `${n(d.payer)}先付`.trimStart() : `幫${d.who.length ? n(d.who[0]) : '家人'}付`;
   return pre + (d.who.length ? `${d.who.length + 1} 人${hasFix(d, H.me) ? '各自出' : '分'}` : '一起分');
 }

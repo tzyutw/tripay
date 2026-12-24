@@ -1,11 +1,11 @@
 /* 結清：預設填剛好的數字，實際轉多少就改多少；差的可以不用補，也可以留到下次。 */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useToast } from '@/contexts/ToastContext';
 import { localToday } from '@/lib/tripDays';
 import type { HEntry, Household } from '@/lib/household/types';
-import { defaultRest, monthSum, netWith, settlePlan, spaced, ymOf, type Rest } from '@/lib/household/ledger';
+import { canWaive, defaultRest, monthSum, netWith, settlePlan, spaced, ymOf, type Rest } from '@/lib/household/ledger';
 import { useSettle } from '@/lib/household/api';
-import { codeOf, errorText } from '@/lib/household/messages';
+import { codeOf, errorText, MSG_ALREADY } from '@/lib/household/messages';
 import { BottomSheet } from '@/components/household/BottomSheet';
 import { Chip, memberOf, twd, Warn } from '@/components/household/bits';
 
@@ -16,7 +16,7 @@ export default function SettleSheet({ H, L, other, onClose, onDone }: {
   const net = netWith(L, H.me, other);
   const [text, setText] = useState(String(Math.abs(net))), [rest, setRest] = useState<Rest | null>(null), [err, setErr] = useState(false);
   const [newId] = useState(() => crypto.randomUUID());
-  const typed = +text || 0, gap = net ? Math.abs(net) - typed : 0, how = rest ?? defaultRest(gap);
+  const typed = +text || 0, gap = net ? Math.abs(net) - typed : 0, free = canWaive(net, gap), how = rest ?? defaultRest(gap);
   const plan = settlePlan(L, H.me, other, typed, how), blank = net !== 0 && typed === 0;
 
   /* 結清之後，哪幾個月的「實際付了」會變 */
@@ -26,6 +26,10 @@ export default function SettleSheet({ H, L, other, onClose, onDone }: {
     change.set(k, (change.get(k) ?? 0) + (e.payer_member_id === H.me ? -i.repaid : i.repaid));
   }
   const months = [...change].filter(([, v]) => v).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 3);
+
+  /* 沒等到回應、其實存進去了：重讀看到這一次的紀錄，就收起來，不讓人再結一次 */
+  const stored = settle.isError && H.settlements.some(s => s.id === newId);
+  useEffect(() => { if (stored) { onDone(); toast(MSG_ALREADY); } }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = () => {
     if (blank) { setErr(true); return; }
@@ -48,7 +52,7 @@ export default function SettleSheet({ H, L, other, onClose, onDone }: {
         {gap !== 0 && !blank && (
           <div className="gapbox"><span className="lbl">{gap > 0 ? `比算出來的少 ${twd(gap)}` : `比算出來的多 ${twd(-gap)}`}</span>
             <div className="chips">
-              <Chip on={how === 'off'} onClick={() => setRest('off')}>{gap > 0 ? '不用補了' : '不用找了'}</Chip>
+              {free && <Chip on={how === 'off'} onClick={() => setRest('off')}>{gap > 0 ? '不用補了' : '不用找了'}</Chip>}
               <Chip on={how === 'keep'} onClick={() => setRest('keep')}>留到下次算</Chip>
             </div></div>
         )}
