@@ -180,10 +180,13 @@ function startAdminServer(cwd = ROOT) {
   const { spawn } = require('child_process');
   return new Promise((res, rej) => {
     const port = 5200 + Math.floor(Math.random() * 500);
+    /* 每次起一份自己的打包快取，收掉時刪除：同時跑好幾份檢查才不會互相覆蓋、害頁面中途重新載入 */
+    const cache = path.join(cwd, 'node_modules', `.vite-harness-${process.pid}-${port}`);
+    const stop = () => { p.kill(); fs.rmSync(cache, { recursive: true, force: true }); };
     const p = spawn(path.join(cwd, 'node_modules', '.bin', 'vite'), ['--mode', 'harness', '--port', String(port), '--strictPort'],
-      { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VITE_SUPABASE_URL: 'http://stub', VITE_SUPABASE_ANON_KEY: 'stub' } });
-    const t = setTimeout(() => { p.kill(); rej(new Error('後台開發伺服器 30 秒沒起來')); }, 30000);
-    p.stdout.on('data', d => { if (String(d).includes('Local')) { clearTimeout(t); res({ base: `http://localhost:${port}`, stop: () => p.kill() }); } });
+      { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VITE_SUPABASE_URL: 'http://stub', VITE_SUPABASE_ANON_KEY: 'stub', HARNESS_CACHE_DIR: cache } });
+    const t = setTimeout(() => { stop(); rej(new Error('後台開發伺服器 30 秒沒起來')); }, 30000);
+    p.stdout.on('data', d => { if (String(d).includes('Local')) { clearTimeout(t); res({ base: `http://localhost:${port}`, stop }); } });
   });
 }
 

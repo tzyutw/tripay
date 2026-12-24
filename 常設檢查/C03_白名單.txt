@@ -23,3 +23,12 @@ src/test/harness/main.tsx
 常設檢查/*
 *.md
 Tripay_原型.html
+# ── 副卡記帳過夜開發（2026-12-24）。結算檔（supabase/functions/**、src/lib/summary.ts）刻意不放 ──
+過夜/*
+src/App.tsx
+src/lib/statement*
+src/lib/billImport*
+src/lib/cards*
+src/pages/cards/*
+src/test/harness/*
+src/types/database.ts
