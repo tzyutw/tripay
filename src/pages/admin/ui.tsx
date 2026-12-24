@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
+import CatEmoji from '@/components/shared/CatEmoji';
 import Avatar from '@/components/shared/Avatar';
 import { fmtTime } from '@/lib/admin/model';
 import { auditVerb, type AuditRow } from '@/lib/admin/audit';
@@ -28,8 +29,7 @@ export function Line({ icon, title, titleClass, sub, extra, right, action, onCli
 }) {
   const body = (
     <>
-      {/* ➕ 是「沒認出類別」的佔位，不是內容，用線條圖示畫（跟記一筆表單同一個做法） */}
-      {icon != null && <span className="ic">{icon === '➕' ? <Icon name="add" size={20} /> : icon}</span>}
+      {icon != null && <span className="ic">{typeof icon === 'string' ? <CatEmoji emoji={icon} /> : icon}</span>}
       <span className="mid">
         <span className={`t${titleClass ? ' ' + titleClass : ''}`}>{title}</span>
         {sub != null && <span className="s">{sub}</span>}
