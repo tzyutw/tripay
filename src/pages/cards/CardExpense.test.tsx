@@ -154,7 +154,7 @@ describe('改既有的一筆', () => {
       const s = rows().expense_splits.filter(x => x.expense_id === id); s[0].member_id = m;
       rows().expenses.find(x => x.id === id)!.expense_splits = s;
     });
-    await form(); await waitFor(() => expect(text()).toContain('退款，會從他要還的金額裡扣掉'));
+    await form(); await waitFor(() => expect(text()).toContain('退款，會從要還的金額裡扣掉'));
     expect((screen.getByLabelText(/台幣/) as HTMLInputElement).value).toBe('300');
     const was = pic(id); press('記下來'); await saved(); expect(pic(id)).toEqual(was);
   });

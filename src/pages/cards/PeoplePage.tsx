@@ -9,8 +9,16 @@ import ReadError from '@/components/shared/ReadError';
 import { PersonAvatar } from '@/components/shared/PersonBits';
 import { useToast } from '@/contexts/ToastContext';
 import { refreshCards, savePerson, useCards, usePeople, useTripPeople } from '@/lib/cards';
+import { usePersonLink } from '@/lib/myCards';
 import { guardedWrite, isOffline, MSG_READ_FAIL_PEOPLE_T, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import type { Person } from '@/types/database';
+
+/** 有副卡的人才有：讓他用自己的帳號看。讀不到狀態（資料庫還沒開）就不放 */
+function AccountRow({ id, name }: { id: string; name: string }) {
+  const navigate = useNavigate(), link = usePersonLink(id);
+  return link.data ? <button className="rowb" onClick={() => navigate(`/people/${id}/account`)}><span className="mid"><span className="t">{link.data.linked ? `${name}的帳號` : `讓${name}自己看副卡`}</span>
+    {link.data.linked && <span className="s">{link.data.email}</span>}</span><Icon name="next" size={16} /></button> : null;
+}
 
 /** 'new'＝正在加人；其他值＝正在改名的那個人 */
 type Editing = { id: string; name: string; err: string } | null;
@@ -58,6 +66,7 @@ export default function PeoplePage() {
           onChange={e => setEd({ ...ed, name: e.target.value, err: '' })} />
       </label>
       {ed.id !== 'new' && <p className="hint">改這裡不會改到已經記過的帳</p>}
+      {ed.id !== 'new' && (cards.data ?? []).some(c => c.parent_card_id && c.holder_person_id === ed.id) && <AccountRow id={ed.id} name={list.find(p => p.id === ed.id)?.name ?? ''} />}
       {ed.err && <p className="err" role="alert">{ed.err}</p>}
       <div className="flex gap-2 mt-[10px]">
         <button className="btn qt" onClick={() => setEd(null)}>取消</button>

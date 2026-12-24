@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useMyBooks } from '@/lib/myCards';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MSG_READ_FAIL_TRIPS_T } from '@/lib/messages';
@@ -27,6 +28,7 @@ const HOME_TABS: SegOption<HomeTab>[] = [
 
 export default function TripListPage() {
   const navigate    = useNavigate();
+  const mine        = useMyBooks();
   const location    = useLocation();
   const [params, setParams] = useSearchParams();
   const tab: HomeTab = HOME_TABS.find(t => t.value === params.get('tab'))?.value ?? 'trip';
@@ -147,6 +149,9 @@ export default function TripListPage() {
         {/* S-01-17　首頁不顯示任何金額（決策 22），金額點進去或從設定的「帳單」看 */}
         {tab === 'bill' && <BillList noMoney />}
         {tab === 'trip' && <>
+        {/* 有人把副卡連到這個帳號才出現。首頁不放金額 */}
+        {(mine.data?.length ?? 0) > 0 && <div className="fld"><button className="rowb" onClick={() => navigate('/my-cards')}>
+          <span className="mid"><span className="t">我的副卡</span><span className="s">{mine.data!.map(b => b.owner).join('、')} 幫你記的</span></span><Icon name="next" size={16} /></button></div>}
         {/* 去過、要去的地方全在這張地圖上，從台灣出發。讀不到資料時不畫——
             沒有圖釘的地圖看起來像「一趟都沒有」。 */}
         {!isLoading && !isError && (

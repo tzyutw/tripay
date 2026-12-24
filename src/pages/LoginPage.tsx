@@ -19,7 +19,7 @@ const PAD = { x: 62, t: 380, b: 370 };
  *   S-00-6 G-02 幽靈卡 — 已移除：不可點卻長得可點，稀釋唯一動作
  * 版面（.s00*）定義在 src/index.css，整段搬自原型。
  */
-export default function LoginPage() {
+export default function LoginPage({ tag, external }: { /** 在 LINE 裡要改用手機瀏覽器打開哪個網址 */ external?: string; /** 從副卡邀請點進來時，中間那句換成誰邀的 */ tag?: string }) {
   /* 🔴 實作-登-1　開機時抓下來的 OAuth 錯誤（見 `lib/authError.ts`）。
      `signInWithOAuth` 自己回的 error 也走同一個區塊。 */
   const [authErr, setAuthErr] = useState<AuthError | null>(bootAuthError);
@@ -42,7 +42,7 @@ export default function LoginPage() {
         <div className="s00slogan">每一趟，都記得</div>
         {/* 標語與登入鈕共用同一欄，單行不折 */}
         <div className="s00col">
-          <div className="s00tag">大家一起出發，帳交給 Tripay。</div>
+          <div className="s00tag">{tag ?? '大家一起出發，帳交給 Tripay。'}</div>
         </div>
       </div>
 
@@ -68,7 +68,7 @@ export default function LoginPage() {
               {/* 已經帶著參數還留在 LINE 裡＝自動跳轉沒有成功，才需要教手動的方法 */}
               {line === 'stuck' && <p className="loginerr-b">{MSG_LINE_MANUAL}</p>}
             </div>
-            <a href={externalLoginUrl()} className="gbtn active:scale-[0.97] transition-transform duration-100">
+            <a href={external ?? externalLoginUrl()} className="gbtn active:scale-[0.97] transition-transform duration-100">
               {LABEL_OPEN_BROWSER}
             </a>
           </>

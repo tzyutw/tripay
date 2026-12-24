@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Outlet, useLocation } from 'react-router-dom';
+import { useState, lazy, Suspense } from 'react';
+import { pendingInvite } from '@/lib/myCards';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { logClientError } from '@/lib/errorLog';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -21,6 +22,9 @@ const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
 const PeoplePage = lazy(() => import('@/pages/cards/PeoplePage'));
 const CardsPage  = lazy(() => import('@/pages/cards/CardsPage'));
 const BillsPage  = lazy(() => import('@/pages/cards/BillsPage'));
+const MyCardsPage = lazy(() => import('@/pages/cards/MyCardsPage'));
+const InvitePage = lazy(() => import('@/pages/cards/InvitePage'));
+const PersonAccountPage = lazy(() => import('@/pages/cards/PersonAccountPage'));
 const ImportPage = lazy(() => import('@/pages/cards/ImportPage'));
 
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
@@ -55,10 +59,12 @@ const Later = ({ children }: { children: React.ReactNode }) =>
   <Suspense fallback={<div className="spin"><i /></div>}>{children}</Suspense>;
 
 function ProtectedLayout() {
+  const [invite] = useState(pendingInvite);
   return (
     <AuthLayout>
       <PageSlide>
-        <Outlet />
+        {/* 從副卡邀請點進來、剛登入完：Google 只會送回首頁，接回邀請那一頁 */}
+        {invite ? <Navigate to={`/card-invite/${invite}`} replace /> : <Outlet />}
       </PageSlide>
     </AuthLayout>
   );
@@ -76,6 +82,7 @@ export default function App() {
             {/* 🔴 實作-登-2／登-3　**掛在 ProtectedLayout 之外**：
                 Google Cloud Console 的「品牌」頁面要填這兩個連結，
                 而且必須在**未登入狀態**直接開得起來，否則發布不了正式版。 */}
+            <Route path="/card-invite/:code" element={<Later><InvitePage /></Later>} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms"   element={<TermsPage />} />
             <Route element={<ProtectedLayout />}>
@@ -98,6 +105,8 @@ export default function App() {
               <Route path="/trips/:id/settlement" element={<SettlementPage />} />
               <Route path="/settings"             element={<SettingsPage />} />
               <Route path="/people" element={<Later><PeoplePage /></Later>} />
+              <Route path="/people/:id/account" element={<Later><PersonAccountPage /></Later>} />
+              <Route path="/my-cards" element={<Later><MyCardsPage /></Later>} />
               <Route path="/cards"  element={<Later><CardsPage /></Later>} />
               <Route path="/bills"  element={<Later><BillsPage /></Later>} />
               <Route path="/bills/import" element={<Later><ImportPage /></Later>} />
