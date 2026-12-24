@@ -1,0 +1,105 @@
+/* 日常首頁：這個月實際付了多少（家用／個人），再來是跟家人還沒結的帳，下面一筆一筆。 */
+import { Fragment } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Icon } from '@/components/Icon';
+import { localToday } from '@/lib/tripDays';
+import type { Household } from '@/lib/household/types';
+import { monthList, monthSum, netWith, openWith, spaced, ymOf } from '@/lib/household/ledger';
+import { useElsewhere } from '@/lib/household/api';
+import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
+import EntryRow from '@/components/household/EntryRow';
+import MonthTrail from '@/components/household/MonthTrail';
+import { day, Face, memberOf, twd } from '@/components/household/bits';
+import HomeTop from './HomeTop';
+
+const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** 跟家人的帳那一行：有沒有、要說什麼 */
+function owe(H: Household): string | null {
+  const nets = H.members.filter(m => m.id !== H.me).map(m => openWith(H.entries, H.me, m.id)).map((L, i, all) => ({ L, i, all }));
+  const others = H.members.filter(m => m.id !== H.me);
+  let get = 0, pay = 0, open = false;
+  others.forEach((m, i) => {
+    const L = nets[i].L, v = netWith(L, H.me, m.id);
+    if (L.length) open = true;
+    if (v > 0) get += v; else pay -= v;
+  });
+  if (!open) return H.settlements.length ? '都結清了' : null;
+  return [get && `家人要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || '互相抵掉了，按一下結清';
+}
+
+export default function DailyHome({ H }: { H: Household }) {
+  const navigate = useNavigate(), [q, setQ] = useSearchParams(), today = localToday();
+  const ym = YM.test(q.get('m') ?? '') ? q.get('m')! : ymOf(today), n = +ym.slice(5);
+  const M = monthSum(H.entries, H.me, ym), oweText = owe(H), other = useElsewhere(ym);
+  const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(H.entries, H.me, k).paid })) : [];
+  const days = [...new Set(M.all.map(e => e.entry_date))];
+  const back = Object.entries(M.back);
+  const open = (id: string) => navigate(`/daily/e/${id}`);
+
+  return (
+    <div className="hh hhpage">
+      <HomeTop />
+      {months.length > 0 && <MonthTrail months={months} value={ym} onPick={k => setQ({ m: k }, { replace: true })} />}
+      <div className="statcard">
+        <div className="tot"><span>{n} 月實際付了</span><span className="totright"><b className="money">{twd(M.paid)}</b></span></div>
+        {M.out.length > 0 && (
+          <div className="splitby">
+            <div><span>家用</span><b className="money">{twd(M.home)}</b></div>
+            <div><span>個人</span><b className="money">{twd(M.personal)}</b></div>
+          </div>
+        )}
+        {M.income > 0 && (
+          <div className="incline">
+            <span>收入 <b className="money">{twd(M.income)}</b></span>
+            <span>{M.income >= M.paid ? '扣掉還剩' : '比付出去的少'} <b className="money">{twd(Math.abs(M.income - M.paid))}</b></span>
+          </div>
+        )}
+      </div>
+      {oweText && (
+        <button className="owerow" onClick={() => navigate('/daily/family')}>
+          <span className="mid"><b>{oweText === '都結清了' ? '跟家人的帳' : '還沒結的帳'}</b><span>{oweText}</span></span><Icon name="next" size={16} />
+        </button>
+      )}
+      <div className="listhd"><span>{n} 月 · {M.all.length} 筆</span>
+        {M.all.length > 0 && <button className="swchip" onClick={() => navigate(`/daily/categories?m=${ym}`)}>看各類花多少</button>}
+      </div>
+      {days.map((d, i) => {
+        const L = M.all.filter(e => e.entry_date === d), mine = L.filter(e => e.kind === 'out' && e.payer_member_id === H.me);
+        return (
+          <Fragment key={d}>
+            <div className={`sec rt-stn${i ? '' : ' rt-first'}${d === today ? ' rt-now' : ''}`}>{day(d)}{d === today && <em>今天</em>}
+              {mine.length > 1 && <span className="daysum">{twd(mine.reduce((a, e) => a + e.amount, 0))}</span>}
+            </div>
+            {L.map(e => <EntryRow key={e.id} e={e} H={H} onOpen={open} />)}
+          </Fragment>
+        );
+      })}
+      {/* 還款也列成一列，每列加起來才會等於上面的大數字 */}
+      {back.length > 0 && <div className="sec rt-stn">家人的還款</div>}
+      {back.map(([id, v]) => {
+        const name = spaced(memberOf(H, id).name);
+        return (
+          <button key={id} className="exprow rt-row" onClick={() => navigate(`/daily/family/${id}`)}>
+            <span className="ic"><Face H={H} id={id} /></span>
+            <span className="mid"><span className="t">{v > 0 ? `${name}還你` : `你給${name}`}</span></span>
+            <span className="a"><span className="money">{twd(-v)}</span></span>
+          </button>
+        );
+      })}
+      {!M.all.length && (
+        <div className="empty">{H.entries.length ? <p>{n} 月還沒有記帳</p> : <><p>付了就記一筆</p><p>吃飯、房租、水電都算，月底就知道自己實際付了多少。</p></>}</div>
+      )}
+      {(other.isError || !!other.data?.length) && <div className="listhd"><span>沒有算在上面的</span></div>}
+      {other.isError && <p className="hint elsefail">{MSG_ELSEWHERE_FAIL}</p>}
+      {other.data?.map(o => (
+        <div className="exprow ro" key={o.id}>
+          <span className="mid"><span className="t">{o.name}</span><span className="s">{o.note}</span></span>
+          <span className="a"><span className="money">{twd(o.amount)}</span></span>
+        </div>
+      ))}
+      <div className="grow" />
+      <div className="btnrow sticky"><button className="btn" onClick={() => navigate(`/daily/new?m=${ym}`)}><Icon name="add" size={16} /> 記一筆</button></div>
+    </div>
+  );
+}

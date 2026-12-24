@@ -1,0 +1,162 @@
+/* 日常記帳的流程與版面，整段在瀏覽器裡跑，所以 Chrome 和 WebKit 用同一份。
+ * 每一段自己開一次量測靶（query），回傳 [{ ok, m }]。由 日常_流程與版面.cjs 載入。 */
+(() => {
+  const out = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  const ok = (c, m) => out.push({ ok: !!c, m });
+  const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}：${JSON.stringify(a)}${JSON.stringify(a) === JSON.stringify(b) ? '' : `，應該是 ${JSON.stringify(b)}`}`);
+  const norm = s => (s || '').replace(/\s+/g, '');
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const until = async (f, what) => { for (let i = 0; i < 80; i++) { const v = f(); if (v) return v; await sleep(50); } throw new Error('等不到 ' + what); };
+  const scopeEl = () => { const L = $$('.hhsheet,.hhdlg'); return L[L.length - 1] || document; };
+  /* 找不到就丟錯：點不到不可以當成通過 */
+  const click = async (t, r) => {
+    const el = await until(() => t.startsWith('.') ? $(t, r || scopeEl()) : $$('button', r || scopeEl()).find(b => norm(b.textContent) === norm(t) || norm(b.getAttribute('aria-label')) === norm(t))
+      || $$('button', r || scopeEl()).find(b => norm(b.textContent).includes(norm(t))), t);
+    el.click(); await sleep(60); return el;
+  };
+  const type = async (label, v) => {
+    const el = await until(() => $$('input', scopeEl()).find(i => i.getAttribute('aria-label') === label), '欄位 ' + label);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); await sleep(40); return el;
+  };
+  const keys = async s => { for (const k of s) await click({ '+': '加', '×': '乘', '−': '減', '÷': '除' }[k] || k, $('.keys')); };
+  const num = s => +String(s).replace('−', '-').replace(/[^\d-]/g, '');
+  const total = () => num($('.tot .money').textContent);
+  const body = () => document.body.innerText;
+  const has = t => norm(body()).includes(norm(t));
+  const at = () => window.__AT__;
+  const calls = fn => window.__CALLS__.filter(c => c.fn === fn);
+  const home = () => until(() => at().startsWith('/daily') && !/new|\/e\//.test(at()) && $('.owerow, .empty, .rt-row'), '回到日常首頁');
+  const owe = () => norm($('.owerow')?.textContent);
+  /** 首頁：每一列加起來＝大數字；家用＋個人＝大數字；金額右緣對齊 */
+  const sums = m => {
+    const rows = $$('.rt-row .money:not(.inc)').map(e => num(e.textContent)), [h, p] = $$('.splitby .money').map(e => num(e.textContent));
+    ok(rows.length > 0, `${m}：有 ${rows.length} 列`);
+    eq(rows.reduce((a, b) => a + b, 0), total(), `${m}：每列加起來＝大數字`);
+    eq(h + p, total(), `${m}：家用＋個人＝大數字`);
+    const R = $$('.tot .money,.splitby .money,.exprow .money').map(e => e.getBoundingClientRect().right);
+    ok(Math.max(...R) - Math.min(...R) <= 1, `${m}：${R.length} 個金額右緣對齊，差 ${(Math.max(...R) - Math.min(...R)).toFixed(1)}`);
+  };
+  /** 版面：不能左右滑、按得到、沒有被蓋住、輸入框字級 16 */
+  const audit = async m => {
+    await sleep(320);   // 面板進場動畫 0.25 秒
+    const bad = [], W = document.documentElement.clientWidth, box = scopeEl();
+    if (document.documentElement.scrollWidth > W) bad.push(`整頁 ${document.documentElement.scrollWidth}＞${W}`);
+    for (const x of $$('.cgwrap,.dock,.panelbody,.keys,.meta,.dlg,.hhpage,.cg')) if (x.scrollWidth > x.clientWidth + 1) bad.push(`${x.className} ${x.scrollWidth}＞${x.clientWidth}`);
+    const L = $$('button,input,a,select,textarea,[role=button]', box).filter(e => e.offsetParent && !e.disabled);
+    for (const e of L) {
+      e.scrollIntoView({ block: 'center', inline: 'center' });
+      const q = e.getBoundingClientRect(), t = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+      const nm = `${e.tagName}「${(e.getAttribute('aria-label') || e.textContent).slice(0, 14)}」`;
+      let h = q.height, w = q.width;
+      const a = getComputedStyle(e, '::after'), wrap = e.tagName === 'INPUT' && e.closest('.tap44,.fieldrow,.amtbar,.stamt,label');
+      if (a.content !== 'none' && a.position === 'absolute') { h = Math.max(h, parseFloat(a.height) || 0); w = Math.max(w, parseFloat(a.width) || 0); }
+      if (wrap) { const f = wrap.getBoundingClientRect(), p = getComputedStyle(wrap, '::after'); h = Math.max(h, f.height, wrap.matches('.tap44') ? parseFloat(p.height) || 0 : 0); w = Math.max(w, wrap.matches('.tap44') ? parseFloat(p.width) || 0 : 0); }
+      if (!(h >= 44 || (h >= 34 && h * w >= 1600))) bad.push(`${nm} 太小 ${w.toFixed(0)}×${h.toFixed(0)}`);
+      if (!t || !(e === t || e.contains(t) || (e.tagName === 'INPUT' && wrap && wrap.contains(t)))) bad.push(`${nm} 被蓋住：${t && t.className}`);
+      if (e.tagName === 'INPUT' && e.type !== 'date' && parseFloat(getComputedStyle(e).fontSize) < 16) bad.push(`${nm} 字級不到 16`);
+    }
+    $$('.cgwrap,.panelbody,.recents').forEach(x => { x.scrollTop = 0; x.scrollLeft = 0; }); scrollTo(0, 0);
+    ok(L.length > 0 && !bad.length, `版面 ${m}：掃 ${L.length} 個控制項${bad.length ? '，' + bad.join('；') : ''}`);
+  };
+  const openNew = async () => { await home(); await click('記一筆'); await until(() => $('.keys'), '記一筆'); };
+  const D = n => new Date(Date.parse(new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)) - n * 864e5).toISOString().slice(0, 10);
+
+  const F = {
+    '首頁': { q: '', async run() {
+      await home(); sums('這個月'); ok($$('.months button').length >= 3, `路線有 ${$$('.months button').length} 站`);
+      ok(has('宜蘭兩天一夜') && has('旅遊，你的那一份'), '旅遊列在下面，寫明是你的那一份');
+      await audit('首頁'); await click('.months button', document); await sleep(80); sums('換月份'); await audit('換月份');
+      await click('.months button:last-child', document);
+      await click('看各類花多少'); await until(() => has('各類花多少'), '各類花多少'); await audit('各類花多少');
+      const g = $$('.scsec .money').map(e => num(e.textContent)); eq(g.reduce((a, b) => a + b, 0), total(), '各類：家用＋個人＝實際付了');
+      await click('房租'); await sleep(60); ok($$('.exprow.sub').length === 1, '點一類看到是哪一筆'); await audit('各類展開');
+      await click('收入'); await sleep(60); eq(total(), 45000, '收入分頁'); await click('回上一頁'); await home(); ok(true, '回得了首頁');
+    } },
+    '記一筆': { q: '', async run() {
+      await home(); const before = total(); await openNew();
+      ok($('.ok') && has('$ 0'), '表單打開'); await audit('記一筆');
+      await click('記下來'); ok(has('先填金額'), '沒填金額會提醒'); eq(calls('save_household_entry').length, 0, '沒填金額不會送出');
+      await keys('120+80'); ok(has('＝ $ 200'), '算式有答案'); await click('日用品');
+      ok($('.scope .on').textContent === '家用', '日用品自動選家用'); await click('個人', $('.scope')); await click('娛樂'); await click('日用品');
+      ok($('.scope .on').textContent === '個人', '自己選過後換類別不蓋掉'); await click('家用', $('.scope'));
+      await click('記下來'); await home(); eq(total(), before + 200, '大數字多 200'); sums('記完一筆');
+      const c = calls('save_household_entry').pop().args.p; eq([c.entry_date, c.title, c.scope, c.shares.length], [D(0), '日用品', 'home', 1], '存的內容');
+      ok(at() === '/daily', '回到首頁');
+    } },
+    '不平分': { q: '', async run() {
+      await openNew(); await keys('1500'); await click('.meta .wh'); await audit('誰付的');
+      await click('一起分'); await click('好了'); ok(has('選一下跟誰分'), '沒選人會提醒'); await click('.chips [aria-pressed="false"]', $$('.hhsheet .chips')[1]);
+      await click('不是平分？填每個人出多少'); await type('小美出多少', '1700'); ok(has('多了 $ 200'), '超過總額會提醒'); await click('好了'); ok($('.hhsheet'), '超過就關不掉');
+      await type('小美出多少', '300'); ok(has('你出 $ 1,200'), '沒填的人出剩下的'); await audit('不平分'); await click('好了'); await click('記下來'); await home();
+      const c = calls('save_household_entry').pop().args.p; eq(c.shares, [{ member_id: 'me', amount: 1200, fixed: false }, { member_id: 'mei', amount: 300, fixed: true }], '每人的份');
+      sums('不平分之後');
+    } },
+    '家人先付': { q: '', async run() {
+      await home(); const before = total(), o = owe(); await openNew(); await keys('500'); await click('.meta .wh'); await click('小美');
+      ok(!$$('.hhsheet [role=tab]').some(b => b.textContent === '自己出'), '別人付就沒有自己出'); await click('幫我先付'); ok(has('給了才會算進'), '說清楚什麼時候算');
+      await click('好了'); await click('記下來'); await home(); eq(total(), before, '還沒給之前不算進大數字'); ok(owe() !== o, '還沒結的帳有變：' + owe()); sums('家人先付之後');
+    } },
+    '結清': { q: 'route=/daily/family/mei', async run() {
+      await until(() => $('.exprow.bill'), '明細'); const net = total(), n = $$('.exprow.bill').length; await audit('跟小美的帳');
+      await click('先不算'); ok(total() !== net, '先不算就換一個數字'); await click('加回來'); eq(total(), net, '加回來就還原');
+      await click('複製明細'); ok($('.billtx').textContent.split('\n').length === n + 2, '明細一行一筆，頭尾各一行'); ok($('.billtx').textContent.includes('扣 '), '反方向寫扣'); await audit('明細'); await click('好了');
+      await click('結清'); await audit('結清'); await type('實際轉帳金額', String(net - 5)); ok(has('比算出來的少 $ 5') && $('.gapbox .on').textContent === '不用補了', '差 5 元預設不用補'); await audit('結清差 5 元');
+      await click('結清', $('.hhsheet')); await until(() => has('都結清了'), '結清完成'); ok(has('結清了') && !$('.exprow.bill'), '全部結清'); ok(has('$ 5 不用補'), '紀錄寫著不用補');
+      await click('改回還沒'); await audit('改回還沒的詢問'); await click('改回還沒', $('.hhdlg')); await until(() => $$('.exprow.bill').length === n, '改回來'); eq(total(), net, '改回來跟原本一樣');
+      await click('結清'); await type('實際轉帳金額', '3000'); ok($('.gapbox .on').textContent === '留到下次算', '差很多預設留到下次'); await click('結清', $('.hhsheet'));
+      await until(() => total() === net - 3000, '還一部分'); ok(has('已經還'), '看得到已經還多少'); await click('回上一頁'); await home(); sums('還了一部分之後');
+    } },
+    '打到一半': { q: '', async run() {
+      await openNew(); await keys('345'); await type('名稱', '雨傘'); await click('關閉'); await openNew();
+      ok(has('上次打到一半') && has('$ 345') && $('.amtbar input').value === '雨傘', '離開再打開還在'); await audit('打到一半');
+      await click('清掉重記'); ok(!has('上次打到一半') && !has('$ 345'), '可以清掉'); await click('關閉'); await openNew(); ok(!has('上次打到一半'), '清掉後不會再出現');
+      await keys('99'); await click('記下來'); await home(); await openNew(); ok(!has('上次打到一半'), '存好之後不會再出現');
+    } },
+    '訊號慢': { q: 'fail=slow', async run() {
+      await openNew(); await keys('777'); await click('記下來'); await until(() => has('現在連不上網路'), '提示'); ok($('.keys') && has('$ 777'), '內容還在'); await keys('1');
+      await click('記下來'); await home(); const p = calls('save_household_entry').map(c => c.args.p.new_id); ok(p.length === 2 && p[0] === p[1], '兩次用同一個 id');
+      eq($$('.rt-row .money').filter(e => [777, 7771].includes(num(e.textContent))).map(e => num(e.textContent)), [7771], '只有一筆，而且是後來改的金額');
+    } },
+    '存不了': { q: 'fail=write', async run() {
+      await home(); const before = total(); await openNew(); await keys('66'); await click('記下來'); await until(() => has('現在連不上網路'), '提示'); ok($('.keys') && has('$ 66'), '留在表單，內容還在');
+      await click('關閉'); await home(); eq(total(), before, '沒存成功就不會出現在清單');
+    } },
+    '讀不到': { q: 'fail=read', async run() {
+      await until(() => has('現在讀不到你的日常記帳'), '讀不到的畫面'); ok(!has('還沒有') && !has('付了就記一筆') && !has('$ 0'), '不會說成沒有帳'); await audit('讀不到');
+      window.__FAIL__(''); await click('重新整理'); await home(); ok(true, '重新整理就回來');
+    } },
+    '旅遊讀不到': { q: 'fail=nearby', async run() { await home(); await until(() => has('旅遊和副卡帳單現在讀不到'), '提示'); await openNew(); await keys('12'); await click('記下來'); await home(); ok(true, '照樣記得了'); } },
+    '家人剛改過': { q: 'fail=changed', async run() {
+      await home(); await click('冬至吃湯圓'); await until(() => $('.keys'), '修改'); await audit('修改一筆'); await type('名稱', '湯圓'); await click('記下來'); await until(() => has('家人剛改過這筆'), '提示'); ok($('.keys'), '留在表單');
+      await click('記下來'); await home(); ok(has('湯圓') && !has('冬至吃湯圓'), '再按一次就存進去');
+    } },
+    '記過了': { q: '', async run() {
+      await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); ok(has('拉麵') && has('宜蘭兩天一夜'), '國外的台幣差 8% 以內也問'); await audit('這筆好像記過了');
+      await click('是另一筆'); await home(); await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); const n = calls('save_household_entry').length;
+      await click('不用再記'); await home(); eq(calls('save_household_entry').length, n, '不用再記就沒有送出');
+    } },
+    '類別和家人': { q: '', async run() {
+      await openNew(); await click('新增類別'); await audit('新增類別'); await click('加入'); ok(has('先填名字'), '沒填名字會提醒'); await type('類別名稱', '樂器'); await click('加入'); await until(() => $('.cg .on')?.textContent.includes('樂器'), '新類別選起來');
+      await click('拿掉用不到的類別'); await audit('拿掉類別'); ok(!$$('.cg button').some(b => b.getAttribute('aria-label') === '拿掉其他'), '其他拿不掉'); await click('拿掉酒類'); await until(() => !has('酒類'), '酒類不見');
+      await click('好了'); await click('新增類別'); await type('類別名稱', '酒類'); await click('加入'); await until(() => $('.cg .on')?.textContent.includes('酒類'), '打同名就回來'); ok($('.cg .on').textContent.includes('🍷'), '圖示也回來');
+      await click('.meta .wh'); await click('一起分'); await click('新增家人', $$('.hhsheet .chips')[1]); await audit('新增家人'); await type('家人的名字', '阿姨'); await click('加入'); await until(() => $$('.hhsheet .chip.on').some(b => b.textContent.includes('阿姨')), '新家人選起來');
+      await click('阿姨', $$('.hhsheet .chips')[1]); await click('新增家人', $$('.hhsheet .chips')[1]); await click('拿掉阿姨'); await until(() => !$$('.hhsheet .chip').some(b => b.textContent.includes('阿姨')), '打錯可以拿掉'); ok(true, '家人可以拿掉');
+    } },
+    '收入和刪除': { q: '', async run() {
+      await home(); const before = total(); await openNew(); await click('收入'); ok(!$('.scope') && !$('.wh'), '收入沒有家用個人、沒有誰付的'); await audit('記收入'); await keys('5000'); await click('獎金'); await click('記下來'); await home();
+      eq(total(), before, '收入不改實際付了'); ok(norm($('.incline').textContent).includes('50,000'), '收入加上去了');
+      await click('珍珠奶茶'); await until(() => $('.keys'), '修改'); await click('刪除這筆'); await audit('刪除詢問'); await click('刪掉'); await home(); ok(!has('珍珠奶茶'), '刪掉了'); eq(total(), before - 60, '數字跟著少');
+      await click('.months button', document); await sleep(80); await click('房租'); await until(() => $('.keys'), '修改'); await click('刪除這筆'); await click('刪掉'); await until(() => has('這筆結清過了'), '提示'); ok($('.keys'), '結清過的刪不掉，會說怎麼辦');
+    } },
+    '空的': { q: 'data=empty', async run() { await until(() => $('.empty'), '空的'); ok(has('付了就記一筆') && !$('.months') && !$('.owerow'), '空的首頁'); await audit('空的首頁'); await openNew(); await keys('100'); await click('記下來'); await home(); eq(total(), 100, '第一筆'); } },
+    '空的家人帳': { q: 'data=empty&route=/daily/family', async run() { await until(() => $('.empty'), '空的'); ok(has('還沒有跟家人分的帳'), '空的家人帳'); await audit('空的家人帳'); } },
+    '長名字': { q: 'data=long', async run() { await home(); sums('長名字'); await audit('長名字首頁'); await openNew(); await keys('123456789'); await click('.meta .wh'); await click('一起分'); for (const b of $$('.chip', $$('.hhsheet .chips')[1]).slice(0, 4)) { b.click(); await sleep(30); } await click('不是平分'); await audit('長名字分帳'); } },
+    '長名字結清': { q: 'data=long&route=/daily/family/ama', async run() { await until(() => $('.exprow.bill'), '明細'); await audit('長名字的帳'); await click('結清'); await audit('長名字結清'); } },
+    '小美的畫面': { q: 'as=mei', async run() {
+      await home(); ok(!has('薪水') && !has('收入') && !has('排骨便當') && !has('貓砂'), '看不到別人的收入和個人花費'); sums('小美'); ok(owe().includes('你要給'), '方向相反：' + owe()); await audit('小美首頁');
+      await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 21750, '跟 Rozi 那邊同一個數字'); ok(has('你要給 Rozi'), '說法');
+    } },
+    '跟家人的帳': { q: 'route=/daily/family', async run() { await until(() => $('.exprow'), '清單'); await audit('跟家人的帳'); await click('小美'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 21750, 'Rozi 這邊的數字'); } },
+  };
+  window.__DAILY__ = { names: Object.keys(F), q: n => F[n].q, async run(n) { out.length = 0; try { await F[n].run(); } catch (e) { ok(false, `走到一半停住：${e.message}（${at()}）`); } return out.slice(); } };
+})();

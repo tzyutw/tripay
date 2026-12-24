@@ -17,6 +17,9 @@ import SharePage from '@/pages/SharePage';
    能不能看到資料由資料庫的 `admin_*` 函式決定，不是靠這裡藏起來。 */
 const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
 
+/* 日常（家用＋個人）：自己一包，只用旅遊的人不會下載 */
+const DailyPage = lazy(() => import('@/pages/daily/DailyPage'));
+
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
    掛在 React Query 的全域 cache 上——**各頁面原本的 onError 一行都沒動**，
    這裡只是多一個旁聽者。`logClientError` 同步回傳、永不拋錯，
@@ -82,6 +85,9 @@ export default function App() {
               <Route path="/trips/:id/delete"     element={<ExpenseListPage />} />
               <Route path="/trips/:id/settlement" element={<SettlementPage />} />
               <Route path="/settings"             element={<SettingsPage />} />
+              <Route path="/daily/*" element={
+                <Suspense fallback={<div className="spin"><i /></div>}><DailyPage /></Suspense>
+              } />
               <Route path="/admin/*" element={
                 <Suspense fallback={<div className="spin"><i /></div>}><AdminPage /></Suspense>
               } />

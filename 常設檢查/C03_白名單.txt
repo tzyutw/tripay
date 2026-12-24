@@ -23,3 +23,15 @@ src/test/harness/main.tsx
 常設檢查/*
 *.md
 Tripay_原型.html
+
+# 日常記帳（家用＋個人）
+src/household.css
+src/components/household/*
+src/lib/household/*
+src/lib/errorLog.ts
+src/pages/daily/*
+src/test/harness/household.*
+supabase/migrations/030_household.sql
+supabase/tests/030_household_test.sql
+常設檢查/lib/daily-flows.js
+src/App.tsx
