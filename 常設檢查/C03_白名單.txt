@@ -19,6 +19,7 @@ src/lib/cards*
 src/pages/cards/*
 src/test/harness/*
 src/types/database.ts
+src/lib/messages.ts
 常設檢查/lib/*
 src/lib/billImport/*
 src/pages/mycard/*
@@ -30,3 +31,6 @@ pnpm-lock.yaml
 # 原型同步上線畫面（9372e4d，從換裝分支合進來，還沒併進 main）；過夜不改原型本身
 Tripay_原型.html
 原型_*.cjs
+# 換裝分支 8531d0f 合進來的檔案（等 Rozi 手機確認後才併 main）
+src/components/map/TripCover.tsx
+實作_*.cjs

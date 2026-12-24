@@ -2,6 +2,10 @@
    這個檔要在任何畫面模組 evaluate 之前跑完，所以獨立成一個 import。 */
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing } from './fixtures';
+import { p2Rows } from './phase2Rows';
+
+/* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
+const P2 = p2Rows(new URLSearchParams(location.search).get('p2'));
 
 /* `?state=settled`：讓 S-05 走到「已結算、逐筆標記付清」那一態，
    才畫得出「查看計算依據」的逐人列。預設維持 active，不動既有版面基準。 */
@@ -63,8 +67,12 @@ function recordRpc<T extends { data: { trip?: unknown } | null }>(r: T): T {
 const rows = {
   /* `?trip=missing`：查不到任何列——`.maybeSingle()` 會回 null，畫面要走「找不到」 */
   trips: tripMissing ? [] : [settled ? { ...trip, status: 'settled' }
-                           : archived ? { ...trip, status: 'archived' } : trip],
-  expenses: tripMissing ? [] : expenses2, trip_members: tripMissing ? [] : members,
+                           : archived ? { ...trip, status: 'archived' } : trip, ...P2.trips],
+  expenses: tripMissing ? [] : [...expenses2, ...P2.expenses],
+  trip_members: tripMissing ? [] : [...members, ...P2.trip_members],
+  people: P2.people, cards: P2.cards,
+  /* 與消費裡巢狀的那一份是**同一批物件**，改一邊兩邊都看得到 */
+  expense_splits: P2.expenses.flatMap(e => e.expense_splits),
   /* 直接查表的路徑（S-05／ShareSheet）只會拿 confirmed 那一筆 */
   settlements: noExpenses ? [] : [{ id: CONFIRMED_ID, trip_id: 't1', status: 'confirmed',
                   created_at: '2026-03-20', settlement_items: allCleared(settlementItems) }],
@@ -94,6 +102,39 @@ function detachSplit(r: Record<string, unknown>) {
   if (i >= 0) arr.splice(i, 1);
 }
 
+/** 資料庫的欄位預設值——新增時前端沒給的，讀回來要有 */
+const DEFAULTS: Record<string, Record<string, unknown>> = {
+  people: { emoji: '🙂' },
+  cards: { last4: null, parent_card_id: null, holder_person_id: null, sort_order: 0, statement_day: 31, card_issuer: null },
+};
+
+const all = (t: string) => ((rows as unknown as Record<string, Record<string, unknown>[]>)[t] ??= []);
+/** 帳單：成員與消費照外鍵即時接上去（真的資料庫就是這樣）。旅遊那一趟沿用 fixtures 自己帶的成員 */
+function embed(x: Record<string, unknown>): Record<string, unknown> {
+  if (x.kind !== 'statement') return { ...x };
+  return { ...x,
+    trip_members: all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m })),
+    expenses: all('expenses').filter(e => e.trip_id === x.id && e.deleted_at == null)
+      .map(e => ({ ...e, expense_splits: (e.expense_splits as object[]).map(s => ({ ...s })) })) };
+}
+/** 刪除的連帶。照 migration 的外鍵：刪主卡 → 副卡＋帳單；刪帳單 → 成員＋消費；刪副卡 → 消費留著、卡清空 */
+function cascade(table: string, r: Record<string, unknown>) {
+  const kill = (t: string, hit: (x: Record<string, unknown>) => boolean) => {
+    const a = all(t), gone = a.filter(hit);
+    for (const g of gone) { a.splice(a.indexOf(g), 1); cascade(t, g); }
+  };
+  if (table === 'cards') {
+    kill('trips', x => x.card_id === r.id);
+    kill('cards', x => x.parent_card_id === r.id);
+    for (const e of all('expenses')) if (e.card_id === r.id) e.card_id = null;
+  }
+  if (table === 'expenses' && r.card_id) kill('expense_splits', x => x.expense_id === r.id);
+  if (table === 'trips' && r.kind === 'statement') {
+    kill('expenses', x => x.trip_id === r.id);
+    kill('trip_members', x => x.trip_id === r.id);
+  }
+}
+
 function chain(table: string) {
   /* ⚠️ `rows[table]` 會被寫入改動，所以**每次取用都要重讀**，
      不能在函式開頭抓一份快照——抓了快照就等於寫進去也讀不到。 */
@@ -104,13 +145,16 @@ function chain(table: string) {
   /* `.eq()` 要真的過濾——不然「編輯第 N 筆」永遠拿到第一筆（U-1-b 差點驗在錯的資料上），
      而 `delete().eq('expense_id', …)` 會把整張表清掉。所以記下**每一個**條件，不只 id。 */
   const conds: [string, unknown][] = [];
-  const hits = () => list().filter(x => conds.every(([k, v]) => String(x[k]) === String(v)));
+  /* `.in()`／`.is(欄, null)`。`表.欄` 那種（只篩巢狀資料）不影響外層有哪幾列，由 embed() 處理 */
+  const tests: ((x: Record<string, unknown>) => boolean)[] = [];
+  const hits = () => list().filter(x =>
+    conds.every(([k, v]) => String(x[k]) === String(v)) && tests.every(t => t(x)));
   const one = () => hits()[0] ?? null;
   /* 🔴 讀出去要**複製一份**。回傳同一個陣列／物件參考的話，
      react-query 的 structural sharing 會判定「沒變」→ 畫面不重繪，
      於是「改了資料但清單沒更新」看起來像快取沒清（V-1 的斷言就這樣卡住過）。
      真實的網路回應本來就是新物件。 */
-  const copy = (a: Record<string, unknown>[]) => a.map(x => ({ ...x }));
+  const copy = (a: Record<string, unknown>[]) => a.map(embed);
   const res = () => {
     if (isFailRead()) return failResult('讀取') as unknown as { data: Record<string, unknown>[]; error: null; count: number };
     const d = copy(hits()); return { data: d, error: null, count: d.length };
@@ -121,6 +165,8 @@ function chain(table: string) {
   let pending: null | (() => Record<string, unknown>[]) = null;
   /** 這一條 chain 上有沒有寫入動作（有的話 `fail=write` 要擋） */
   let isWrite = false;
+  /** 資料庫自己擋下來的錯誤（唯一索引、外鍵） */
+  let dbError: { code: string; message: string } | null = null;
   const flush = () => {
     /* 失敗時**不要真的改資料**——不然「存不起來」卻已經寫進去了，
        比不擋更糟（使用者按第二次會變成兩筆）。 */
@@ -129,6 +175,8 @@ function chain(table: string) {
   };
   const out = () => {
     if (isWrite && isFailWrite()) return failResult('寫入') as unknown as
+      { data: Record<string, unknown>[]; error: null; count: number };
+    if (dbError) return { data: null, error: dbError, count: null } as unknown as
       { data: Record<string, unknown>[]; error: null; count: number };
     return affected ? { data: copy(affected), error: null, count: affected.length } : res();
   };
@@ -142,8 +190,9 @@ function chain(table: string) {
     if (isFailRead()) return Promise.resolve(failResult('讀取') as unknown as
       { data: Record<string, unknown> | null; error: null });
     flush();
+    if (dbError) return Promise.resolve({ data: null, error: dbError });
     const d = affected ? affected[0] : one();
-    return Promise.resolve({ data: d ? { ...d } : null, error: null });
+    return Promise.resolve({ data: d ? embed(d) : null, error: null });
   };
   const c: Record<string, unknown> = {
     then: (r: (v: ReturnType<typeof res>) => unknown) => {
@@ -153,10 +202,15 @@ function chain(table: string) {
     single,
     maybeSingle: single,
   };
-  for (const m of ['select', 'neq', 'in', 'is', 'not', 'order', 'limit', 'range',
+  for (const m of ['select', 'neq', 'not', 'order', 'limit', 'range',
                    'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal'])
     c[m] = () => c;
   c.eq = (col: string, v: unknown) => { conds.push([col, v]); return c; };
+  c.in = (col: string, vs: unknown[]) => { tests.push(x => vs.map(String).includes(String(x[col]))); return c; };
+  c.is = (col: string, v: unknown) => {
+    if (v === null && !col.includes('.')) tests.push(x => x[col] == null);
+    return c;
+  };
 
   /* 🔴 實作-V-0　寫入要**真的改動假資料**。
      改之前這裡只把動作記進 `__WRITES__`、完全不動 `rows`，
@@ -173,7 +227,14 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const arr = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[];
-      const added = arr.map(r => ({ id: `x${++seqId}`, ...r }));
+      /* 019　同一張主卡、同一個起始日只能有一份帳單 */
+      if (table === 'trips' && arr.some(r => r.kind === 'statement'
+        && list().some(x => x.kind === 'statement' && x.card_id === r.card_id && x.start_date === r.start_date))) {
+        dbError = { code: '23505', message: 'duplicate key value violates unique constraint "trips_statement_card_start_uniq"' };
+        return [];
+      }
+      const added: Record<string, unknown>[] = arr.map(r => ({
+        id: `x${++seqId}`, created_at: new Date().toISOString(), ...(DEFAULTS[table] ?? {}), ...r }));
       list().push(...added);
       /* 🔴 H-1　真實的 PostgREST 對 `select('*, expense_splits(*)')` **一定回一個陣列**，
          空的就是 `[]`。新列少了這個欄位的話，`e.expense_splits.filter(...)` 會拿到
@@ -216,6 +277,7 @@ function chain(table: string) {
       const arr = list();
       const hit = hits();
       for (const r of hit) arr.splice(arr.indexOf(r), 1);
+      for (const r of hit) cascade(table, r);
       /* 巢狀的那一份也要清掉，不然「改分帳方式」會愈存愈多 */
       if (table === 'expense_splits') for (const r of hit) detachSplit(r);
       return hit;
@@ -267,6 +329,7 @@ const stub = {
 /* **真正被端出去的那一份**（已套用 `?expenses=none`／`?trip=missing` 等開關）。
    `__HARNESS_FIXTURE__` 要照這一份掛，不能直接掛 fixtures 的原始清單——
    兩者不同時，「參數有沒有作用」的反向斷言會拿對照組當通過。 */
+(window as unknown as { __ROWS__: unknown }).__ROWS__ = rows;
 (window as unknown as { __SERVED__: unknown }).__SERVED__ = {
   trip: rows.trips[0], expenses: rows.expenses, members: rows.trip_members,
 };
