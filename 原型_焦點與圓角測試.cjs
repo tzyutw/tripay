@@ -179,7 +179,7 @@ const cr = (a, b) => {
   }, EXPAND.toString());
   Object.entries(films).forEach(([k, v]) => console.log(`   ${k}　←　${v.join('、')}`));
   const combos = Object.keys(films);
-  ok(combos.length === 3, `全站應只有三種組合（白底／收合列／地圖上），實際 ${combos.length} 種`);
+  ok(combos.length === 2, `全站應只有兩種組合（白底／行程標題列），實際 ${combos.length} 種`);
   /* 🔴 收尾-AJ-1　Rozi 2026-09-12 拍板 B 案（`專案狀態.md` 決策表）：
      **純色列完全不上底色**（純線條），有圖時才給半透明黑＋毛玻璃。
      所以「兩種都要是半透明」這句的意義變了——淺底現在是 **alpha 0**。

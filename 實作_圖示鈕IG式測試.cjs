@@ -81,9 +81,9 @@ const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   };
   /* 量之前一定要 scrollIntoView({block:'center'})——被別的東西蓋住會量到假紅。 */
   const readIc2 = () => p.evaluate(() => {
-    const bar = document.querySelector('.stickin.on');
+    const bar = document.querySelector('.covbar');
     const el = bar ? bar.querySelector('button.ic2')
-      : [...document.querySelectorAll('button.ic2')].find(b => !b.closest('.stickin'));
+      : [...document.querySelectorAll('button.ic2')][0];
     if (!el) return null;
     if (!bar) el.scrollIntoView({ block: 'center' });
     const cs = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -117,15 +117,15 @@ const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       await p.evaluate(y => { (document.scrollingElement || document.documentElement).scrollTop = y; }, scroll);
       await new Promise(r => setTimeout(r, 500));
       const compact = await p.evaluate(() =>
-        !!document.querySelector('.stickin.on'));
-      ok(compact, '捲了 400px 但 .herowrap 的收合條沒有出現——這一組等於量錯了目標');
+        Math.abs(document.querySelector('.covbar').getBoundingClientRect().top) < 1 && scrollY > 300);
+      ok(compact, '捲了 400px 但標題列沒有留在上緣——這一組等於量錯了目標');
     }
     const hero = await readIc2();
     ok(hero !== null, `${label} 找不到 button.ic2——這幾條等於沒驗`);
     if (hero) {
       console.log(`   ${label}：bg=${hero.bg}｜border=${hero.bw}｜blur=${hero.blur}`);
-      /* 換裝後封面是淺色地圖：圓底改白 90%，才蓋得住底下的海岸線；收合列是純色，用淡薄膜 */
-      const want = label.includes('捲動後') ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.9)';
+      /* 2026-12-24 起標題列自己一條白底，捲不捲動都是同一條：用淡薄膜 */
+      const want = 'rgba(0, 0, 0, 0.05)';
       ok(hero.bg === want, `${label} 圓底應為 ${want}，實際 ${hero.bg}`);
       ok(hero.bw === '0px', `${label} 不該有邊框，實際 ${hero.bw}`);
     }

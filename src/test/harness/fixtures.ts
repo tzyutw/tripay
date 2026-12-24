@@ -144,7 +144,7 @@ function fullRateColumns(code: string) {
 export const members: TripMember[] = mkMembers(membersHaveEmoji);
 
 export const trip = {
-  id: TRIP_ID, owner_id: 'u1', name: '2026 濟州島四寶團', emoji: '✈️',
+  id: TRIP_ID, owner_id: 'u1', name: Q.get('tripname') || '2026 濟州島四寶團', emoji: '✈️',
   currency: currencyOverride || 'KRW',
   /* 常設 C10　`?enddate=none`：沒有回程日（當天來回）。不帶參數時不變。 */
   start_date: '2026-03-14', end_date: Q.get('enddate') === 'none' ? null : '2026-03-18', status: 'active', kind: 'trip',
@@ -162,6 +162,8 @@ export const trip = {
   trip_members: members,
 } as unknown as Trip & { trip_members: TripMember[] };
 
+/* `?cat=none`：每一筆都還沒認出類別（➕ 佔位）。目的地周圍是陸地用 `?tripname=釜山慶生` */
+const catNone = Q.get('cat') === 'none';
 let seq = 0;
 function mk(o: Record<string, unknown>): ExpenseWithSplits {
   seq += 1;
@@ -177,7 +179,7 @@ function mk(o: Record<string, unknown>): ExpenseWithSplits {
     split_fill_currency: 'TWD', individual_member_id: null, payment_label: null,
     category_emoji_manual: false, updated_by: null, card_id: null, deleted_at: null,
     created_at: new Date(2026, 0, seq).toISOString(), updated_at: '2026-03-01',
-    ...o,
+    ...o, ...(catNone ? { category_emoji: '➕' } : {}),
     expense_splits: parts.map(id => ({
       id: `s${seq}-${id}`, expense_id: `e${seq}`, member_id: id, is_participating: true,
       split_amount: indiv[id] ?? null, split_amount_foreign: indivFor[id] ?? null,

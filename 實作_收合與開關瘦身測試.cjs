@@ -84,16 +84,16 @@ function at(img, x, y) {
   await p.evaluate(() => window.scrollTo(0, 400));
   await new Promise(r => setTimeout(r, 500));
   const bar = await p.evaluate(() => {
-    const el = document.querySelector('.stickin');
+    const el = document.querySelector('.covbar');
     const r = el.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height,
-             compact: el.classList.contains('on'),
+             compact: window.scrollY > 300 && Math.abs(r.top) < 1,
              bgImg: getComputedStyle(el).backgroundImage,
              inline: el.getAttribute('style') || '' };
   });
-  console.log(`   收合條 ${Math.round(bar.w)}×${Math.round(bar.h)}｜is-compact ${bar.compact}｜` +
+  console.log(`   收合條 ${Math.round(bar.w)}×${Math.round(bar.h)}｜留在上緣 ${bar.compact}｜` +
               `background-image ${bar.bgImg.slice(0, 24)}｜inline「${bar.inline.slice(0, 40)}」`);
-  ok(bar.compact, '捲了 400px 還沒出現收合條——門檻切換沒生效，下面全部沒有意義');
+  ok(bar.compact, '捲了 400px 標題列沒有留在上緣，下面全部沒有意義');
   /* ⚠️ `clip` 用的是**文件座標**，`getBoundingClientRect()` 給的是**視窗座標**——
      捲動之後兩者差一個 scrollY。sticky 元素的 rect.y 是 0，clip y=0 卻會拍到
      文件最上面（早就捲過去了），量到的是頁面底色。整張視窗拍下來再取點，
@@ -115,7 +115,7 @@ function at(img, x, y) {
      挖掉之後剩下的每一個像素都必須是工作色——用固定百分比當門檻是猜的，
      控制項多一顆就會誤判。 */
   const boxes = await p.evaluate(() =>
-    [...document.querySelectorAll('.stickin.on .ic2, .stickin.on .navttl')]
+    [...document.querySelectorAll('.covbar .ic2, .covbar .covttl')]
       .map(el => { const r = el.getBoundingClientRect();
                    return [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2]; }));
   const inBox = (x, y) => boxes.some(([l, t, r2, b2]) => x >= l && x <= r2 && y >= t && y <= b2);
@@ -137,41 +137,74 @@ function at(img, x, y) {
   await go('screen=s03');
   const open = await p.evaluate(() => {
     const el = document.querySelector('.herowrap'); const r = el.getBoundingClientRect();
-    return { x: r.x, y: r.y, w: r.width, h: r.height, compact: document.querySelector('.stickin').classList.contains('on') };
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
   });
   const img0 = decodePng(await p.screenshot());
   const g0 = [0.25, 0.5, 0.75].map(f => at(img0, img0.w * f, open.y + open.h / 2));
   const allSame = g0.every(c => c.join() === g0[0].join());
-  console.log(`   展開態 高 ${Math.round(open.h)}｜is-compact ${open.compact}｜像素 ${g0.map(c => c.join(',')).join('　')}`);
-  ok(!open.compact, '沒捲動就已經是收合態');
+  console.log(`   展開態 高 ${Math.round(open.h)}｜像素 ${g0.map(c => c.join(',')).join('　')}`);
   ok(!allSame, '展開態變成純色了——行程色漸層被改掉（這一節明文不准動）');
-  ok(open.h >= 140, `展開態只有 ${Math.round(open.h)}px`);
+  ok(open.h >= 120, `展開態只有 ${Math.round(open.h)}px`);
 
   /* 2b　Rozi 2026-12-24：標題列收起來時不准跳。
      來回捲過門檻，每一步都量「清單標題在文件裡的位置」與「整頁高度」，一點都不能變 */
   const jump = await p.evaluate(async () => {
-    const seen = new Set(), on = new Set();
+    const seen = new Set(), bar = new Set();
     for (const y of [0, 30, 50, 60, 70, 90, 120, 140, 150, 200, 300, 150, 140, 100, 70, 60, 40, 0]) {
       window.scrollTo(0, y);
       for (let i = 0; i < 4; i++) {
         await new Promise(r => requestAnimationFrame(r));
         const top = document.querySelector('.listhd').getBoundingClientRect().top + window.scrollY;
         seen.add(`${Math.round(top * 10) / 10}/${document.documentElement.scrollHeight}`);
-        on.add(document.querySelector('.stickin').classList.contains('on'));
+        const c = document.querySelector('.covbar'), r = c.getBoundingClientRect();
+        bar.add(`${r.top}/${r.height}/${getComputedStyle(c).opacity}/${c.textContent}`);
       }
     }
-    return { seen: [...seen], on: on.size };
+    return { seen: [...seen], bar: [...bar], y: window.scrollY };
   });
   console.log(`   來回捲動：清單位置／頁高 ${jump.seen.join('、')}`);
-  ok(jump.on === 2, '來回捲動沒有觸發收合條的出現與消失，這條等於沒驗');
+  /* 標題列從頭到尾是同一條：位置、高度、透明度、文字都只有一種 */
+  ok(jump.bar.length === 1, `標題列在捲動時變了：${jump.bar.join('、')}`);
   ok(jump.seen.length === 1, `收合條出現時底下的內容跳了：${jump.seen.join('、')}`);
+
+  /* 2c　Rozi 2026-12-24：「釜山慶生的標題怎麼變這樣，看起來很雜亂」。
+     標題、日期、兩顆鈕一個都不准壓在地圖上；目的地周圍是陸地的（釜山）最容易看出來，
+     原本的假資料只有濟州島（四周是海），所以沒被看見。 */
+  for (const [sc, w] of [['s03', 320], ['s03', 390], ['s06', 390]]) {
+    for (const nm of ['釜山慶生🎉', '跟爸媽弟弟妹妹一起去釜山慶生吃海鮮看煙火七天六夜']) {
+      await p.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true });
+      await go(`screen=${sc}&tripname=${encodeURIComponent(nm)}`);
+      const c = await p.evaluate(() => {
+        const R = q => [...document.querySelectorAll(q)].map(e => e.getBoundingClientRect());
+        const map = R('.tripmap')[0], on = R('.covbar .tt, .covbar .dt, .covbar .ic2, .covbar .stamp');
+        const hw = R('.herowrap')[0], bar = R('.covbar')[0], tt = document.querySelector('.covttl .tt');
+        return { map: map && map.height, n: on.length, hit: map ? on.filter(r => r.bottom > map.top + .5).length : -1,
+                 total: bar.height + hw.height, sw: document.documentElement.scrollWidth,
+                 lines: Math.round(tt.getBoundingClientRect().height / parseFloat(getComputedStyle(tt).lineHeight)) };
+      });
+      console.log(`   ${sc} @${w}「${nm.slice(0, 6)}」地圖 ${c.map}｜標題列 ${c.n} 個元素，壓到地圖 ${c.hit}｜封皮共 ${Math.round(c.total)}｜${c.lines} 行`);
+      ok(c.map >= 80 && c.map <= 100, `${sc} 地圖高 ${c.map}，應 80～100`);
+      ok(c.n >= 3 && c.hit === 0, `${sc} 有 ${c.hit}／${c.n} 個標題列元素壓在地圖上`);
+      ok(c.lines <= 2 && c.sw <= w, `${sc} 長名字 ${c.lines} 行、頁寬 ${c.sw}`);
+      if (nm.length < 10) ok(c.total <= 205, `${sc} 封皮 ${c.total}px，比定案的比例高`);
+    }
+  }
+  /* 2d　還沒認出類別的，任何清單都不准印出 ➕ 字元（清單那邊漏改過一次） */
+  await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  for (const q of ['screen=s03', 'screen=s03&member=m1', 'screen=s06', 'screen=s04&exp=e1']) {
+    await go(q + '&cat=none&rate=full');
+    const c = await p.evaluate(() => ({ raw: (document.body.textContent.match(/➕/g) || []).length,
+      svg: document.querySelectorAll('.exprow .ic svg, .catico svg').length }));
+    console.log(`   ${q}：➕ 字元 ${c.raw}、線條圖示 ${c.svg}`);
+    ok(c.raw === 0, `${q} 還有 ${c.raw} 個 ➕ 字元`); ok(c.svg >= 1, `${q} 一個線條圖示都沒有，等於沒驗`);
+  }
 
   /* 3　Z-2 收合後行程名看得到 */
   await go('screen=s03');
   await p.evaluate(() => window.scrollTo(0, 400));
   await new Promise(r => setTimeout(r, 500));
   const ttl = await p.evaluate(() => {
-    const el = document.querySelector('.navttl'); if (!el) return null;
+    const el = document.querySelector('.covttl .tt'); if (!el) return null;
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
     return { op: Number(getComputedStyle(el).opacity), w: r.width, h: r.height,
@@ -179,7 +212,7 @@ function at(img, x, y) {
   });
   console.log(`   收合後行程名「${ttl && ttl.txt}」opacity ${ttl && ttl.op}｜` +
               `${ttl && Math.round(ttl.w)}×${Math.round(ttl.h)}｜中心命中自己 ${ttl && ttl.self}`);
-  ok(ttl !== null, '找不到 .navttl，這條等於沒驗');
+  ok(ttl !== null, '找不到 .covttl .tt，這條等於沒驗');
   ok(ttl.op >= 0.95, `行程名 opacity 只有 ${ttl.op}——停在淡出到一半`);
   ok(ttl.h >= 14 && ttl.w >= 40, `行程名被縮掉了（${Math.round(ttl.w)}×${Math.round(ttl.h)}）`);
   ok(ttl.self, '行程名被別的東西蓋住');
@@ -192,7 +225,7 @@ function at(img, x, y) {
 
   /* 5　Z-2 高度不隨安全區變 */
   console.log('');
-  for (const [sc, sel] of [['s01', '.topbar'], ['s03', '.stickin.on .navttl']]) {
+  for (const [sc, sel] of [['s01', '.topbar'], ['s03', '.covttl']]) {
     await go(`screen=${sc}&sat=59`);
     const hs = await p.evaluate(async q => {
       window.scrollTo(0, 300); await new Promise(r => setTimeout(r, 400));
