@@ -77,7 +77,7 @@ const canvasOf = (w: number, h: number) => {
 };
 async function readCanvas(src: HTMLCanvasElement, onP: Progress): Promise<Ev[]> {
   const w = await getOcr(), W = src.width, H = src.height; let pass = 0;
-  tick = p => onP(Math.min(1, (pass - 1 + p) / 4));
+  tick = p => onP(Math.min(1, (pass - 1 + p) / 5));
   return readShot<HTMLCanvasElement>({ W, H,
     crop(l, t, cw, ch, s, pad) {
       l = Math.max(0, Math.floor(l)); t = Math.max(0, Math.floor(t)); cw = Math.min(W - l, Math.round(cw)); ch = Math.min(H - t, Math.round(ch));

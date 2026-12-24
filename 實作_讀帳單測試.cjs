@@ -1,5 +1,6 @@
 /* 讀帳單：在真的瀏覽器裡讀編造的 PDF 和截圖，跟答案逐筆比。
  *   npx vite build --mode harness --logLevel error && node 實作_讀帳單測試.cjs [webkit]
+ * webkit＝Ubuntu 的 WebKitGTK（跟 Safari 同核心），裝法見 過夜/工具/webkit.cjs。
  * 檔案都在 src/test/fixtures/bills，內容全部是編造的。 */
 const PW = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
 const DIST = process.env.DIST || path.join(__dirname, 'dist-harness'), FX = path.join(__dirname, 'src/test/fixtures/bills');
@@ -15,11 +16,15 @@ const ok = (name, got, want) => { const y = JSON.stringify(got) === JSON.stringi
 (async () => {
   await new Promise(r => srv.listen(0, r));
   const origin = `http://localhost:${srv.address().port}`;
-  const b = await PW[process.argv[2] || 'chromium'].launch(), p = await b.newPage();
+  const WK = process.argv[2] === 'webkit';
+  const b = WK ? await require('./過夜/工具/webkit.cjs').open() : await PW.chromium.launch(), p = WK ? b.page : await b.newPage();
   const out = new Set(), tools = [];
-  p.on('request', r => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(origin)) out.add(u); if (u.includes('billreader')) tools.push(u); });
-  p.on('pageerror', e => { bad++; console.log('✗ 頁面錯誤', e.message); });
+  /* WebKit 沒有監聽請求的管道，改看頁面自己的載入紀錄 */
+  const seen = async () => { if (!WK) return; for (const u of await p.evaluate(() => performance.getEntriesByType('resource').map(e => e.name))) { if (/^https?:/.test(u) && !u.startsWith(origin)) out.add(u); if (u.includes('billreader')) tools.push(u); } };
+  if (!WK) p.on('request', r => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(origin)) out.add(u); if (u.includes('billreader')) tools.push(u); });
+  if (!WK) p.on('pageerror', e => { bad++; console.log('✗ 頁面錯誤', e.message); });
   await p.goto(`${origin}/?screen=trips`); await p.waitForFunction(() => window.__bill);
+  await seen();
   ok('還沒按匯入之前，讀檔工具一個都沒下載', tools.length, 0);
   const read = (files, pws = ['1234']) => p.evaluate(async ({ files, pws }) => {
     const B = await window.__bill(), asked = [], shots = [], blob = s => new Blob([Uint8Array.from(atob(s), c => c.charCodeAt(0))]);
@@ -54,6 +59,8 @@ const ok = (name, got, want) => { const y = JSON.stringify(got) === JSON.stringi
     ok(`截圖 ${o.join('＋')}：兩段都等於小計、重疊只留一份`, brief(r), ALL.slice(1));
     ok(`截圖 ${o.join('＋')}：每一筆都對`, nums(r).filter((x, i) => x !== nums(base)[i + 7]), []);
   }
+  await seen();
+  if (WK) ok('讀檔工具有出現在載入紀錄裡（證明看得到請求）', tools.length > 0, true);
   ok('全程 0 個對外請求', [...out], []);
   await b.close(); srv.close();
   console.log(bad ? `\n${bad} 條沒過` : '\n全過');
