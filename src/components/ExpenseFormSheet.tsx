@@ -582,12 +582,11 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   // ── 存檔 ──────────────────────────────────────────────────────────────────────
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('未登入');
-
-      const { row, splitRows } = buildRows(f, trip, members,
-        { tripId, userId: user.id });
-
+      const rows = async () => {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error('未登入');
+        return buildRows(f, trip, members, { tripId, userId: user.id });
+      };
       const sent = snapshot(f);
       if (!isEdit) {
         if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) newDraftId();
@@ -602,7 +601,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
-        const kept = await writeExpense(eid, { row, splitRows, sent }, { create: !isEdit, again });
+        const kept = await writeExpense(eid, { rows, sent }, { create: !isEdit, again });
         if (!isEdit && kept !== 'deleted') draftSaved(tripId, eid, kept.sent);
       } finally {
         qc.invalidateQueries({ queryKey: ['expenses', tripId] });
