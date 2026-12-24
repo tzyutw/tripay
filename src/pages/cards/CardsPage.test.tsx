@@ -6,6 +6,7 @@ import { bootStub, rows, setFail, stub, writes } from '@/test/stubSupabase';
 import { periodFor } from '@/lib/statement';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
+import { MSG_REHOME_HALF, MSG_REHOME_ROW } from '@/lib/messages';
 import CardsPage from './CardsPage';
 
 const show = async (q = 'p2=1', prep = () => {}) => {
@@ -21,7 +22,7 @@ const text = () => document.body.textContent ?? '';
 const bills = () => Object.fromEntries(rows().trips.filter(t => t.kind === 'statement' && t.card_id === 'c-main').map(t => [
   (t.end_date as string).slice(0, 7), { span: `${t.start_date}～${t.end_date}`, ids: rows().expenses.filter(e => e.trip_id === t.id).map(e => e.id).sort() }]));
 
-beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+beforeEach(() => { localStorage.clear(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
 /** 每一筆的付款人、只算誰、分給誰都要是「它現在那一份帳單」裡的人，而且還是原來那個人 */
 function checkMembers(before: Map<string, string>) {
@@ -101,27 +102,72 @@ describe('改結帳日，每一筆重新落到月份', () => {
     openCard('玉山主卡'); type(/結帳日/, '5'); press('存起來'); await listed();
     expect(bills()['2026-09'].ids).toContain('e-px');
   });
-  it('已經結算過的月份搬空了也留著', async () => {
-    await show('p2=1', () => { rows().trips.find(t => t.end_date === '2026-08-15')!.status = 'settled'; });
+  it('結算過的月份整個不動：不搬出也不搬進，存完要說', async () => {
+    await show('p2=1', () => { rows().trips.find(t => t.end_date === '2026-09-15' && t.card_id === 'c-main')!.status = 'settled'; });
+    const before = bills()['2026-09'];
     openCard('玉山主卡'); type(/結帳日/, '5'); press('存起來'); await listed();
-    expect(bills()['2026-08'].ids).toEqual([]);
+    expect(bills()['2026-09']).toEqual(before);
+    /* 8/15 那筆照 5 號結帳會落到 9 月，但 9 月結算過了，留在 8 月才有人去收 */
+    expect(bills()['2026-08'].ids).toEqual(['e-0815']);
+    expect(await screen.findByText('存好了。結算過的 1 個月維持原樣')).toBeInTheDocument();
   });
-  it('做到一半失敗：卡還是舊的結帳日；再存一次就接著做完，結果跟一次做完一樣', async () => {
-    await show(); const who = whoIn();
-    const from = stub() as unknown as { from: (t: string) => Record<string, unknown> };
-    const orig = from.from; let n = 0;
-    /* 第 3 次改消費時斷線 */
-    from.from = t => { const c = orig(t); const up = c.update as (p: unknown) => unknown;
-      if (t === 'expenses') c.update = (p: unknown) => { if (++n === 3) throw new Error('Failed to fetch'); return up(p); };
+  it('本來就是空的月份留著', async () => {
+    await show('p2=1', () => { rows().expenses.find(e => e.id === 'e-costco')!.expense_date = '2026-02-10'; });
+    openCard('好市多聯名卡全家共用帳戶'); type(/結帳日/, '20'); press('存起來'); await listed();
+    expect(rows().trips.filter(t => t.card_id === 'c-home').map(t => t.end_date).sort()).toEqual(['2026-02-20', '2026-03-20']);
+  });
+
+  /** 讓第 n 次寫入斷線（從那一次起都斷），回傳「接回網路」 */
+  const cutAt = (n: number) => {
+    const db = stub() as unknown as { from: (t: string) => Record<string, unknown> };
+    const orig = db.from; let k = 0;
+    db.from = t => { const c = orig(t);
+      for (const op of ['insert', 'update', 'delete']) { const f = c[op] as (...a: unknown[]) => unknown;
+        c[op] = (...a: unknown[]) => { if (++k >= n) throw new Error('Failed to fetch'); return f(...a); }; }
       return c; };
+    return { count: () => k, back: () => { db.from = orig; } };
+  };
+  const shape = () => ({ bills: bills(), owners: rows().trips.filter(t => t.card_id === 'c-main').map(t => `${t.end_date}:${t.owner_member_id !== null}`).sort() });
+
+  it('斷在任何一步，再存一次的結果都跟一次做完一樣；改填別的日子也一樣', async () => {
+    const run = async (cut: number | null, second: string) => {
+      document.body.innerHTML = ''; localStorage.clear();
+      await show('p2=1', () => { rows().expenses.find(e => e.id === 'e-sb')!.expense_date = '2026-06-30'; });
+      const who = whoIn();
+      if (cut !== null) {
+        const net = cutAt(cut);
+        openCard('玉山主卡'); type(/結帳日/, '5'); press('存起來');
+        await waitFor(() => expect(document.querySelector('.btnrow .btn:last-child:disabled')).toBeNull());
+        net.back();
+        if (net.count() < cut) return null;                       // 已經超過最後一次寫入，沒有斷到
+        expect(rows().cards.find(c => c.id === 'c-main')!.statement_day).toBe(15);
+        type(/結帳日/, second); press('存起來'); await listed();
+      } else { openCard('玉山主卡'); type(/結帳日/, second); press('存起來'); await listed(); }
+      checkMembers(who); expect(whoIn()).toEqual(who);
+      expect(localStorage.length).toBe(0);
+      return shape();
+    };
+    for (const second of ['5', '10', '15']) {
+      const want = second === '15' ? null : await run(null, second);
+      let n = 1;
+      for (; ; n++) {
+        const got = await run(n, second);
+        if (!got) break;
+        if (want) expect(got, `斷在第 ${n} 次、再填 ${second}`).toEqual(want);
+        else expect(Object.fromEntries(Object.entries(got.bills).map(([k, v]) => [k, v.ids])), `斷在第 ${n} 次、改回 15`).toEqual({
+          '2026-08': ['e-0815'], '2026-09': ['e-book', 'e-crf', 'e-gas', 'e-px', 'e-sb'] });
+      }
+      expect(n).toBeGreaterThan(10);                              // 真的每一步都斷過
+    }
+  }, 60000);
+  it('斷線時說清楚東西還在、怎麼接著做；列表上也看得到還沒做完', async () => {
+    await show(); const net = cutAt(4);
     openCard('玉山主卡'); type(/結帳日/, '5'); press('存起來');
-    await screen.findByText('現在連不上網路');
-    expect(rows().cards.find(c => c.id === 'c-main')!.statement_day).toBe(15);
-    from.from = orig;
-    press('存起來'); await listed();
-    expect(Object.fromEntries(Object.entries(bills()).map(([k, v]) => [k, v.ids]))).toEqual({
-      '2026-09': ['e-0815', 'e-gas', 'e-px', 'e-sb'], '2026-10': ['e-book', 'e-crf'] });
-    checkMembers(who);
+    expect(await screen.findByText(MSG_REHOME_HALF)).toBeInTheDocument();
+    net.back(); press('取消');
+    expect(screen.getByText(MSG_REHOME_ROW)).toBeInTheDocument();
+    openCard('玉山主卡'); press('存起來'); await listed();        // 結帳日沒改（15），也要把搬到一半的搬回來
+    await waitFor(() => expect(screen.queryByText(MSG_REHOME_ROW)).toBeNull());
   });
 });
 

@@ -157,6 +157,13 @@ const SCAN = [
   { q: 'screen=cards&p2=empty',            name: '卡片管理（通訊錄沒有人時加卡）', steps: [{ sel: '[aria-label="加一張主卡"]' }] },
   { q: 'screen=cards&p2=long',             name: '卡片管理（刪主卡確認框）', steps: [{ sel: '.cardgrp > .rowb' }, { text: '刪除這張卡' }] },
   { q: 'screen=cards&p2=long',             name: '卡片管理（刪副卡確認框，長卡名）', steps: [{ sel: '.subs .rowb' }, { text: '刪除這張卡' }] },
+  { q: 'screen=bills&p2=1',                name: '帳單列表' },
+  { q: 'screen=bills&p2=long',             name: '帳單列表（長卡名、長人名）' },
+  { q: 'screen=bills&p2=1&members=noemoji', name: '帳單列表（全員沒 emoji）' },
+  { q: 'screen=bills&p2=nocard',           name: '帳單列表（還沒有卡）' },
+  { q: 'screen=bills&p2=nobill',           name: '帳單列表（還沒有帳單）' },
+  { q: 'screen=s01&p2=1&tab=bill',         name: '首頁帳單分段' },
+  { q: 'screen=s01&p2=nocard&tab=bill',    name: '首頁帳單分段（還沒有卡）' },
   /* ── C10 補上的三種假資料（2026-11-05）：長名字、組合字名字、沒有回程日 ── */
   { q: 'screen=s02b&members=long',         name: 'S-02b 編輯行程（10 字長名字）' },
   { q: 'screen=s03&members=long',          name: 'S-03 消費列表（10 字長名字，展開）', expand: ['總花費'] },

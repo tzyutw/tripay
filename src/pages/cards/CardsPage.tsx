@@ -10,12 +10,12 @@ import ReadError from '@/components/shared/ReadError';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
 import { useToast } from '@/contexts/ToastContext';
 import {
-  cardDeleteStats, cardFormError, deleteCard, primaryCards, refreshCards, saveCard, subCardsOf,
+  cardDeleteStats, cardFormError, deleteCard, primaryCards, refreshCards, rehomeUnfinished, saveCard, subCardsOf,
   useCards, usePeople, useStatements, type CardForm,
 } from '@/lib/cards';
 import { dueText } from '@/lib/statement';
 import {
-  guardedWrite, isOffline, MSG_DELETE_FAIL, MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_CARDS_T, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE,
+  guardedWrite, isOffline, MSG_DELETE_FAIL, MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_CARDS_T, MSG_REHOME_HALF, MSG_REHOME_ROW, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE,
 } from '@/lib/messages';
 import type { Card } from '@/types/database';
 
@@ -39,12 +39,16 @@ export default function CardsPage() {
   const fail = (msg: string) => (e: unknown) => {
     console.error(e);
     refreshCards(qc);          // 做到一半斷線時，畫面要照資料庫真正的樣子
-    toast(isOffline(e) ? MSG_SAVE_OFFLINE : msg);
+    toast(isOffline(e) && msg !== MSG_REHOME_HALF ? MSG_SAVE_OFFLINE : msg);
   };
-  const save = useMutation({
+  const save = useMutation<void, unknown, Editing>({
     mutationFn: guardedWrite((x: Editing) => saveCard(x.card, x.parentId, x), SAVE_MS),
-    onSuccess: () => { refreshCards(qc); close(); },
-    onError: fail(MSG_SAVE_FAIL),
+    onSuccess: (_, x: Editing) => {
+      refreshCards(qc); close();
+      const kept = sts.filter(st => st.card_id === x.card?.id && st.status !== 'active').length;
+      if (x.card && kept && x.card.statement_day !== (x.day.trim() ? +x.day : 31)) toast(`存好了。結算過的 ${kept} 個月維持原樣`);
+    },
+    onError: (e, x: Editing) => fail(x.card && rehomeUnfinished(x.card.id) ? MSG_REHOME_HALF : MSG_SAVE_FAIL)(e),
   });
   const remove = useMutation({
     mutationFn: guardedWrite((c: Card) => deleteCard(c), SAVE_MS),
@@ -75,7 +79,7 @@ export default function CardsPage() {
     const k = f.card && cardDeleteStats(f.card, cards, sts);
     return (
       <div className="min-h-screen bg-bg flex flex-col">
-        <Bar title={f.card ? '編輯卡片' : parent ? '新增副卡' : '新增主卡'} onBack={close} close />
+        <Bar title={f.card ? '編輯卡片' : parent ? '新增副卡' : '新增主卡'} onBack={() => { if (!save.isPending) close(); }} close />
         {parent && <div className="sec cardsec">主卡：<CardName card={parent} /></div>}
         <div style={{ paddingTop: 12 }}>
           <div className="fld">
@@ -117,7 +121,7 @@ export default function CardsPage() {
           </div>
         </div>
         <div className="btnrow">
-          <button className="btn gh" onClick={close}>取消</button>
+          <button className="btn gh" disabled={save.isPending} onClick={close}>取消</button>
           <button className="btn" disabled={save.isPending} onClick={() => {
             const err = cardFormError(f, Boolean(f.parentId));
             if (err) setF({ ...f, err }); else save.mutate(f);
@@ -166,6 +170,7 @@ export default function CardsPage() {
         <span className="s">
           {c.parent_card_id ? `副卡 · ${people.find(p => p.id === c.holder_person_id)?.name ?? '還沒選是誰的'}` : `主卡 · ${dueText(c.statement_day)}`}
         </span>
+        {rehomeUnfinished(c.id) && <span className="s" style={{ color: 'var(--out)' }}>{MSG_REHOME_ROW}</span>}
       </span>
       <Icon name="next" size={16} />
     </button>

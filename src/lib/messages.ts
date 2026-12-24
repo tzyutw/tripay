@@ -196,6 +196,11 @@ export const LABEL_TO_SINGLE = '改成只算一個人';
 /* Phase 2 A：卡片管理、帳單、首頁「帳單」分段共用。逐字同原型 MSG_NO_CARD */
 export const MSG_NO_CARD_T = '還沒有卡片。';
 export const MSG_NO_CARD_B = '加一張主卡，記一筆時就能選它';
+/* 改結帳日做到一半斷線。東西都還在，要說怎麼接著做完 */
+export const MSG_REHOME_HALF = '帳都還在，只搬了一部分。再按一次「存起來」就會接著搬完';
+export const MSG_REHOME_ROW = '改結帳日只做到一半，點進來再存一次';
+export const MSG_NO_BILL_T = '還沒有帳單。';
+export const MSG_NO_BILL_B = '記一筆時選一張卡，就會記進那個月的帳單';
 export const MSG_READ_FAIL_PEOPLE_T = '現在讀不到通訊錄';
 export const MSG_READ_FAIL_CARDS_T = '現在讀不到你的卡片';
 export const MSG_READ_FAIL_BILLS_T = '現在讀不到你的帳單';

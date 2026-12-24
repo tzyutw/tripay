@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MSG_READ_FAIL_TRIPS_T } from '@/lib/messages';
 import ReadError from '@/components/shared/ReadError';
@@ -14,10 +14,22 @@ import { Icon } from '@/components/Icon';
 import { dateRange } from '@/lib/format';
 import HomeMap from '@/components/map/HomeMap';
 import RouteStrip from '@/components/map/RouteStrip';
+import Seg, { type SegOption } from '@/components/shared/Seg';
+import BillList from './cards/BillList';
+
+/* 首頁分段。要多一格就在這裡加一行，再到下面決定那一格畫什麼。
+   選了哪一格寫在網址（?tab=），從帳單返回時才會停在原本那一格。 */
+type HomeTab = 'trip' | 'bill';
+const HOME_TABS: SegOption<HomeTab>[] = [
+  { value: 'trip', label: '旅遊' },
+  { value: 'bill', label: '帳單' },
+];
 
 export default function TripListPage() {
   const navigate    = useNavigate();
   const location    = useLocation();
+  const [params, setParams] = useSearchParams();
+  const tab: HomeTab = HOME_TABS.find(t => t.value === params.get('tab'))?.value ?? 'trip';
   const [formOpen, setFormOpen] = useState(false);
   const [editTripId, setEditTripId] = useState<string | undefined>();
 
@@ -60,8 +72,9 @@ export default function TripListPage() {
        `cancelQueries` 會中止 queryFn 拿到的那個 signal（＝上面的 `.abortSignal`），
        並且**保留原本的資料**（cancel 預設 revert 回上一個成功狀態）。 */
     signal.addEventListener(
-      'abort', () => { void qc.cancelQueries({ queryKey: ['trips'] }); }, { once: true });
-    await refetch();
+      'abort', () => { for (const k of tab === 'bill' ? ['people', 'cards', 'statements'] : ['trips']) void qc.cancelQueries({ queryKey: [k] }); }, { once: true });
+    if (tab === 'bill') await Promise.all(['people', 'cards', 'statements'].map(k => qc.refetchQueries({ queryKey: [k] })));
+    else await refetch();
   });
 
   /* G-09「建立行程時預填上一趟成員」**已於 2026-09-04 移除**（專案狀態.md:422 劃掉那一列），
@@ -122,6 +135,14 @@ export default function TripListPage() {
             <div className="spin" style={{ padding: 0, alignSelf: 'center' }}><i /></div>
           </div>
         )}
+        {/* S-01-16　切換的是下面整頁內容，所以緊接在標題列下面 */}
+        <div className="homeseg">
+          <Seg options={HOME_TABS} value={tab}
+            onChange={v => setParams(v === 'trip' ? {} : { tab: v }, { replace: true })} />
+        </div>
+        {/* S-01-17　首頁不顯示任何金額（決策 22），金額點進去或從設定的「帳單」看 */}
+        {tab === 'bill' && <BillList noMoney />}
+        {tab === 'trip' && <>
         {/* 去過、要去的地方全在這張地圖上，從台灣出發。讀不到資料時不畫——
             沒有圖釘的地圖看起來像「一趟都沒有」。 */}
         {!isLoading && !isError && (
@@ -193,6 +214,7 @@ export default function TripListPage() {
             );
           })}
         </div>
+        </>}
 
         {/* S-01-9／S-01-10　G-06 分享橫幅與「複製連結」鈕已移除：
             首頁沒有「哪一趟」的 context，複製不出有意義的連結。 */}
