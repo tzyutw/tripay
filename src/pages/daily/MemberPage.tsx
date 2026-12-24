@@ -21,7 +21,7 @@ export default function MemberPage({ H }: { H: Household }) {
       invite: [`邀${spaced(name)}一起記`.trim(), `${nm}用自己的帳號登入後，跟${nm}分的帳兩邊都看得到，誰付的誰記就好。`],
       linked: [`${nm}已經加入了`, `${nm}用這個帳號跟你一起記。不是${nm}的帳號，就解除連結，再重新傳一次。`],
       cut: ['已經解除連結', `跟${nm}分的帳都還在你這裡，${nm}看不到了。只有${nm}自己看得到的帳，跟著${nm}的帳號走。`],
-      rules: [[`${nm}看得到`, `跟${nm}有關的每一筆，還有家人的名字`], [`${nm}看不到`, '你的收入、個人花費，和你跟別人分的帳'], [`${nm}可以改`, `跟${nm}有關的帳，你付的也可以；你付的刪不掉`]],
+      rules: [[`${nm}看得到`, `跟${nm}有關的每一筆，其他家人記的也算，還有家人的名字`], [`${nm}看不到`, '你的收入、個人花費，和你跟別人分的帳'], [`${nm}可以改`, `跟${nm}有關的帳，你付的也可以；你付的刪不掉`]],
     }}
     onInvite={() => newHomeInvite(id)}
     onUnlink={async () => { await unlinkMember(id); void qc.invalidateQueries({ queryKey: ['household'] }); void qc.invalidateQueries({ queryKey: ['household-link', id] }); }} />;

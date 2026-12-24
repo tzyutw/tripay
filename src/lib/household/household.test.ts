@@ -3,11 +3,11 @@ import { describe, it, expect } from 'vitest';
 import { evaluate, press, pretty } from './calc';
 import { categoriesOf } from './categories';
 import {
-  billText, canWaive, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, monthList, monthSum,
+  billText, canWaive, invitable, mayDeleteEntry, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, monthList, monthSum,
   needsWho, netWith, openWith, recentTitles, settlementsWith, settlePlan, spaced, splitAmounts, toggleWho, withMode, withPayer,
   type Draft,
 } from './ledger';
-import type { HEntry, HMember, HShare } from './types';
+import type { HEntry, HMember, Household, HShare } from './types';
 
 let n = 0;
 const sh = (member_id: string, amount: number, o: Partial<HShare> = {}): HShare =>
@@ -258,5 +258,20 @@ describe('審查時找到的', () => {
   it('說好不用找的，算式也對得起來', () => {
     const e = rent(), x = { ...e, amount: 20000, household_shares: e.household_shares.map(s => ({ ...s, amount: 10000, ...(s.member_id === 'mei' ? { repaid: 9005, waived: -5 } : {}) })) };
     expect(billText([x], M('me', 'Rozi'), M('mei', '小美'), '2026-12-23')).toContain('＝ $10,000，已經還 $9,005，多的 $5 不用找，還剩 $1,000');
+  });
+});
+
+describe('加入和解除之後', () => {
+  const home = (mei: string | null, extra: Partial<HMember>[] = []): Household => ({ me: 'me', owner: 'me', entries: [], settlements: [], categories: [],
+    members: [{ ...M('me', 'Rozi'), user_id: 'u-me' }, { ...M('mei', '小美'), user_id: mei }, ...extra.map((x, i) => ({ ...M(`x${i}`, `x${i}`), ...x }))] });
+  const hers = en({ payer_member_id: 'mei', created_by: 'u-mei', household_shares: [sh('mei', 50), sh('me', 50)] });
+  it('小美付、小美記的：她在的時候我刪不掉，解除之後刪得掉', () => {
+    expect(mayDeleteEntry(home('u-mei'), hers)).toBe(false);
+    expect(mayDeleteEntry(home(null), hers)).toBe(true);
+    expect(mayDeleteEntry(home(null, [{ user_id: 'u-dad' }]), { ...hers, created_by: 'u-dad' })).toBe(false);
+  });
+  it('別人帶來的不能邀；自己帶走的可以', () => {
+    const H = home(null, [{ name: '同學', brought_by: 'u-mei' }, { name: '媽媽', brought_by: 'u-me' }, { name: '爸爸', user_id: 'u-dad' }]);
+    expect(invitable(H).map(m => m.name)).toEqual(['小美', '媽媽']);
   });
 });
