@@ -35,7 +35,7 @@ export function connect(card: string | null, go: (url: string) => void = u => lo
 /** 開 App 時跑一次：網址是 Google 送回來的，就收下結果、把網址洗乾淨 */
 export function takeReturn(): void {
   const q = new URLSearchParams(location.hash.slice(1)), state = q.get('state');
-  if (!state?.startsWith(MARK)) return;
+  if (!GMAIL_CLIENT_ID || !state?.startsWith(MARK)) return;
   let wait: { s?: unknown; card?: unknown; at?: unknown } | null = null;
   try { wait = JSON.parse(localStorage.getItem(WAIT_KEY) ?? 'null'); localStorage.removeItem(WAIT_KEY); } catch { /* 當成對不上 */ }
   const mine = wait?.s === state && typeof wait.at === 'number' && Date.now() - wait.at < WAIT_MS;

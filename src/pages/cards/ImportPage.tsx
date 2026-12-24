@@ -103,6 +103,7 @@ export default function ImportPage() {
     setErr('');
     try {
       const R = await import('@/lib/billImport/reader');
+      if (my !== run.current) return;
       for (const [i, f] of files.entries()) {
         const isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name), readingPdf = { text: '正在讀 PDF', slow: false };
         name ||= f.name; setProg(0); setView('read');
@@ -135,7 +136,7 @@ export default function ImportPage() {
 
   if (view === 'gmail') return <GmailPick wrap={wrap} say={say} err={errLine} card={sp.get('card')} manual={(ghost = true) => fileBtn('自己選檔', false, ghost)}
     onBack={() => { setErr(''); setHome('pick'); setView('pick'); }} clearErr={() => setErr('')}
-    onFile={(f, id) => { mailId.current = id; setHome('gmail'); void start([f], false, 'gmail'); }} />;
+    onFile={(f, id) => { mailId.current = id; setHome('gmail'); setMsg({ text: '正在讀 PDF', slow: false }); setProg(0); setView('read'); void start([f], false, 'gmail'); }} />;
 
   if (view === 'pick') return wrap(top, <>
     {say('選這個月的信用卡帳單', '帳單只在這支手機上讀，不會上傳。')}{errLine}

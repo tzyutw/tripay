@@ -40,10 +40,23 @@ export function decodeWords(s: string): string {
     } catch { return all; }
   });
 }
-/** 「名稱 <地址>」。名稱裡也可能塞一個假地址，所以只認最後那一對括號 */
-export function parseFrom(raw: string): { name: string; addr: string } {
-  const m = /^(.*)<([^<>]*)>[^<>]*$/s.exec(raw), addr = clean(m ? m[2] : raw).toLowerCase();
-  return { addr, name: (m && clean(decodeWords(m[1])).replace(/^"|"$/g, '').trim()) || addr };
+/** 「名稱 <地址>」。名稱、引號、括號註解裡都可以塞一個假地址，所以先把那些拿掉，
+ *  剩下的要剛好是一個地址；看不出是哪一個就 `odd`，當成可能是假的。 */
+export function parseFrom(raw: string): { name: string; addr: string; odd: boolean } {
+  let bare = '', label = '', depth = 0, quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (c === '\\' && (quoted || depth)) { i++; if (quoted) label += raw[i] ?? ''; continue; }
+    if (quoted) { if (c === '"') quoted = false; else label += c; continue; }
+    if (c === '(') { depth++; continue; }
+    if (c === ')' && depth) { depth--; continue; }
+    if (depth) continue;
+    if (c === '"') { quoted = true; continue; }
+    bare += c; label += c;
+  }
+  const one = /^[^<>,;:]*<\s*([^\s<>,;:@]+@[^\s<>,;:@]+)\s*>\s*$/.exec(bare) ?? /^\s*([^\s<>,;:@]+@[^\s<>,;:@]+)\s*$/.exec(bare);
+  const odd = !one || depth > 0 || quoted, addr = clean(one ? one[1] : raw).toLowerCase();
+  return { addr, odd, name: (!odd && bare.includes('<') && clean(decodeWords(label.slice(0, label.lastIndexOf('<'))))) || addr };
 }
 
 interface Part { filename?: string; mimeType?: string; headers?: { name: string; value: string }[]; body?: { attachmentId?: string }; parts?: Part[] }
@@ -55,7 +68,8 @@ export function toMail(r: RawMail): Mail {
   walk(r.payload);
   /* 收信的 Google 會把自己的檢查結果放在最上面；底下的可能是寄件人自己塞的，不看 */
   const auth = head('authentication-results');
-  return { id: r.id, at: Number(r.internalDate) || 0, ...parseFrom(head('from')), subject: clean(decodeWords(head('subject'))), pdfs, fake: /^\s*mx\.google\.com\b/i.test(auth) && /\bdmarc=fail\b/i.test(auth) };
+  const { name, addr, odd } = parseFrom(head('from')), froms = heads.filter(h => h.name.toLowerCase() === 'from').length;
+  return { id: r.id, at: Number(r.internalDate) || 0, name, addr, subject: clean(decodeWords(head('subject'))), pdfs, fake: odd || froms !== 1 || /^\s*mx\.google\.com\b/i.test(auth) && /\bdmarc=fail\b/i.test(auth) };
 }
 
 async function get<T>(path: string): Promise<T> {
