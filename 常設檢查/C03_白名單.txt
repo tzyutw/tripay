@@ -17,6 +17,7 @@ src/lib/statement*
 src/lib/billImport*
 src/lib/cards*
 src/pages/cards/*
+src/test/*
 src/test/harness/*
 src/types/database.ts
 src/lib/messages.ts

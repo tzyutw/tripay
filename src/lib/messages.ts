@@ -177,10 +177,11 @@ export function withWriteTimeout<T>(p: Promise<T>, ms = WRITE_TIMEOUT_MS): Promi
  */
 export function guardedWrite<A extends unknown[], R>(
   fn: (...args: A) => Promise<R>,
+  ms = WRITE_TIMEOUT_MS,
 ): (...args: A) => Promise<R> {
   return (...args: A) => {
     if (isDeviceOffline()) return Promise.reject(new Error('Failed to fetch'));
-    return withWriteTimeout(fn(...args));
+    return withWriteTimeout(fn(...args), ms);
   };
 }
 
@@ -191,3 +192,10 @@ export function guardedWrite<A extends unknown[], R>(
 export const MSG_NO_PARTS = '一個人都沒勾。這筆只算某一個人的話：';
 /** 上面那句提示旁的按鈕 */
 export const LABEL_TO_SINGLE = '改成只算一個人';
+
+/* Phase 2 A：卡片管理、帳單、首頁「帳單」分段共用。逐字同原型 MSG_NO_CARD */
+export const MSG_NO_CARD_T = '還沒有卡片。';
+export const MSG_NO_CARD_B = '加一張主卡，記一筆時就能選它';
+export const MSG_READ_FAIL_PEOPLE_T = '現在讀不到通訊錄';
+export const MSG_READ_FAIL_CARDS_T = '現在讀不到你的卡片';
+export const MSG_READ_FAIL_BILLS_T = '現在讀不到你的帳單';

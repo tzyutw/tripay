@@ -143,6 +143,12 @@ const SCAN = [
   { q: 'screen=s06&ledger=long',           name: 'S-06 計算依據展開某一行（長帳本）', expand: ['查看計算依據'],
     steps: [{ sel: '[data-settle-row] .partrow[data-part="shared"]' }] },
   { q: 'screen=s07',                       name: 'S-07 設定' },
+  /* ── 副卡記帳（2026-12-24）。資料要帶 p2＝；long 是人名、卡名都很長 ── */
+  { q: 'screen=people&p2=1',               name: '通訊錄' },
+  { q: 'screen=people&p2=long',            name: '通訊錄（長名字）' },
+  { q: 'screen=people&p2=empty',           name: '通訊錄（沒有人）' },
+  { q: 'screen=people&p2=1',               name: '通訊錄（加人，名字空白被擋）', steps: [{ sel: '[aria-label="加人"]' }, { text: '加進來' }] },
+  { q: 'screen=people&p2=long',            name: '通訊錄（改名中）', steps: [{ sel: '.gap .rowb' }] },
   /* ── C10 補上的三種假資料（2026-11-05）：長名字、組合字名字、沒有回程日 ── */
   { q: 'screen=s02b&members=long',         name: 'S-02b 編輯行程（10 字長名字）' },
   { q: 'screen=s03&members=long',          name: 'S-03 消費列表（10 字長名字，展開）', expand: ['總花費'] },

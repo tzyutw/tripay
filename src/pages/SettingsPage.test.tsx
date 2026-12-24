@@ -42,7 +42,7 @@ const show = async () => {
 describe('B-7　S-07 設定', () => {
   it('原型上的每一段文字都要出現，不多不少', async () => {
     await show();
-    expect(want.list.length).toBe(7);
+    expect(want.list.length).toBe(10);
     const got = flat();
     const missing = want.list.filter(t => !got.includes(t.replace(/\s+/g, '')));
     expect(missing, `原型有、App 沒有：${missing.join(' ｜ ')}`).toEqual([]);
@@ -51,9 +51,21 @@ describe('B-7　S-07 設定', () => {
   it('**不要補做**「我的資料」與「顯示設定」兩段', async () => {
     await show();
     const got = flat();
-    for (const bad of ['我的資料', '顯示設定', '通訊錄', '卡片管理', '帳單週期',
+    /* 改預期值的原因：原本連「通訊錄」「卡片管理」也擋，是因為那時點進去什麼都沒有（#30-4）。
+       副卡記帳（D7、原型 S-07-9～11）把頁面做出來了，這兩列改由下面那條正面驗。 */
+    for (const bad of ['我的資料', '顯示設定', '帳單週期',
                        '深色模式', '跟隨系統', '即將推出'])
       expect(got, `已裁示整段拿掉，不得出現：${bad}`).not.toContain(bad);
+  });
+
+  it('S-07-9～11　三列照依賴順序排在帳號之後、登出之前，而且每一列都有自己的去處', async () => {
+    await show();
+    const got = flat();
+    const at = ['msziyu@gmail.com', '通訊錄', '卡片管理', '帳單', '登出'].map(t => got.indexOf(t));
+    expect(at.every(i => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    for (const t of ['通訊錄', '卡片管理', '帳單'])
+      expect(screen.getByRole('button', { name: t })).toBeEnabled();
   });
 
   it('S-07-6　登出是描邊、文字中性色 --md，**不是 --dg**（登出可復原）', async () => {

@@ -64,6 +64,17 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* S-07-9／10／11　副卡記帳的三個入口（D7）。帳號卡之後、登出之前；
+          順序照依賴：帳單要先有卡、卡要先有持卡人 */}
+      <div className="gap" style={{ margin: '16px 14px 0' }}>
+        {([['/people', '通訊錄'], ['/cards', '卡片管理'], ['/bills', '帳單']] as const).map(([to, label]) => (
+          <button key={to} className="rowb" onClick={() => navigate(to)}>
+            <span className="flex-1 text-body font-semibold">{label}</span>
+            <Icon name="next" size={16} />
+          </button>
+        ))}
+      </div>
+
       {/* S-07-6　登出是描邊、文字用中性色 --md——**不是 --dg**。
           登出可復原（再登入就好），不該跟「刪除行程」共用同一組危險語彙。 */}
       <div style={{ margin: '16px 14px 0' }}>
