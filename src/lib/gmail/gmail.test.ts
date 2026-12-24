@@ -83,10 +83,18 @@ describe('認寄件人', () => {
     expect([m('12 月信用卡帳單，刷卡享優惠'), m('信用卡帳單繳款提醒', undefined, false), m('12 月電子帳單'), m('12 月電子帳單', '好好書店'), m('存款對帳單')]).toEqual([true, false, true, false, false]);
   });
   it('名稱裡塞假地址也只認真的那個；看不見的控制字元拿掉', () => {
-    expect(parseFrom('"bill@sunny.example" <x@evil.example>')).toEqual({ name: 'bill@sunny.example', addr: 'x@evil.example' });
-    expect(parseFrom('晴\u202e天 <A@B.example>')).toEqual({ name: '晴天', addr: 'a@b.example' });
+    expect(parseFrom('"bill@sunny.example" <x@evil.example>')).toEqual({ name: 'bill@sunny.example', addr: 'x@evil.example', odd: false });
+    expect(parseFrom('晴\u202e天 <A@B.example>')).toEqual({ name: '晴天', addr: 'a@b.example', odd: false });
     expect(parseFrom('a@b.example').name).toBe('a@b.example');
     expect(decodeWords('=?UTF-8?B?5bGx5rW3?= =?UTF-8?Q?=E9=8A=80_A?=')).toBe('山海銀 A');
+  });
+  it.each(['"晴天銀行" <x@evil.example> (<bill@sunny.example>)', 'a <x@evil.example>, <bill@sunny.example>', '"a \\" <bill@sunny.example>" <x@evil.example>', '<bill@sunny.example> <x@evil.example>', 'x@evil.example <bill@sunny.example', 'g: <bill@sunny.example>;'])('藏了別的地址：%s 不會變成銀行的地址，或直接當成可能是假的', from => {
+    const m = toMail(raw({ ...BILLS[0], from, auth: 'mx.google.com; dmarc=pass header.from=evil.example' }));
+    expect(m.fake || m.addr === 'x@evil.example').toBe(true);
+  });
+  it('兩個寄件人標頭：當成可能是假的', () => {
+    const r = raw(BILLS[0]); r.payload!.headers!.push({ name: 'From', value: 'x@evil.example' }); expect(toMail(r).fake).toBe(true);
+    expect(BILLS.map(b => toMail(raw(b)).fake)).toEqual([false, false, false]);
   });
   it('Google 說是冒名的才標；寄件人自己塞的檢查結果不看', () => {
     const f = (auth: string) => toMail(raw({ ...BILLS[0], auth })).fake;
