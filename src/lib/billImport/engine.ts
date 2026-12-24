@@ -139,15 +139,17 @@ export async function readShot<I>(io: ShotIo<I>): Promise<Ev[]> {
   const nameR = Math.max(...rows.flatMap(r => r.words.filter(w => /[\u3400-\u9fffA-Za-z]{2}/.test(w.t) && w.x1 < amR - W * .02).map(w => w.x1)), dateR);
   const top = Math.max(0, rows[0].y - rows[0].h * 1.5), bot = H, pad = W * .012;
   const amL = Math.max(nameR + pad * .5, Math.min(...am.map(a => a.x0)) - W * .06);
-  const col = async (l: number, r: number) => toLines(await io.read(io.crop(l, top, r - l, bot - top, 2, PAD), true)).map(x => ({ y: (x.y - PAD) / 2 + top, t: x.text }));
+  const col = async (l: number, r: number, z = 2) => toLines(await io.read(io.crop(l, top, r - l, bot - top, z, PAD), true)).map(x => ({ y: (x.y - PAD) / z + top, t: x.text }));
   const cL = hasCard ? med(cd.map(c => c.x0)) : 0, cR = hasCard ? med(cd.map(c => c.x1)) : 0;
-  const D = await col(0, dateR + pad), A = await col(amL, hasCard ? (amR + cL) / 2 : Math.min(W, amR + pad * 2)), C = hasCard ? await col((amR + cL) / 2, Math.min(W, cR + pad)) : [];
+  const amEnd = hasCard ? (amR + cL) / 2 : Math.min(W, amR + pad * 2);
+  /* 金額多讀一次、換個大小：iPhone 的瀏覽器畫出來的字略有不同，曾經把 356 認成 2356。不一樣就留著，等對小計時決定 */
+  const D = await col(0, dateR + pad), A = await col(amL, amEnd), A2 = await col(amL, amEnd, 1.5), C = hasCard ? await col((amR + cL) / 2, Math.min(W, cR + pad)) : [];
   const near = (S: { y: number; t: string }[], y: number, h: number) => { const c = S.filter(s => Math.abs(s.y - y) < h).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0]; return c ? c.t : ''; };
   const rh = med(rows.map(r => r.h)) * .75, out: Ev[] = [], lone: RowEv[] = [];
   for (const l of L) {
     if (l.y < top) continue;
     const isSub = /(正卡|附卡|副卡)/.test(cjkJoin(l.text));
-    const at0 = norm(near(A, l.y, rh)).replace(/ /g, ''), at = at0.replace(/^-|-$/g, ''), amt = /^\d{1,3}(,\d{3})*$|^\d+$/.test(at) ? money(at) : null;
+    const at0 = norm(near(A, l.y, rh)).replace(/ /g, ''), at = at0.replace(/^-|-$/g, ''), amt = amtOf(at0);
     if (isSub) { const s = parseLine(cjkJoin(l.text)); if (s && s.t === 'sub') { if (amt !== null) s.amt = amt; out.push(s); } continue; }
     const d2 = near(D, l.y, rh).split(' ').map(mdOf).filter(isMd), d1 = l.words.slice(0, 4).map(w => mdOf(w.t.replace(/[^\d\/.]/g, ''))).filter(isMd);
     const ds = d2.length ? d2 : d1; if (!ds.length) continue;
@@ -161,7 +163,7 @@ export async function readShot<I>(io: ShotIo<I>): Promise<Ev[]> {
     /* 負號：整張讀的那次，或只認數字的那次，任一次看到就算 */
     const neg = /^-|-$/.test(at0) || l.words.some((w, i) => w.x1 > amL && w.x0 < amR && (/^[-一~_—]\d/.test(w.t) || (/^[-一~_—]$/.test(w.t) && /^\d/.test(l.words[i + 1]?.t ?? ''))));
     const name = cjkJoin(l.words.filter(w => w.x0 > dateR - pad && w.x1 < amL + pad * 2).map(w => w.t).join(' ')).replace(/^[\s"'“”‘’「」|.,:\[\]]+|[\s"'“”‘’|]+$/g, '');
-    out.push({ t: 'row', date: ds[0].key, post: (ds[1] || ds[0]).key, name, ...pickAmt(amt, l.words.filter(w => w.x1 > amL && w.x0 < amR && Math.abs(w.x1 - amR) < W * .03 && /^[-一~_—]?[\d,]+$/.test(w.t)).map(w => Math.abs(money(w.t)))[0], neg), last4: '', cand: hasCard ? [ct, ...l.words.filter(w => w.x0 > amR).map(w => w.t.replace(/\D/g, ''))].filter(x => /^\d{4}$/.test(x)) : [], badDate, unsure: badDate });
+    out.push({ t: 'row', date: ds[0].key, post: (ds[1] || ds[0]).key, name, ...pickAmt(amt, l.words.filter(w => w.x1 > amL && w.x0 < amR && Math.abs(w.x1 - amR) < W * .03 && /^[-一~_—]?[\d,]+$/.test(w.t)).map(w => Math.abs(money(w.t)))[0], neg, amtOf(near(A2, l.y, rh))), last4: '', cand: hasCard ? [ct, ...l.words.filter(w => w.x0 > amR).map(w => w.t.replace(/\D/g, ''))].filter(x => /^\d{4}$/.test(x)) : [], badDate, unsure: badDate });
     if (ds.length < 2) lone.push(out[out.length - 1] as RowEv);
   }
   /* 這張圖每列都印兩個日期，只有少數幾列讀到一個：漏掉的可能是消費日，剩下的是入帳日，要請人看 */
@@ -169,8 +171,9 @@ export async function readShot<I>(io: ShotIo<I>): Promise<Ev[]> {
   if (hasCard) fixCards(out);
   return out;
 }
-/** 金額也讀了兩次：一樣就採用；不一樣先用第二次的，另一個留著，等對小計時再決定 */
-function pickAmt(a: number | null, b: number | undefined, neg: boolean): { amt: number | null; alt?: number } { const k = neg ? -1 : 1; if (a === null) a = b === undefined ? null : b; else if (b !== undefined && b !== a) return { amt: a * k, alt: b * k }; return { amt: a === null ? null : a * k }; }
+const amtOf = (s: string) => { const t = norm(s).replace(/ /g, '').replace(/^-|-$/g, ''); return /^\d{1,3}(,\d{3})*$|^\d+$/.test(t) ? money(t) : null; };
+/** 金額也讀了兩次（整張一次、只看金額欄兩次）：一樣就採用；不一樣先用第二次的，另一個留著，等對小計時再決定 */
+function pickAmt(a: number | null, b: number | undefined, neg: boolean, c: number | null): { amt: number | null; alt?: number } { if (c !== null && (b === undefined || b === a)) b = c; const k = neg ? -1 : 1; if (a === null) a = b === undefined ? null : b; else if (b !== undefined && b !== a) return { amt: a * k, alt: b * k }; return { amt: a === null ? null : a * k }; }
 /** 卡號：同一張卡會連著出現很多次，所以讀到的值互相投票；兩次都沒讀到的，前後同一張就補上 */
 function fixCards(ev: Ev[]) {
   const n: Record<string, number> = {}, R = ev.filter(isRow); R.forEach(r => new Set(r.cand ?? []).forEach(c => { n[c] = (n[c] || 0) + 1; }));

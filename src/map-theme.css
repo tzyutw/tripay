@@ -317,7 +317,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .impmain .two { display: flex; gap: 8px; margin-top: 12px }
 .impmain .track { height: 4px; margin: 14px; border-radius: 4px; background: var(--ln); overflow: hidden }
 .impmain .track i { display: block; height: 100%; width: 0; background: var(--line); transition: width .25s }
-.filebtn { position: relative; cursor: pointer }
-.filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
+.filebtn { position: relative; cursor: pointer; overflow: hidden }
+.filebtn input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .filebtn:focus-within { outline: 2px solid var(--in); outline-offset: 2px }
 @media (prefers-reduced-motion: reduce) { .impmain .track i { transition: none } }
