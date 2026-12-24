@@ -242,6 +242,14 @@ begin
   if not found then raise exception 'nothing deleted' using errcode = 'HH003'; end if;
 end $$;
 
+-- 付錢的人沒有帳號、記帳的人也不在這個家了（被解除或刪帳號）：不然這筆會永遠沒人能改
+create function public.household_entry_orphan(e household_entries)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select not exists (select 1 from household_members m where m.household_id = e.household_id and m.user_id is not null
+                      and (m.id = e.payer_member_id or m.user_id = e.created_by));
+$$;
+revoke execute on function public.household_entry_orphan(household_entries) from public, anon, authenticated;
+
 -- 新增（p.id 空的，p.new_id 是手機產生的）或修改一筆。p.shares：[{member_id, amount, fixed}]，付錢的人一定要有一列。
 -- 回傳 {id, updated_at}
 create function public.save_household_entry(p jsonb)
@@ -253,6 +261,9 @@ declare
   v_mode text := coalesce(p->>'split_mode', 'self'); v_scope text := coalesce(p->>'scope', 'personal');
   v_shares jsonb := p->'shares'; v_n int; v_old household_entries; v_at timestamptz := clock_timestamp();
 begin
+  -- 正在加入別的家、或正被解除（032）：等那邊做完，再重新看自己是誰。用等之前的身分寫，私人帳會留給下一個連上的帳號
+  perform 1 from households where id = v_home for share;
+  v_me := my_household_member_id(); v_home := my_household_id();
   if v_me is null then raise exception 'no household' using errcode = '42501'; end if;
   if jsonb_typeof(v_shares) is distinct from 'array' then raise exception 'no shares' using errcode = 'HH003'; end if;
 
@@ -308,7 +319,7 @@ begin
                      or not exists (select 1 from jsonb_array_elements(v_shares) x where (x->>'member_id')::uuid = i.member_id))) then
       raise exception 'already settled' using errcode = 'HH002'; end if;
     -- 別人付的錢，不能由欠錢的人改成自己付的
-    if v_payer <> v_old.payer_member_id and v_me <> v_old.payer_member_id and v_old.created_by is distinct from v_uid then
+    if v_payer <> v_old.payer_member_id and v_me <> v_old.payer_member_id and v_old.created_by is distinct from v_uid and not household_entry_orphan(v_old) then
       raise exception 'payer only' using errcode = 'HH004'; end if;
     update household_entries set kind = v_kind, entry_date = (p->>'entry_date')::date, category = p->>'category',
            category_emoji = coalesce(p->>'category_emoji', ''), title = btrim(p->>'title'), amount = v_amount,
@@ -337,7 +348,7 @@ begin
   if not found or not can_see_household_entry(p_entry) then raise exception 'not yours' using errcode = '42501'; end if;
   if exists (select 1 from household_settlement_items where entry_id = p_entry) then
     raise exception 'already settled' using errcode = 'HH002'; end if;
-  if v_old.payer_member_id <> my_household_member_id() and v_old.created_by is distinct from auth.uid() then
+  if v_old.payer_member_id <> my_household_member_id() and v_old.created_by is distinct from auth.uid() and not household_entry_orphan(v_old) then
     raise exception 'payer only' using errcode = 'HH004'; end if;
   update household_entries set deleted_at = now(), updated_by = auth.uid(), updated_at = clock_timestamp() where id = p_entry;
 end $$;
@@ -474,7 +485,9 @@ begin
     select array_agg(e.id) into v_gone from household_entries e where e.household_id = new.household_id
        and not exists (select 1 from household_shares s join household_members m on m.id = s.member_id where s.entry_id = e.id and m.user_id is not null);
     v_gone := v_gone || (select array_agg(s.id) from household_settlements s where s.household_id = new.household_id
-       and not exists (select 1 from household_members m where m.id in (s.from_member_id, s.to_member_id) and m.user_id is not null));
+       and not exists (select 1 from household_members m where m.id in (s.from_member_id, s.to_member_id) and m.user_id is not null)
+       -- 結的是還留著的帳：紀錄要留，「結清過的不能刪」才擋得住
+       and not exists (select 1 from household_settlement_items i where i.settlement_id = s.id and i.entry_id <> all (coalesce(v_gone, '{}'))));
     delete from household_settlements where id = any (v_gone);
     delete from household_settlement_items where entry_id = any (v_gone);
     delete from household_entries where id = any (v_gone);
@@ -495,4 +508,4 @@ commit;
 -- drop table if exists public.household_audit, public.household_categories, public.household_settlement_items, public.household_settlements,
 --   public.household_shares, public.household_entries, public.household_members, public.households cascade;
 -- drop function if exists public.can_see_household_entry(uuid), public.my_household_id(), public.my_household_member_id(),
---   public.household_audit_change(), public.household_member_left();
+--   public.household_audit_change(), public.household_member_left(), public.household_entry_orphan(household_entries);
