@@ -1,6 +1,8 @@
 /* 帳單列表：每張主卡一段，段內由新到舊。S-10 帳單頁與首頁「帳單」分段共用這一份。
    noMoney＝首頁用：只列月份、起訖與筆數，一個金額都不放（決策 22）。 */
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { NewCardExpense } from '@/components/ExpenseFormSheet';
 import { Icon } from '@/components/Icon';
 import ReadError from '@/components/shared/ReadError';
 import Avatar from '@/components/shared/Avatar';
@@ -11,7 +13,7 @@ import { MSG_NO_BILL_B, MSG_NO_BILL_T, MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FA
 import type { Person } from '@/types/database';
 
 export default function BillList({ noMoney }: { noMoney?: boolean }) {
-  const navigate = useNavigate();
+  const navigate = useNavigate(), [adding, setAdding] = useState(false);
   const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
   const qs = [qPeople, qCards, qSts];
   if (qs.some(q => q.isError)) return <ReadError title={MSG_READ_FAIL_BILLS_T} onRetry={() => { for (const q of qs) q.refetch(); }} />;
@@ -27,7 +29,8 @@ export default function BillList({ noMoney }: { noMoney?: boolean }) {
   );
   return (
     <div style={{ paddingBottom: 24 }}>
-      <div className="fld"><button className="addrow" onClick={() => navigate('/bills/import')}><Icon name="add" size={16} /> 匯入信用卡帳單</button></div>
+      <div className="fld"><button className="addrow" onClick={() => setAdding(true)}><Icon name="add" size={16} /> 記一筆</button>
+        <button className="addrow" onClick={() => navigate('/bills/import')}><Icon name="add" size={16} /> 匯入信用卡帳單</button></div>
       {!sts.length && <div className="empty"><p>{MSG_NO_BILL_T}</p><p>{MSG_NO_BILL_B}</p></div>}
       {ps.map(p => {
         const mine = sts.filter(s => s.card_id === p.id);
@@ -38,6 +41,7 @@ export default function BillList({ noMoney }: { noMoney?: boolean }) {
           </section>
         );
       })}
+      {adding && <NewCardExpense onClose={() => setAdding(false)} />}
     </div>
   );
 }
