@@ -1,7 +1,7 @@
 /* 錄下一段操作，給 Rozi 看。
  *   node 過夜/錄影.cjs <輸出.mp4> <劇本.json>
  * 劇本是一串步驟，照順序做：
- *   { "open": "screen=s03" } 或 { "open": "admin:/admin/trips/t1" }　開畫面（同常設檢查的寫法）
+ *   { "open": "screen=s03" } 或 { "open": "admin:/admin/trips/t1" } 或 { "open": "daily:as=mei" }　開畫面（同常設檢查的寫法）
  *   { "tap": "按鈕文字" }　{ "sel": "CSS" }　{ "fill": ["CSS", "內容"] }　{ "scroll": 600 }　{ "wait": 800 }
  *   { "file": ["檔案路徑"] }　選檔案　{ "until": "文字" }　等到這幾個字出現
  *   { "shot": "檔名.png" }　停在這裡另存一張截圖（放在影片旁邊）
@@ -20,7 +20,7 @@ const H = require('../常設檢查/lib/harness.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tripay-rec-'));
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   const { srv, port } = await H.serve(path.join(H.ROOT, 'dist-harness'));
-  const admin = steps.some(s => (s.open || '').startsWith('admin:')) ? await H.startAdminServer() : null;
+  const admin = steps.some(s => /^(admin|daily):/.test(s.open || '')) ? await H.startAdminServer() : null;
   const size = { width: 390, height: 844 };
   const b = await chromium.launch();
   try {
@@ -31,7 +31,8 @@ const H = require('../常設檢查/lib/harness.cjs');
     for (const s of steps) {
       if (s.open) {
         const a = s.open.startsWith('admin:');
-        await p.goto(a ? `${admin.base}/src/test/harness/admin.html?route=${encodeURIComponent(s.open.slice(6))}`
+        const day = s.open.startsWith('daily:');
+        await p.goto(day ? `${admin.base}/src/test/harness/household.html?${s.open.slice(6)}` : a ? `${admin.base}/src/test/harness/admin.html?route=${encodeURIComponent(s.open.slice(6))}`
           : `http://127.0.0.1:${port}/harness.html?${s.open}`, { waitUntil: 'networkidle' });
         if (a) await p.waitForSelector('[data-admin]');
         await p.waitForFunction(() => document.body.innerText.trim().length > 0);
