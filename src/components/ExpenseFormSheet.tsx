@@ -15,6 +15,8 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { getCurrencySymbol } from '@/lib/currencies';
 import { md, weekday, firstGrapheme } from '@/lib/format';
+import { localToday } from '@/lib/tripDays';
+import { newId, loadDraft, saveDraft, clearDraft, worthKeeping } from '@/lib/expenseDraft';
 import { parseAmount, formatAmount, caretAfterFormat, roundWholeAmount } from '@/lib/amount';
 import { decimalsFor } from '@/lib/currencyTable';
 import { calc, tripRate } from '@/lib/summary';
@@ -23,6 +25,7 @@ import {
   MSG_NO_RATE,
   MSG_TWD_PENDING,
   MSG_NO_PARTS, LABEL_TO_SINGLE,
+  MSG_DRAFT_BACK, LABEL_DRAFT_CLEAR,
   MSG_FILL_ONE,
   msgNeedForTotal,
   msgNoForTotal,
@@ -93,7 +96,7 @@ export function defaultExpDate(
   trip: { end_date?: string | null },
   expenses: { expense_date: string; created_at: string; deleted_at?: string | null }[] = [],
 ): string {
-  const d = new Date().toISOString().slice(0, 10);
+  const d = localToday();
   if (!trip.end_date || d <= trip.end_date) return d;
   const live = expenses.filter(e => !e.deleted_at);
   if (!live.length) return trip.end_date;
@@ -173,6 +176,9 @@ function AmountInput({ id, value, decimals, className, placeholder, onChange, ar
     />
   );
 }
+
+/** 每一筆目前送到第幾次。放模組層級：關掉表單再打開，前一次慢送的也認得自己已經過期 */
+const attempts = new Map<string, number>();
 
 interface Props {
   tripId: string;
@@ -465,10 +471,24 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
     staleTime: 0,
   });
 
-  const [f, setF] = useState<FormState>(() => blank(trip, members));
+  /* 沒存就關掉的內容。只有新增才有；編輯既有消費不留 */
+  const [draft, setDraft] = useState(() => isEdit ? null
+    : loadDraft(tripId, blank(trip, members), members.map(m => m.id),
+        qc.getQueryData<ExpenseWithSplits[]>(['expenses', tripId]) ?? []));
+  /* 這一筆將來在資料庫的編號。重按「記下來」帶同一個，才不會存成兩筆 */
+  const idRef   = useRef<string>('');
+  if (!idRef.current) idRef.current = draft?.id ?? newId();
+  const sentRef = useRef(draft?.sent ?? false);
+
+  const [f, setF] = useState<FormState>(() => draft?.f ?? blank(trip, members));
+  useEffect(() => {
+    if (isEdit) return;
+    if (worthKeeping(f)) saveDraft(tripId, { id: idRef.current, sent: sentRef.current, f });
+    else clearDraft(tripId, idRef.current);
+  }, [f, isEdit, tripId]);
   /* 查詢是非同步的：初始值算的時候還沒有資料，到位之後要把日期補正一次。
      **只在使用者還沒動過日期時補**，不然會蓋掉他自己選的。 */
-  const dateTouched = useRef(false);
+  const dateTouched = useRef(Boolean(draft));
   useEffect(() => {
     if (isEdit || dateTouched.current || !recent.length) return;
     setF(s2 => ({ ...s2, date: defaultExpDate(trip, recent) }));
@@ -485,6 +505,12 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   useEffect(() => {
     if (loaded) setF(fromExpense(loaded, members));
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  function clearAll() {
+    clearDraft(tripId, idRef.current);
+    idRef.current = newId(); sentRef.current = false; dateTouched.current = false;
+    setDraft(null); setErrors({}); setF(blank(trip, members, recent));
+  }
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF(s => ({ ...s, [k]: v }));
 
@@ -554,9 +580,25 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         const { error } = await supabase.from('expenses').update(row).eq('id', eid);
         if (error) throw error;
       } else {
-        const { data, error } = await supabase.from('expenses').insert(row).select().single();
+        /* 訊號慢時使用者會再按一次，前一次可能還在路上、也可能已經存進去了。
+           兩次帶同一個編號：第一次用新增，之後用「有就更新、沒有就新增」。 */
+        eid = idRef.current;
+        const again = sentRef.current;
+        const mine = (attempts.get(eid) ?? 0) + 1;
+        attempts.set(eid, mine);
+        sentRef.current = true;
+        saveDraft(tripId, { id: eid, sent: true, f });
+        const q = supabase.from('expenses');
+        const { error } = await (again ? q.upsert({ id: eid, ...row }) : q.insert({ id: eid, ...row }))
+          .select().single();
         if (error) throw error;
-        eid = data.id;
+        /* 又按了一次：分帳交給後面那次寫，兩次都寫的話每個人會算兩份 */
+        if (attempts.get(eid) !== mine) throw new Error('已經由後面那一次存檔接手');
+        if (again) {
+          const { error: dErr } = await supabase
+            .from('expense_splits').delete().eq('expense_id', eid).select();
+          if (dErr) throw dErr;
+        }
       }
 
       /* 編輯時是「delete 全部 splits 再 insert」，所以重算也走同一條路徑 */
@@ -564,6 +606,11 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
       if (splitRows.length) {
         const { error } = await supabase.from('expense_splits').insert(splitRows);
         if (error) throw error;
+      }
+      /* 放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
+      if (!isEdit) {
+        clearDraft(tripId, eid!);
+        qc.invalidateQueries({ queryKey: ['expenses', tripId] });
       }
       return eid;
     }),
@@ -654,6 +701,16 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
 
         {/* 捲動區 */}
         <div className="sheetbody flex-1 overflow-y-auto scrollbar-hide">
+
+        {draft && (
+          <div className="fld">
+            <div className="note calm">
+              <Icon name="edit" size={14} /> {MSG_DRAFT_BACK}
+              <button type="button" className="ratelink" style={{ marginLeft: 'auto' }}
+                onClick={clearAll}>{LABEL_DRAFT_CLEAR}</button>
+            </div>
+          </div>
+        )}
 
         {/* S-04-10　日期。#29-1 不是「這一筆的屬性」，是「這一批帳的共同前提」——
             一天只設一次，卻擋在每筆都要填的「誰付的」前面，所以放在標題正下方，
