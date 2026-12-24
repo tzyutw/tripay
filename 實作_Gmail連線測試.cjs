@@ -8,7 +8,7 @@ const { execFileSync } = require('child_process');
 const VIDEO = process.env.VIDEO, TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'tripay-gmail-')), DIST = path.join(TMP, 'dist');
 const TOKEN = 'ya29.SECRET-GMAIL-TOKEN', PW = '1234', SUPA = 'https://stubproj.supabase.co', UID = '11111111-1111-4111-8111-111111111111';
 const PDF = fs.readFileSync(path.join(__dirname, 'src/test/fixtures/bills/示範帳單_密碼1234.pdf')).toString('base64url');
-let bad = 0;
+let bad = 0, dbg;
 const ok = (name, got, want) => { const y = JSON.stringify(got) === JSON.stringify(want); if (!y) bad++; console.log(`${y ? '✓' : '✗'} ${name}${y ? '' : `\n    量到 ${JSON.stringify(got)}\n    應為 ${JSON.stringify(want)}`}`); };
 
 /* 夠用的假資料庫：eq／in 篩選、新增、修改 */
@@ -16,10 +16,11 @@ const db = { people: [{ id: 'p-me', owner_id: UID, name: '小安', emoji: '' }, 
   cards: [{ id: 'c1', owner_id: UID, nickname: '晴天卡', last4: '3821', holder_person_id: 'p-me', is_primary: true, parent_card_id: null, statement_day: 15 },
     { id: 'c2', owner_id: UID, nickname: '小美的副卡', last4: '5521', holder_person_id: 'p-mei', is_primary: false, parent_card_id: 'c1' }],
   trips: [], trip_members: [], expenses: [], expense_splits: [], settlements: [], client_error_log: [] };
-const full = t => ({ ...t, trip_members: db.trip_members.filter(m => m.trip_id === t.id), settlements: [], expenses: db.expenses.filter(e => e.trip_id === t.id).map(e => ({ ...e, expense_splits: db.expense_splits.filter(s => s.expense_id === e.id) })) });
+for (const r of [...db.people, ...db.cards]) Object.assign(r, { created_at: '2026-01-01T00:00:00Z', sort_order: 0 });
+const full = t => ({ ...t, trip_members: db.trip_members.filter(m => m.trip_id === t.id), settlements: [], expenses: db.expenses.filter(e => e.trip_id === t.id && !e.deleted_at).map(e => ({ ...e, expense_splits: db.expense_splits.filter(s => s.expense_id === e.id) })) });
 const rest = (req) => {
   const u = new URL(req.url()), t = u.pathname.split('/').pop(), all = db[t] ??= [], m = req.method();
-  let hit = all.filter(r => [...u.searchParams].every(([k, v]) => v.startsWith('eq.') ? String(r[k]) === v.slice(3) : v.startsWith('in.(') ? v.slice(4, -1).split(',').map(x => x.replace(/"/g, '')).includes(String(r[k])) : v === 'is.null' ? r[k] == null : true));
+  let hit = all.filter(r => [...u.searchParams].every(([k, v]) => k.includes('.') ? true : v.startsWith('eq.') ? String(r[k]) === v.slice(3) : v.startsWith('in.(') ? v.slice(4, -1).split(',').map(x => x.replace(/"/g, '')).includes(String(r[k])) : v === 'is.null' ? r[k] == null : true));
   if (m === 'POST') { hit = [].concat(JSON.parse(req.postData())).map(r => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), deleted_at: null, status: 'active', ...r })); all.push(...hit); }
   if (m === 'PATCH') hit.forEach(r => Object.assign(r, JSON.parse(req.postData())));
   const out = t === 'trips' ? hit.map(full) : hit;
@@ -55,16 +56,17 @@ const consent = q => `<meta charset=utf-8><meta name=viewport content="width=dev
   await ctx.addInitScript(([k, v]) => { if (location.pathname.startsWith('/tripay/') && !localStorage.getItem(k)) localStorage.setItem(k, v); }, ['sb-stubproj-auth-token', session]);
   const out = []; let revoked = false;
   await ctx.route(u => u.origin !== origin, async r => {
-    const q = r.request(), u = new URL(q.url()), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    const q = r.request(), u = new URL(q.url()), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': q.headers()['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,HEAD' };
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
-    out.push({ host: u.host, u, method: q.method(), body: q.postData() ?? '', auth: (await q.allHeaders()).authorization ?? '', referer: (await q.allHeaders()).referer ?? '' });
+    out.push({ host: u.host, u, method: q.method(), body: q.postData() ?? '', auth: q.headers().authorization ?? '', referer: q.headers().referer ?? '' });
     if (u.host === 'accounts.google.com') return r.fulfill({ contentType: 'text/html', body: consent(u.searchParams) });
     if (u.host === 'gmail.googleapis.com') return r.fulfill(revoked ? { status: 401, headers: cors, body: '{}' } : { json: gmail(u), headers: cors });
     if (u.origin === SUPA) return r.fulfill({ json: u.pathname.startsWith('/auth/v1/user') ? JSON.parse(session).user : rest(q), headers: cors });
     return r.abort();
   });
-  const p = await ctx.newPage(); p.setDefaultTimeout(20000);
-  p.on('pageerror', e => { bad++; console.log('✗ 頁面錯誤', e.message); });
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000);
+  if (process.env.DEBUG) p.on('console', m => console.log('  ·', m.text())); p.on('pageerror', e => { bad++; console.log('✗ 頁面錯誤', e.message); });
+  dbg = async () => `${p.url()}\n${await p.locator('body').innerText()}`;
   const slow = (n = 1200) => VIDEO ? p.waitForTimeout(n) : null;
   const shot = async n => { if (VIDEO) await p.screenshot({ path: path.join(path.dirname(path.resolve(VIDEO)), `${n}.png`) }); };
   const tap = async t => { await p.locator('button,a').filter({ hasText: t }).first().tap(); };
@@ -122,4 +124,4 @@ const consent = q => `<meta charset=utf-8><meta name=viewport content="width=dev
   if (VIDEO) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', await v.path(), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', VIDEO]);
   await b.close(); srv.close(); fs.rmSync(TMP, { recursive: true, force: true });
   console.log(bad ? `\n${bad} 條沒過` : '\n全過'); process.exit(bad ? 1 : 0);
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(async e => { console.error(e); if (dbg) console.error(await dbg().catch(String)); process.exit(1); });
