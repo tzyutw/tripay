@@ -7,6 +7,8 @@ import { periodFor } from '@/lib/statement';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import { MSG_REHOME_HALF, MSG_REHOME_ROW } from '@/lib/messages';
+import { openStatement } from '@/lib/cards';
+import type { Card, Person } from '@/types/database';
 import CardsPage from './CardsPage';
 
 const show = async (q = 'p2=1', prep = () => {}) => {
@@ -168,6 +170,22 @@ describe('改結帳日，每一筆重新落到月份', () => {
     expect(screen.getByText(MSG_REHOME_ROW)).toBeInTheDocument();
     openCard('玉山主卡'); press('存起來'); await listed();        // 結帳日沒改（15），也要把搬到一半的搬回來
     await waitFor(() => expect(screen.queryByText(MSG_REHOME_ROW)).toBeNull());
+  });
+});
+
+describe('打開某個月的帳單', () => {
+  it('補上主卡人之後，回傳的那份也帶著主卡人，不是只有資料庫裡有', async () => {
+    const card = rows().cards.find(c => c.id === 'c-main') as unknown as Card;
+    const go = () => openStatement(card, '2027-01', rows().cards as unknown as Card[], rows().people as unknown as Person[]);
+    const made = await go();
+    const inDb = () => rows().trips.find(t => t.id === made.st.id)!;
+    expect(made.made).toBe(true);
+    expect(made.st.owner_member_id).toBeTruthy();
+    expect(made.st.owner_member_id).toBe(inDb().owner_member_id);
+    inDb().owner_member_id = null;                      // 上次建到一半就斷線
+    const again = await go();
+    expect(again.made).toBe(false);
+    expect(again.st.owner_member_id).toBe(made.st.owner_member_id);
   });
 });
 
