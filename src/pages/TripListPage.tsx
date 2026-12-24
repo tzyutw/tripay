@@ -15,23 +15,16 @@ import { Icon } from '@/components/Icon';
 import { dateRange } from '@/lib/format';
 import HomeMap from '@/components/map/HomeMap';
 import RouteStrip from '@/components/map/RouteStrip';
-import Seg, { type SegOption } from '@/components/shared/Seg';
+import HomeTabs from '@/components/shared/HomeTabs';
 import BillList from './cards/BillList';
-
-/* 首頁分段。要多一格就在這裡加一行，再到下面決定那一格畫什麼。
-   選了哪一格寫在網址（?tab=），從帳單返回時才會停在原本那一格。 */
-type HomeTab = 'trip' | 'bill';
-const HOME_TABS: SegOption<HomeTab>[] = [
-  { value: 'trip', label: '旅遊' },
-  { value: 'bill', label: '帳單' },
-];
 
 export default function TripListPage() {
   const navigate    = useNavigate();
   const mine        = useMyBooks();
   const location    = useLocation();
-  const [params, setParams] = useSearchParams();
-  const tab: HomeTab = HOME_TABS.find(t => t.value === params.get('tab'))?.value ?? 'trip';
+  const [params] = useSearchParams();
+  /* 日常是自己的頁面（/daily），這裡只分旅遊和帳單 */
+  const tab = params.get('tab') === 'bill' ? 'bill' : 'trip';
   const [formOpen, setFormOpen] = useState(false);
   const [editTripId, setEditTripId] = useState<string | undefined>();
 
@@ -142,10 +135,7 @@ export default function TripListPage() {
           </div>
         )}
         {/* S-01-16　切換的是下面整頁內容，所以緊接在標題列下面 */}
-        <div className="homeseg">
-          <Seg options={HOME_TABS} value={tab}
-            onChange={v => setParams(v === 'trip' ? {} : { tab: v }, { replace: true })} />
-        </div>
+        <HomeTabs value={tab} />
         {/* S-01-17　首頁不顯示任何金額（決策 22），金額點進去或從設定的「帳單」看 */}
         {tab === 'bill' && <BillList noMoney />}
         {tab === 'trip' && <>

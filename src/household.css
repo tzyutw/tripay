@@ -6,6 +6,8 @@
 .hhpage .btnrow { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
 .hh .btnrow .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px }
 .hh .hometabs { padding: 0 14px 6px }
+.hh .homeseg { padding-bottom: 6px }
+.hh .addhome { padding-top: 12px }
 .hh .pagebar { padding: calc(8px + var(--sat)) 14px 8px; gap: 8px }
 .hh .pagebar h3 { min-width: 0; text-align: center }
 .hh .pagebar-gap { width: 40px; flex: none }

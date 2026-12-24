@@ -1,9 +1,7 @@
-/* 日常首頁最上面：跟行程列表同一條頂部列。分頁切換等首頁那一份做好就換成共用的。 */
+/* 日常首頁最上面：跟行程列表同一條頂部列、同一條分段。 */
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
-import Seg from '@/components/shared/Seg';
-
-const TABS = [{ value: 'trip' as const, label: '旅遊' }, { value: 'daily' as const, label: '日常' }];
+import HomeTabs from '@/components/shared/HomeTabs';
 
 export default function HomeTop() {
   const navigate = useNavigate();
@@ -15,7 +13,7 @@ export default function HomeTop() {
           <button className="ic2 text-md" aria-label="設定" onClick={() => navigate('/settings')}><Icon name="settings" size={20} /></button>
         </div>
       </div>
-      <div className="fld hometabs"><Seg options={TABS} value="daily" onChange={v => v === 'trip' && navigate('/')} /></div>
+      <HomeTabs value="daily" />
     </>
   );
 }

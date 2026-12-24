@@ -7,7 +7,7 @@ import { bootStub, stub } from '@/test/stubSupabase';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import TripListPage from '@/pages/TripListPage';
-import { inviteUrl, owes, pendingInvite, used } from '@/lib/myCards';
+import { forgetInvite, inviteUrl, owes, pendingInvite, pendingInvitePath, rememberInvite, used } from '@/lib/myCards';
 import { myBooks } from '@/test/harness/myCardsRows';
 import InvitePage from './InvitePage';
 import MyCardsPage from './MyCardsPage';
@@ -128,6 +128,11 @@ describe('邀請', () => {
     await open('/card-invite/abc', `inv=${inv}`);
     if (inv === 'late') press('我是小美');
     await waitFor(() => expect(text()).toContain('這條連結不能用了'));
+  });
+  it('登入回來接得回原本那條：副卡和日常各回各的', () => {
+    rememberInvite('abc'); expect(pendingInvitePath()).toBe('/card-invite/abc');
+    rememberInvite('daily-invite/abc'); expect(pendingInvitePath()).toBe('/daily-invite/abc');
+    forgetInvite(); expect(pendingInvitePath()).toBeNull();
   });
   it('邀請網址同時帶著代碼和「用外部瀏覽器打開」', () => {
     const u = new URL(inviteUrl('abc'));

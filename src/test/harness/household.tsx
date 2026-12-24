@@ -2,7 +2,8 @@
  *   ?route=/daily/family   從哪一頁開始
  *   ?direct=1              從連結直接開到那一頁，沒有上一頁
  *   ?data=empty            一筆都沒有　　?data=long　塞爆版面的名字和金額
- *   ?as=mei                換成小美的角度
+ *   ?as=mei                換成小美的角度　　?joined=0　小美還沒加入
+ *   ?route=/daily-invite/demo&inv=ok|move|joined|self|busy|bad|late|anon   點開邀請連結
  *   ?fail=read|write|slow|changed|nearby   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到
  * 樁照 030_household.sql 的規則擋，規則本身由 supabase/tests/030_household_test.sql 驗。 */
 import { createRoot } from 'react-dom/client';
@@ -24,7 +25,7 @@ const ago = (n: number) => new Date(Date.parse(today) - n * 86_400_000).toISOStr
 
 const members: HMember[] = [
   { id: 'me', name: 'Rozi', emoji: '🐵', user_id: 'u-me', sort_order: 0 },
-  { id: 'mei', name: '小美', emoji: '🐱', user_id: 'u-mei', sort_order: 1 },
+  { id: 'mei', name: '小美', emoji: '🐱', user_id: Q.get('joined') === '0' ? null : 'u-mei', sort_order: 1 },
   { id: 'ming', name: '小明', emoji: '', user_id: null, sort_order: 2 },
   { id: 'pa', name: '👨‍👩‍👧爸媽', emoji: '', user_id: null, sort_order: 3 },
   { id: 'ama', name: long ? 'Grandma 住在台中的外婆和她的好朋友們一起' : '住在台中的外婆', emoji: '', user_id: null, sort_order: 4 },
@@ -119,7 +120,18 @@ const RPC: Record<string, (a: never) => { data: unknown; error: unknown }> = {
     for (const i of s.household_settlement_items) { const x = entries.find(e => e.id === i.entry_id)!.household_shares.find(y => y.member_id === i.member_id)!; x.repaid -= i.repaid; x.waived -= i.waived; }
     settlements = settlements.filter(x => x !== s); return ok(null); },
 };
+const inv = Q.get('inv') ?? 'ok';
+Object.assign(RPC, {
+  household_link_state: ({ p_member }: { p_member: string }) => { const u = members.find(m => m.id === p_member)?.user_id; return ok({ linked: Boolean(u), email: u ? 'mei@example.com' : null }); },
+  create_household_invite: () => ok(`demo-${++seq}`),
+  unlink_household_member: ({ p_member }: { p_member: string }) => { members.find(m => m.id === p_member)!.user_id = null; return ok(true); },
+  peek_household_invite: () => ok(inv === 'bad' ? { ok: false } : inv === 'anon' ? { ok: true, owner: 'Rozi', name: null, emoji: null }
+    : { ok: true, owner: 'Rozi', name: '小美', emoji: '🐱', state: ['joined', 'self', 'busy'].includes(inv) ? inv : 'ok', moving: inv === 'move' ? 12 : 0, shared: inv === 'move' ? 3 : 0 }),
+  accept_household_invite: () => ok(inv !== 'late'),
+  my_card_books: () => ok([]),
+});
 const TABLE: Record<string, () => unknown[]> = {
+  households: () => [{ owner_id: 'u-me' }], trips: () => trips.length ? [trip] : [],
   household_members: () => members, household_entries: () => entries.filter(seen),
   household_settlements: () => settlements.filter(s => [s.from_member_id, s.to_member_id].includes(as)),
   household_categories: () => categories[uid], expenses: () => trips,
@@ -140,31 +152,34 @@ const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
     const q: Record<string, unknown> = {
       then: (res: (v: unknown) => unknown) => {
         if ((fail === 'read' && t !== 'expenses') || (fail === 'nearby' && t === 'expenses')) return Promise.resolve(READ_DOWN).then(res);
-        const all = rows ?? (TABLE[t]() as Record<string, unknown>[]);
+        const all = rows ?? ((TABLE[t]?.() ?? []) as Record<string, unknown>[]);
         return Promise.resolve(ok(page ? all.slice(page[0], page[1] + 1) : all)).then(res);
       },
       upsert: (row: HCategoryRow & { user_id: string }) => {
         calls.push({ fn: 'upsert ' + t, args: row });
         if (fail === 'write') return Promise.resolve(READ_DOWN);
         const { user_id: _u, ...r } = row; categories[uid] = [...categories[uid].filter(c => c.kind !== r.kind || c.name !== r.name), r]; return Promise.resolve(ok(null)); },
-      gte: (k: string, v: string) => { rows = (rows ?? TABLE[t]() as Record<string, unknown>[]).filter(r => String(r[k]) >= v); return q; },
-      lte: (k: string, v: string) => { rows = (rows ?? TABLE[t]() as Record<string, unknown>[]).filter(r => String(r[k]) <= v); return q; },
+      gte: (k: string, v: string) => { rows = (rows ?? (TABLE[t]?.() ?? []) as Record<string, unknown>[]).filter(r => String(r[k]) >= v); return q; },
+      lte: (k: string, v: string) => { rows = (rows ?? (TABLE[t]?.() ?? []) as Record<string, unknown>[]).filter(r => String(r[k]) <= v); return q; },
       range: (a: number, b: number) => { page = [a, b]; return q; },
     };
-    for (const m of ['select', 'eq', 'is', 'order', 'abortSignal']) q[m] = () => q;
+    q.eq = (k: string, v: string) => { if (t === 'trips' && k === 'kind') rows = (TABLE.trips() as Record<string, unknown>[]).filter(r => r.kind === v); return q; };
+    for (const m of ['select', 'is', 'order', 'abortSignal', 'retry', 'in', 'not', 'limit']) q[m] = () => q;
     return q;
   },
-  auth: { getSession: async () => ({ data: { session: { user: { id: uid } } }, error: null }) },
+  auth: { getSession: async () => ({ data: { session: inv === 'anon' ? null : { user: { id: uid, email: 'mei@example.com' } } }, error: null }), signOut: async () => ({ error: null }) },
 };
 
 const { default: DailyPage } = await import('@/pages/daily/DailyPage');
+const { default: TripListPage } = await import('@/pages/TripListPage');
+const { default: InvitePage } = await import('@/pages/cards/InvitePage');
 function Where() { const l = useLocation(); (window as unknown as { __AT__: string }).__AT__ = l.pathname + l.search; return null; }
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider>
       <MemoryRouter initialEntries={Q.get('route') ? [...(Q.has('direct') ? [] : ['/daily']), Q.get('route')!] : ['/daily']}>
         <Where />
-        <Routes><Route path="/daily/*" element={<DailyPage />} /><Route path="*" element={<div>別的頁面</div>} /></Routes>
+        <Routes><Route path="/daily/*" element={<DailyPage />} /><Route path="/" element={<TripListPage />} /><Route path="/daily-invite/:code" element={<InvitePage kind="daily" />} /><Route path="*" element={<div>別的頁面</div>} /></Routes>
       </MemoryRouter>
     </ToastProvider>
   </QueryClientProvider>,
