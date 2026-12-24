@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
+import { readStoredSession } from '@/lib/storedSession';
 import { firstGrapheme } from '@/lib/format';
 import { Icon } from '@/components/Icon';
 import { useIsAdmin } from '@/pages/admin/data';
@@ -24,7 +25,9 @@ export default function SettingsPage() {
 
   const { data: user } = useQuery<User | null>({
     queryKey: ['auth-user'],
-    queryFn: async () => (await supabase.auth.getUser()).data.user,
+    queryFn: async () =>
+      /* 連不上時 `getUser()` 回 null，名字會變成「使用者」；手機上本來就存著一份 */
+      (await supabase.auth.getUser()).data.user ?? readStoredSession()?.user ?? null,
     staleTime: 60_000,
   });
 

@@ -177,7 +177,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
 
-  const { data: trip, isError: tripError, refetch: refetchTrip } = useQuery<TripWithMembers | null>({
+  const { data: trip, isLoadingError: tripError, refetch: refetchTrip } = useQuery<TripWithMembers | null>({
     queryKey: ['trip', tripId],
     queryFn: async () => {
       if (!tripId) return null;
@@ -192,7 +192,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   });
 
   /* 要整列（含 expense_splits）——預覽的淨額與轉帳是前端用同一支引擎算的 */
-  const { data: expenses = [], isError: expError,
+  const { data: expenses = [], isLoadingError: expError,
           refetch: refetchExpenses } = useQuery<ExpenseWithSplits[]>({
     queryKey: ['expenses', tripId],
     queryFn: async () => {
@@ -212,11 +212,11 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   /* 帳單（副卡）用同一頁，只換掉旅遊的說法 */
   const bill = trip?.kind === 'statement';
 
-  const { data: settlement, refetch: refetchSettlement } = useQuery<SettlementWithItems | null>({
+  const { data: settlement, isLoadingError: settleError, refetch: refetchSettlement } = useQuery<SettlementWithItems | null>({
     queryKey: ['settlement', tripId],
     queryFn: async () => {
       if (!tripId) return null;
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('settlements')
         .select('*, settlement_items(*)')
         .eq('trip_id', tripId)
@@ -224,6 +224,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
+      /* 讀不到要拋出來：當成「沒結算過」的話，已結算的行程會顯示另一組金額 */
+      if (error) throw error;
       return data as SettlementWithItems | null;
     },
     enabled: Boolean(tripId),
@@ -403,7 +405,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   /* 🔴 實作-AF-2　讀不到的時候**不准算、不准顯示任何金額或結論**。
      ⚠️ 要排在下面那個 spinner 之前：`!trip` 在讀取失敗時也會成立，
         排在後面的話畫面會永遠轉圈。 */
-  if (tripError || expError) return (
+  if (tripError || expError || settleError) return (
     <div className="min-h-screen bg-bg flex flex-col">
       {/* `Nav` 定義在後面，這裡自己畫一條一樣的返回列（同 `.bar` ＋ 同一顆 `.ic2`） */}
       <div className="bar">
@@ -414,7 +416,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         <span style={{ width: 40 }} />
       </div>
       <ReadError title={MSG_READ_FAIL_SETTLE_T}
-        onRetry={() => { refetchTrip(); refetchExpenses(); }} />
+        onRetry={() => { refetchTrip(); refetchExpenses(); refetchSettlement(); }} />
     </div>
   );
 

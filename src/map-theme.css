@@ -240,6 +240,8 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .s00act { padding: 0 0 calc(24px + var(--sab)) }
 .gbtn { border: 1.5px solid var(--fl); box-shadow: none; font-weight: 500 }
 .loginerr { background: #fff; border-color: var(--out); color: var(--ink) }
+/* 換瀏覽器是指路，不是出錯，不用紅框 */
+.loginerr.tip { border-color: var(--w) }
 .loginerr-b, .loginerr-s, .loginerr-raw { color: var(--md) }
 .loginlegal { align-self: center; padding: 0 8px; background: #fff; border-radius: var(--r-chip); color: var(--gr) }
 .loginlegal a { color: var(--md) }

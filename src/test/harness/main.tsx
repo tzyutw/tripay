@@ -74,6 +74,14 @@ const P2_ROUTES = [
   { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> },
   ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
 ];
+const Q0 = new URLSearchParams(location.search);
+
+/* `?line=1`：假裝在 LINE 的內建瀏覽器裡 */
+if (Q0.get('line')) Object.defineProperty(navigator, 'userAgent', { value: `${navigator.userAgent} Line/14.19.0` });
+/* `?draft=1`：上次「記一筆」記到一半。沒給就清掉，免得上一個畫面打的字留到下一個 */
+if (Q0.get('draft')) localStorage.setItem(`tripay.draft.${TRIP_ID}`, JSON.stringify({ id: 'd1', sent: false, f: { title: '晚餐', twdAmt: '1,200' } }));
+else localStorage.removeItem(`tripay.draft.${TRIP_ID}`);
+
 const SCREENS: Record<string, ScreenDef> = {
   s00:  { route: '/login',    el: <LoginPage /> },
   /* 🔴 實作-登-4　新開的兩頁**一定要掛進量測靶**。
@@ -109,7 +117,6 @@ const SCREENS: Record<string, ScreenDef> = {
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },
 };
 
-const Q0 = new URLSearchParams(location.search);
 /* 🔴 實作-Y-1　`env(safe-area-inset-*)` 在無頭瀏覽器**永遠是 0**，
    所以安全區這一整批在量測靶上一條都驗不到。
    `?sat=59` 直接覆寫 `--sat`（59 是 iPhone 瀏海的高度），不帶參數維持 0。 */

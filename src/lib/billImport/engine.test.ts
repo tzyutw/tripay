@@ -57,11 +57,13 @@ describe('兩張截圖接起來', () => {
     }
   });
   it('重疊處兩張讀到的金額不同：湊得起小計的那個才是對的；湊不起來就請人看', () => {
-    const b = B.map(e => e.t === 'row' && e.amt === 1047 ? { ...e, amt: 1041 } : e);
-    const good = toSections(mergeShots([A, b]).ev)[0].rows[3];
+    /* 重疊的四筆裡只有一筆讀得不一樣，才認得出是同一段 */
+    const L = parseText('11/16 11/18 甲 428 5521\n11/17 11/19 丁 356 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521');
+    const b = parseText('11/16 11/18 甲 428 5521\n11/17 11/19 丁 356 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,041 5521\n附卡本期消費 1,916');
+    const good = toSections(mergeShots([L, b]).ev)[0].rows[3];
     expect([good.amt, Boolean(good.unsure)]).toEqual([1047, false]);
     const c = b.map(e => e.t === 'sub' ? { ...e, amt: 9999 } : e);
-    expect(toSections(mergeShots([A, c]).ev)[0].rows[3].unsure).toBe(true);
+    expect(toSections(mergeShots([L, c]).ev)[0].rows[3].unsure).toBe(true);
   });
 });
 

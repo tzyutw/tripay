@@ -107,6 +107,8 @@ async function clickSel(page, sel, wait = 250) {
  * ───────────────────────────────────────────────────────────────────────── */
 const SCAN = [
   { q: 'screen=s00',                       name: 'S-00 登入' },
+  { q: 'screen=s00&line=1',                name: 'S-00 登入（在 LINE 裡）' },
+  { q: 'screen=s00&line=1&openExternalBrowser=1', name: 'S-00 登入（在 LINE 裡，沒跳過去）' },
   { q: 'screen=s08',                       name: 'S-08 隱私權' },
   { q: 'screen=s09',                       name: 'S-09 條款' },
   { q: 'screen=s01',                       name: 'S-01 行程列表' },
@@ -125,6 +127,7 @@ const SCAN = [
   { q: 'screen=s03&state=settled',         name: 'S-03 已結算' },
   { q: 'screen=s03more',                   name: 'S-03 更多' },
   { q: 'screen=s03&expenses=none',         name: 'S-03 空狀態' },
+  { q: 'screen=s04&draft=1',               name: 'S-04 記一筆（上次記到一半）' },
   { q: 'screen=s04',                       name: 'S-04 記一筆（一起分＋排除）', expand: ['要排除誰？'] },
   { q: 'screen=s04',                       name: 'S-04 記一筆（各付各的）', expand: ['各付各的'] },
   { q: 'screen=s04',                       name: 'S-04 記一筆（只算一個人）', expand: ['只算一個人'] },
