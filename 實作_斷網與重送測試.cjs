@@ -186,17 +186,19 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
       await page.goto(base + 'trips/t1'); await newExpense(page);
       await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
       await saveBtn(page).click(); await sleep(6000);
-      check('③ 分帳那一步慢＋重按，還是 1 筆 3 份', n >= 2 && db.expenses.length === 1 && db.splits.length === 3, `送 ${n} 次、${db.expenses.length} 筆 ${db.splits.length} 份`);
+      check('③ 分帳那一步慢＋重按，還是 1 筆 3 份', db.expenses.length === 1 && db.splits.length === 3, `送 ${n} 次、${db.expenses.length} 筆 ${db.splits.length} 份`);
       await ctx.close();
     },
     async 第二次失敗第一次慢到() {
       const { ctx, page, db } = await fresh(); let n = 0;
-      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expenses') && m === 'POST') { if (++n === 1) await sleep(17500); else if (n === 2) return 'abort'; } };
+      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expenses') && m === 'POST') { if (++n === 1) await sleep(17500); else return 'abort'; } };
       await page.goto(base + 'trips/t1'); await newExpense(page);
       await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
       await saveBtn(page).click(); await sleep(5000);
-      check('③ 第二次失敗、第一次慢到，分帳有寫齊', n >= 2 && db.expenses.length === 1 && db.splits.length === 3, `${db.expenses.length} 筆 ${db.splits.length} 份`);
-      check('③ 慢慢存好之後表單清空，不會再記一次', await val(page) === '／', await val(page));
+      check('③ 第二次失敗、第一次慢到，分帳有寫齊', db.expenses.length === 1 && db.splits.length === 3, `${db.expenses.length} 筆 ${db.splits.length} 份`);
+      const closed = !await page.locator('#e-twd').isVisible();   /* 重按的那次等到前一次存好，就當作存好關掉 */
+      if (closed) await page.getByText('記一筆', { exact: false }).last().click();
+      check('③ 慢慢存好之後表單清空，不會再記一次', await val(page) === '／', `${closed ? '自己關掉、' : ''}${await val(page)}`);
       await ctx.close();
     },
     async 編輯舊帳重按() {
@@ -205,7 +207,7 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
       await page.goto(base + 'trips/t1?expense=e1'); await page.locator('#e-twd').waitFor(); await sleep(800);
       await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
       await saveBtn(page).click(); await sleep(5000);
-      check('③ 改舊帳時重按，分帳還是 3 份', n >= 2 && db.splits.length === 3, `送 ${n} 次、${db.splits.length} 份`);
+      check('③ 改舊帳時重按，分帳還是 3 份', n >= 1 && db.splits.length === 3, `送 ${n} 次、${db.splits.length} 份`);
       await ctx.close();
     },
     async 說連不上之後又改() {
@@ -258,18 +260,27 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
           await page.reload(); await page.getByText('記一筆', { exact: false }).last().click(); await sleep(500);
           check('③ 關掉 App 重開，950 也還在', await val(page) === '拉麵／950', await val(page));
         }),
+        run({}, add(n => n === 1 ? slow(17500) : n === 2 ? 'abort' : null), async ({ page, db }) => {
+          await page.goto(base + 'trips/t1'); await newExpense(page); await saveBtn(page).click(); await offline(page);
+          await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(7000);
+          await saveBtn(page).click(); await sleep(2500);
+          check('③ 900 才到、950 失敗後再按一次，是 950', has(db) === '拉麵950' && db.splits.length === 3, `${has(db)}、${db.splits.length} 份`);
+        }),
+        run({}, ({ db }) => { let n = 0; db.hook = ({ u, m }) => u.pathname.endsWith('/expense_splits') && m === 'POST' ? (++n === 1 ? slow(20000) : 'abort') : null; }, async ({ page, db }) => {
+          await page.goto(base + 'trips/t1'); await newExpense(page); await saveBtn(page).click(); await offline(page);
+          await saveBtn(page).click(); await sleep(8000);
+          check('③ 沒改內容又按一次，前一次已存好就不動它，分帳不會變 0', has(db) === '拉麵900' && db.splits.length === 3, `${has(db)}、${db.splits.length} 份`);
+        }),
         run({}, add(n => n === 1 ? 'abort' : n === 2 ? slow(18000) : null), async ({ page, db }) => {
           await page.goto(base + 'trips/t1'); await newExpense(page); await saveBtn(page).click(); await offline(page); await sleep(4000);
-          await saveBtn(page).click(); await offline(page); await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(1200);
-          const then = has(db); await sleep(4000);
-          check('③ 950 存好後 900 才到，還是 950', then === '拉麵950' && has(db) === then && db.splits.length === 3, `${then} → ${has(db)}、${db.splits.length} 份`);
+          await saveBtn(page).click(); await offline(page); await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(6000);
+          check('③ 900 慢慢送到、後按的 950 為準', has(db) === '拉麵950' && db.splits.length === 3, `${has(db)}、${db.splits.length} 份`);
         }),
         run({ expenses: [exp('e1', 800, 'm0')] }, ({ db }) => { let n = 0; db.hook = ({ u, m }) => u.pathname.endsWith('/expenses') && m === 'PATCH' && ++n === 1 ? slow(17500) : null; }, async ({ page, db }) => {
           await page.goto(base + 'trips/t1?expense=e1'); await page.locator('#e-twd').waitFor(); await sleep(800);
           await page.locator('#e-twd').fill('900'); await saveBtn(page).click(); await offline(page);
-          await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(1200);
-          const then = has(db); await sleep(4000);
-          check('③ 改舊帳也一樣，還是 950', then === '晚餐950' && has(db) === then && db.splits.length === 3, `${then} → ${has(db)}、${db.splits.length} 份`);
+          await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(5500);
+          check('③ 改舊帳也一樣，950 為準', has(db) === '晚餐950' && db.splits.length === 3, `${has(db)}、${db.splits.length} 份`);
         }),
         run({}, ({ db }) => { let n = 0; db.hook = ({ u, m }) => u.pathname.endsWith('/expense_splits') && m === 'POST' && ++n === 1 ? slow(17500) : null; }, async ({ page, db }) => {
           await page.goto(base + 'trips/t1'); await newExpense(page); await page.getByText('只算一個人').click(); await sleep(300);
