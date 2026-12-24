@@ -1,0 +1,66 @@
+import { it, expect, vi, beforeEach } from 'vitest';
+import { bootStub, rows, stub } from '@/test/stubSupabase';
+import { periodFor, periodOfYm } from '@/lib/statement';
+vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
+import { saveCard, openStatement, rehomeUnfinished } from '@/lib/cards';
+beforeEach(() => localStorage.clear());
+let seed = 1; const R = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+const ri = (n: number) => Math.floor(R() * n);
+const card = () => rows().cards.find(c => c.id === 'c-main')! as any;
+const form = (d: number) => ({ nickname: 'x', holderId: 'p-rozi', day: d >= 31 ? '' : String(d), last4: '' });
+const bills = () => rows().trips.filter(t => t.kind === 'statement' && t.card_id === 'c-main') as any[];
+const cutAt = (n: number, lost: boolean) => {
+  const db = stub() as any; const o = db.from; let k = 0;
+  db.from = (t: string) => { const c = o(t);
+    for (const op of ['insert', 'update', 'delete']) { const f = c[op].bind(c);
+      c[op] = (...a: any[]) => { k++; if (k > n || (k === n && !lost)) throw new Error('Failed to fetch');
+        if (k === n && lost) { const r = f(...a); const th = r.then?.bind(r); 
+          if (th) { const sel = r.select?.bind(r), eq = r.eq?.bind(r);
+            r.then = (ok: any, no: any) => th(() => { throw new Error('Failed to fetch'); }).then(ok, no); } return r; }
+        return f(...a); }; } return c; };
+  return { n: () => k, back: () => { db.from = o; } };
+};
+const who = () => { const p = new Map(rows().trip_members.map(m => [m.id, m.person_id]));
+  return rows().expenses.filter(e => e.trip_id !== 't1').map(e => [e.id, e.twd_amount, p.get(e.payer_member_id as string), p.get(e.individual_member_id as string), ...rows().expense_splits.filter(s => s.expense_id === e.id).map(s => p.get(s.member_id as string))].join()).sort(); };
+const snap = () => bills().map(b => ({ ym: b.end_date.slice(0, 7), st: b.status, s: b.start_date, e: b.end_date, own: !!b.owner_member_id, ids: rows().expenses.filter(e => e.trip_id === b.id).map(e => e.id).sort().join() })).sort((a, b) => a.ym.localeCompare(b.ym));
+async function world(s: number) {
+  seed = s * 7919 + 13; await bootStub('p2=1'); localStorage.clear();
+  for (const e of rows().expenses.filter(e => e.trip_id === bills().find(b => b.end_date === '2026-09-15')?.id)) {
+    if (ri(4) === 0) e.expense_date = '2026-06-30'; else e.expense_date = ri(2) ? `2026-08-${17 + ri(14)}` : `2026-09-0${1 + ri(9)}`; }
+  for (const b of bills()) if (ri(3) === 0) b.status = ri(2) ? 'settled' : 'archived';
+}
+it('亂數：斷線一到兩次、換日子，結果與一次做完相同；結算過的不動', async () => {
+  let cuts = 0, closed = 0;
+  for (let s = 1; s <= 250; s++) {
+    await world(s); const c0 = { ...card() }; const a = 1 + ri(31), b = 1 + ri(31), z = 1 + ri(31), n = 1 + ri(22), n2 = 1 + ri(22), lost = ri(2) === 1;
+    const before = snap(); const w0 = who();
+    if (z !== 15) await saveCard(c0, null, form(z));
+    const want = snap();
+    await world(s);
+    for (const [d, k] of [[a, n], [b, n2]] as const) {
+      const net = cutAt(k, lost); let threw = false;
+      try { await saveCard({ ...card() }, null, form(d)); } catch { threw = true; }
+      net.back(); if (threw) cuts++;
+      if (!threw) break;                 // 一次就成了：後面基準不同，不比
+      if (d === b || k === n2) { await saveCard({ ...card() }, null, form(z)); }
+      else continue;
+      const got = snap();
+      expect(who(), `s${s}`).toEqual(w0);
+      if (z !== 15) expect(got, `s${s} a${a} b${b} z${z} n${n},${n2} lost${lost}`).toEqual(want);
+      else expect(got.map(x => [x.ym, x.ids]), `s${s} back15`).toEqual(before.map(x => [x.ym, x.ids]));
+      for (const x of before.filter(x => x.st !== 'active')) { closed++; expect(got.find(y => y.ym === x.ym)).toEqual(x); }
+      expect(rehomeUnfinished('c-main')).toBe(false);
+      for (const x of got.filter(x => x.st === 'active')) expect(x.own).toBe(true);
+    }
+  }
+  require('fs').appendFileSync('/tmp/zz.log', ['cuts', cuts, 'closed checked', closed].join(' ')+'\n');
+}, 120000);
+it('剛建月份就斷：再開一次會補人與 owner', async () => {
+  await bootStub('p2=1');
+  for (const k of [2, 3]) { const net = cutAt(k, false); const ym = `2027-0${k}`;
+    await expect(openStatement(card(), ym, rows().cards as any, rows().people as any)).rejects.toThrow(); net.back();
+    const { st, made } = await openStatement(card(), ym, rows().cards as any, rows().people as any);
+    const t = bills().find(b => b.id === st.id); expect(made).toBe(false); expect(t.owner_member_id).toBeTruthy();
+    const ms = rows().trip_members.filter(m => m.trip_id === st.id); expect(new Set(ms.map(m => m.person_id)).size).toBe(ms.length); require('fs').appendFileSync('/tmp/zz.log', [ms.length, 'returned owner', st.owner_member_id].join(' ')+'\n'); }
+});
+void periodFor; void periodOfYm;
