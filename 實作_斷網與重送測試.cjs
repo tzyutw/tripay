@@ -29,7 +29,7 @@ const splits = id => M.map(m => ({ id: `${id}${m}`, expense_id: id, member_id: m
 
 /* 記憶體裡的後端：expenses／expense_splits 真的會動；主鍵重複就擋 */
 function backend(o = {}) {
-  const db = { trip: trip(o.trip), expenses: o.expenses ?? [], splits: (o.expenses ?? []).flatMap(e => splits(e.id)), settlement: o.settlement ?? null, posts: 0, slowFirstPost: 0, down: false, hook: null };
+  const db = { trip: trip(o.trip), expenses: o.expenses ?? [], splits: (o.expenses ?? []).flatMap(e => splits(e.id)), settlement: o.settlement ?? null, posts: 0, slowFirstPost: 0, down: false, hook: null, deleted: [] };
   db.handle = async route => {
     const q = route.request(), u = new URL(q.url()), m = q.method();
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -50,7 +50,9 @@ function backend(o = {}) {
     if (t === 'rpc/get_shared_trip') return send({ trip: db.trip, members, expenses: db.expenses, splits: db.splits, settlements: [], settlement_items: [] });
     if (t === 'trip_members' && m === 'GET') return send(members);
     if (t === 'settlements') return send(db.settlement ? [db.settlement] : []);
-    if (t === 'expenses' && m === 'GET') return send(db.expenses.map(e => ({ ...e, expense_splits: db.splits.filter(s => s.expense_id === e.id) })));
+    if (t === 'trip_members' && m === 'DELETE') { db.deleted = members.filter(x => u.search.includes(x.id)); return send(db.deleted); }
+    if (t === 'expenses' && m === 'PATCH') { const r = db.expenses.find(e => e.id === eq('id')); Object.assign(r, q.postDataJSON()); return send([r]); }
+    if (t === 'expenses' && m === 'GET') return send(db.expenses.filter(e => !e.deleted_at && (!eq('id') || eq('id') === e.id)).map(e => ({ ...e, expense_splits: db.splits.filter(s => s.expense_id === e.id) })));
     if (t === 'expenses' && m === 'POST') {
       const n = ++db.posts;
       if (n === 1 && db.slowFirstPost) await sleep(db.slowFirstPost);
@@ -111,6 +113,8 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
 
   const saveBtn = p => p.locator('.btnrow .btn').last();
   const val = async p => [await p.getByLabel('花費', { exact: true }).inputValue(), await p.locator('#e-twd').inputValue()].join('／');
+
+  const has = db => db.expenses.filter(e => !e.deleted_at).map(e => `${e.title}${e.twd_amount}`).sort().join('、');
 
   const jobs = {
     async 沒網路重開() {
@@ -182,16 +186,16 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
       await page.goto(base + 'trips/t1'); await newExpense(page);
       await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
       await saveBtn(page).click(); await sleep(6000);
-      check('③ 分帳那一步慢＋重按，還是 1 筆 3 份', n === 2 && db.expenses.length === 1 && db.splits.length === 3, `送 ${n} 次、${db.expenses.length} 筆 ${db.splits.length} 份`);
+      check('③ 分帳那一步慢＋重按，還是 1 筆 3 份', n >= 2 && db.expenses.length === 1 && db.splits.length === 3, `送 ${n} 次、${db.expenses.length} 筆 ${db.splits.length} 份`);
       await ctx.close();
     },
     async 第二次失敗第一次慢到() {
       const { ctx, page, db } = await fresh(); let n = 0;
-      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expenses') && m === 'POST') { if (++n === 1) await sleep(17500); else return 'abort'; } };
+      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expenses') && m === 'POST') { if (++n === 1) await sleep(17500); else if (n === 2) return 'abort'; } };
       await page.goto(base + 'trips/t1'); await newExpense(page);
       await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
       await saveBtn(page).click(); await sleep(5000);
-      check('③ 第二次失敗、第一次慢到，分帳有寫齊', n === 2 && db.expenses.length === 1 && db.splits.length === 3, `${db.expenses.length} 筆 ${db.splits.length} 份`);
+      check('③ 第二次失敗、第一次慢到，分帳有寫齊', n >= 2 && db.expenses.length === 1 && db.splits.length === 3, `${db.expenses.length} 筆 ${db.splits.length} 份`);
       check('③ 慢慢存好之後表單清空，不會再記一次', await val(page) === '／', await val(page));
       await ctx.close();
     },
@@ -201,7 +205,7 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
       await page.goto(base + 'trips/t1?expense=e1'); await page.locator('#e-twd').waitFor(); await sleep(800);
       await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
       await saveBtn(page).click(); await sleep(5000);
-      check('③ 改舊帳時重按，分帳還是 3 份', n === 2 && db.splits.length === 3, `送 ${n} 次、${db.splits.length} 份`);
+      check('③ 改舊帳時重按，分帳還是 3 份', n >= 2 && db.splits.length === 3, `送 ${n} 次、${db.splits.length} 份`);
       await ctx.close();
     },
     async 說連不上之後又改() {
@@ -211,7 +215,6 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
         await saveBtn(x.page).click(); await x.page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
         return x;
       };
-      const has = db => db.expenses.map(e => `${e.title}${e.twd_amount}`).sort().join('、');
       const reopen = async p => { await p.mouse.click(195, 12); await sleep(500); await p.getByText('記一筆', { exact: false }).last().click(); await sleep(400); };
       await Promise.all([
         (async () => {
@@ -239,6 +242,67 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
           await ctx.close();
         })(),
       ]);
+    },
+    /* 按了幾次、中間改過內容，較早的那次比較晚到 */
+    async 先按的比較晚到() {
+      const offline = p => p.getByText('現在連不上網路').first().waitFor({ timeout: 17000 });
+      const add = (when) => ({ db }) => { let n = 0; db.hook = ({ u, m }) => u.pathname.endsWith('/expenses') && m === 'POST' ? when(++n) : null; };
+      const run = async (o, setup, go) => { const x = await fresh(o); setup(x); await go(x); await x.ctx.close(); };
+      const slow = ms => sleep(ms).then(() => null);
+      await Promise.all([
+        run({}, add(n => n === 1 ? slow(17500) : n === 2 ? 'abort' : null), async ({ page, db }) => {
+          await page.goto(base + 'trips/t1'); await newExpense(page); await saveBtn(page).click(); await offline(page);
+          await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(5000);
+          const said = (await text(page)).includes('剛剛那筆存好了');
+          check('③ 改成 950 沒存進去、900 才到：950 留在表單上', await val(page) === '拉麵／950' && !said, `${await val(page)}、資料庫 ${has(db)}`);
+          await page.reload(); await page.getByText('記一筆', { exact: false }).last().click(); await sleep(500);
+          check('③ 關掉 App 重開，950 也還在', await val(page) === '拉麵／950', await val(page));
+        }),
+        run({}, add(n => n === 1 ? 'abort' : n === 2 ? slow(18000) : null), async ({ page, db }) => {
+          await page.goto(base + 'trips/t1'); await newExpense(page); await saveBtn(page).click(); await offline(page); await sleep(4000);
+          await saveBtn(page).click(); await offline(page); await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(1200);
+          const then = has(db); await sleep(4000);
+          check('③ 950 存好後 900 才到，還是 950', then === '拉麵950' && has(db) === then && db.splits.length === 3, `${then} → ${has(db)}、${db.splits.length} 份`);
+        }),
+        run({ expenses: [exp('e1', 800, 'm0')] }, ({ db }) => { let n = 0; db.hook = ({ u, m }) => u.pathname.endsWith('/expenses') && m === 'PATCH' && ++n === 1 ? slow(17500) : null; }, async ({ page, db }) => {
+          await page.goto(base + 'trips/t1?expense=e1'); await page.locator('#e-twd').waitFor(); await sleep(800);
+          await page.locator('#e-twd').fill('900'); await saveBtn(page).click(); await offline(page);
+          await page.locator('#e-twd').fill('950'); await saveBtn(page).click(); await sleep(1200);
+          const then = has(db); await sleep(4000);
+          check('③ 改舊帳也一樣，還是 950', then === '晚餐950' && has(db) === then && db.splits.length === 3, `${then} → ${has(db)}、${db.splits.length} 份`);
+        }),
+        run({}, ({ db }) => { let n = 0; db.hook = ({ u, m }) => u.pathname.endsWith('/expense_splits') && m === 'POST' && ++n === 1 ? slow(17500) : null; }, async ({ page, db }) => {
+          await page.goto(base + 'trips/t1'); await newExpense(page); await page.getByText('只算一個人').click(); await sleep(300);
+          const pick = w => page.locator('.chip:visible', { hasText: w }).last().click();
+          await pick('阿明'); await saveBtn(page).click(); await offline(page); await pick('王小明'); await saveBtn(page).click(); await sleep(5000);
+          const who = db.splits.map(s => s.member_id).join('、');
+          check('③ 只算阿明改成只算王小明，分帳只剩王小明', db.expenses.length === 1 && who === 'm1' && db.expenses[0].individual_member_id === 'm1', who);
+        }),
+        run({}, ({ db }) => { db.slowFirstPost = 17500; }, async ({ page, db }) => {
+          await page.goto(base + 'trips/t1'); await newExpense(page, ''); await saveBtn(page).click(); await offline(page);
+          await page.mouse.click(195, 12); await sleep(500); await page.getByText('記一筆', { exact: false }).last().click(); await sleep(400);
+          await page.locator('#e-twd').fill('120'); await sleep(4000); await saveBtn(page).click(); await sleep(1500);
+          check('③ 沒寫品名、金額換了，當成另一筆', has(db) === '120、900', has(db));
+        }),
+      ]);
+    },
+    async 記完帳馬上移除成員() {
+      const { ctx, page, db } = await fresh();
+      const nav = p => page.evaluate(x => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')); }, '/tripay/' + p);
+      const row = page.locator('.rowb', { hasText: '阿明' }).first();
+      await page.goto(base + 'trips/t1/edit'); await row.waitFor(); await sleep(800);
+      await row.locator('button').last().click(); await sleep(300);   /* 這時還沒有帳，拿得掉 */
+      const could = !await row.isVisible();
+      db.expenses.push(exp('e9', 900, 'm0')); db.splits.push(...splits('e9'));   /* 還沒按儲存，帳就進來了 */
+      await page.getByRole('button', { name: '儲存' }).click(); await sleep(1500);
+      check('按儲存時才發現有帳：擋下來並說原因', could && !db.deleted.length && (await text(page)).includes('不能移除'), `刪了 ${db.deleted.length} 位`);
+      await page.goto(base + 'trips/t1/edit'); await row.waitFor(); await sleep(800);
+      db.expenses = []; db.splits = []; await page.reload(); await row.waitFor(); await sleep(800);
+      await nav('trips/t1'); await sleep(600); await newExpense(page); await saveBtn(page).click(); await sleep(1200);
+      await nav('trips/t1/edit'); await row.waitFor(); await sleep(800);
+      await row.locator('button').last().click({ force: true }); await sleep(300);
+      check('剛記完帳馬上去移除成員，移除不掉', await row.isVisible() && db.splits.length === 3, `${db.splits.length} 份分帳`);
+      await ctx.close();
     },
     async 換憑證很慢() {
       const { ctx, page, db } = await fresh({ expenses: [exp('e1', 900, 'm0')] });

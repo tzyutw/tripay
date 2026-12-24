@@ -206,3 +206,6 @@ export const MSG_SAVED_LATE = '剛剛那筆存好了';
 
 /* 編輯行程、移除成員：還沒讀到（或讀不到）他有沒有消費紀錄時先擋住 */
 export const MSG_USAGE_UNKNOWN = '還沒讀到這位有沒有消費紀錄，先不能移除。連上網路後再試一次。';
+
+/** 沒有任何人要轉帳。結算頁與複製的文字摘要共用 */
+export const MSG_EVEN = '大家剛好打平';

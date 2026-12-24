@@ -5,10 +5,11 @@
  * `id` 是這一筆將來在資料庫的編號，由手機先產生。訊號慢時按了兩次「記下來」，
  * 兩次帶的是同一個編號，所以只會有一筆。
  * `sent`＝送出當時的內容（null＝還沒送出過）。送出不等於成功：可能存進去了，也可能沒有。
+ * `mixed`＝改過又送過，資料庫裡可能是其中任何一種，清單上看到這筆也不能當作這份已經存好。
  */
 import type { FormState } from '@/components/ExpenseFormSheet';
 
-export interface ExpenseDraft { id: string; sent: string | null; f: FormState }
+export interface ExpenseDraft { id: string; sent: string | null; mixed?: boolean; f: FormState }
 
 const key = (tripId: string) => `tripay.draft.${tripId}`;
 
@@ -33,6 +34,14 @@ export function saveDraft(tripId: string, d: ExpenseDraft): void {
 /** 用來比「送出之後有沒有再改過」。名單收合與否不是內容 */
 export const snapshot = (f: FormState): string => JSON.stringify({ ...f, partsOpen: false });
 
+/** 上次送出的那筆可能已經存好，現在打的是不是另一筆：品名換了；沒寫品名就看金額。
+ *  是的話要用新編號，寧可多一筆也不要蓋掉那筆 */
+export function isAnother(sent: string, f: FormState): boolean {
+  const old = JSON.parse(sent) as FormState;
+  if (old.title.trim() || f.title.trim()) return old.title.trim() !== f.title.trim();
+  return old.forAmt !== f.forAmt || old.twdAmt !== f.twdAmt;
+}
+
 const SAVED = 'tripay:expense-saved';
 
 /** 存進去了：內容跟送出時一樣才清掉；送出後又改過的留著，那是使用者還沒存的東西 */
@@ -41,12 +50,15 @@ export function draftSaved(tripId: string, id: string, sent: string): void {
     const d = read(tripId);
     if (d?.id === id && snapshot(d.f) === sent) localStorage.removeItem(key(tripId));
   } catch { /* 同上 */ }
-  window.dispatchEvent(new CustomEvent(SAVED, { detail: id }));
+  window.dispatchEvent(new CustomEvent(SAVED, { detail: { id, sent } }));
 }
 
 /** 說過「連不上」之後才慢慢存好的那次，開著的表單要知道 */
-export function onExpenseSaved(cb: (id: string) => void): () => void {
-  const h = (e: Event) => cb((e as CustomEvent<string>).detail);
+export function onExpenseSaved(cb: (id: string, sent: string) => void): () => void {
+  const h = (e: Event) => {
+    const d = (e as CustomEvent<{ id: string; sent: string }>).detail;
+    cb(d.id, d.sent);
+  };
   window.addEventListener(SAVED, h);
   return () => window.removeEventListener(SAVED, h);
 }
@@ -92,9 +104,9 @@ export function loadDraft(
     if (f.kind === 'single' && !f.single) f.kind = 'shared';
     if (!worthKeeping(f)) return null;
     /* 分帳的人也要齊才算存好；只存到一半的留著，再按一次會補完 */
-    const row = d.sent === snapshot(d.f) ? saved.find(e => e.id === d.id) : undefined;
+    const row = !d.mixed && d.sent === snapshot(d.f) ? saved.find(e => e.id === d.id) : undefined;
     const need = f.kind === 'single' ? 1 : f.parts.length;
     if (row && row.expense_splits.length >= need) { clearDraft(tripId, d.id); return null; }
-    return { id: d.id, sent: d.sent ?? null, f };
+    return { id: d.id, sent: d.sent ?? null, mixed: d.mixed, f };
   } catch { return null; }
 }
