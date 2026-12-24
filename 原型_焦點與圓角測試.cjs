@@ -194,8 +194,8 @@ const cr = (a, b) => {
   console.log(`   兩種組合的 alpha：${alphas.join(' / ')}`);
   ok(alphas.every(a => a !== null), `有組合的底色解析不出 alpha：${combos.join(' ／ ')}`);
   ok(alphas.some(a => a === 0), `淺色底應完全不上底色（alpha 0），實際 ${alphas.join('/')}`);
-  ok(alphas.every(a => a === 0 || a === 0.05 || a === 0.9),
-    `圓底 alpha 應是 0（白底）、0.05（收合列）、0.9（地圖上），實際 ${alphas.join('/')}`);
+  ok(alphas.every(a => a === 0 || a === 0.05),
+    `圓底 alpha 應是 0（白底）、0.05（行程標題列），實際 ${alphas.join('/')}`);
   ok(alphas.every(a => a === 0 || (a > 0 && a < 1)),
     `圓底不得寫成實色：${combos.join(' ／ ')}`);
   /* 在 8 種目的地色調上量 icon 對「按鈕實際所在位置」的底色的對比。

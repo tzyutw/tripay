@@ -189,6 +189,30 @@ function at(img, x, y) {
       if (nm.length < 10) ok(c.total <= 205, `${sc} 封皮 ${c.total}px，比定案的比例高`);
     }
   }
+  /* 2c-2　有瀏海、從主畫面開啟（sat=59）：安全區只能留一次，標題列底下直接接地圖或路線。
+     只在 sat=0 量會漏掉（2026-12-24 獨立審查抓到多一塊 59px 空白） */
+  await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  for (const sc of ['s03', 's06']) for (const nm of ['釜山慶生🎉', '家族聚餐']) {
+    await go(`screen=${sc}&sat=59&cur=none&tripname=${encodeURIComponent(nm)}`);
+    const g = await p.evaluate(() => { const n = document.querySelector('.tripmap') || document.querySelector('.hero .pv-strip');
+      return { q: n && n.className, gap: n ? n.getBoundingClientRect().top - document.querySelector('.covbar').getBoundingClientRect().bottom : null }; });
+    console.log(`   ${sc} sat=59「${nm}」${g.q} 離標題列 ${g.gap}px`);
+    ok(g.gap !== null && Math.abs(g.gap) <= 1, `${sc} 標題列底下多了 ${g.gap}px 空白`);
+  }
+  /* 2c-3　點路線跳到某一天：行程名一行或兩行，日期列都不能被標題列蓋住 */
+  for (const nm of ['釜山慶生🎉', '跟爸媽弟弟妹妹一起去釜山慶生吃海鮮看煙火七天六夜']) for (const sat of [0, 59]) {
+    await go(`screen=s03&sat=${sat}&tripname=${encodeURIComponent(nm)}`);
+    /* 點倒數第二天（清單由新到舊，太早的日期頁面捲到底就停，量不出來） */
+    const at = await p.evaluate(() => { const r = document.querySelector('.hero .pv-strip').getBoundingClientRect(); return [r.x + r.width * .74, r.y + r.height / 2]; });
+    await p.mouse.click(...at); await new Promise(r => setTimeout(r, 900));
+    const g = await p.evaluate(() => {
+      const bar = document.querySelector('.covbar').getBoundingClientRect().bottom;
+      return { y: window.scrollY, d: document.querySelector('[data-day="2026-03-17"]').getBoundingClientRect().top - bar };
+    });
+    console.log(`   點路線 sat=${sat}「${nm.slice(0, 6)}」捲到 ${Math.round(g.y)}，日期列在標題列下方 ${g.d.toFixed(1)}px`);
+    ok(g.y > 50, '點了路線沒有捲動，這條等於沒驗');
+    ok(g.d >= 0 && g.d <= 12, `日期列離標題列 ${g.d}px（負的就是被蓋住）`);
+  }
   /* 2d　還沒認出類別的，任何清單都不准印出 ➕ 字元（清單那邊漏改過一次） */
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   for (const q of ['screen=s03', 'screen=s03&member=m1', 'screen=s06', 'screen=s04&exp=e1']) {
