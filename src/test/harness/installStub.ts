@@ -207,8 +207,8 @@ function chain(table: string) {
     if (table === 'expenses' && !/\bexpense_splits\b/.test(cols)) delete o.expense_splits;
     if (table === 'settlements' && !x.settlement_items && /\bsettlement_items\b/.test(cols))
       o.settlement_items = all('settlement_items').filter(i => i.settlement_id === x.id).map(i => ({ ...i }));
-    if (table !== 'trips' || x.kind !== 'statement') return o;
-    if (/\btrip_members\b/.test(cols)) o.trip_members = all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m }));
+    if (table !== 'trips' || (x.kind !== 'statement' && !/\bexpenses\(\*/.test(cols))) return o;
+    if (x.kind === 'statement' && /\btrip_members\b/.test(cols)) o.trip_members = all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m }));
     if (/\bexpenses\(/.test(cols)) o.expenses = all('expenses').filter(e => e.trip_id === x.id && (!liveOnly || e.deleted_at == null))
       .map(e => { const { expense_splits: sp, ...rest } = e;
         return /\bexpense_splits\b/.test(cols) ? { ...rest, expense_splits: (sp as Row[]).map(s => ({ ...s })) } : rest; });

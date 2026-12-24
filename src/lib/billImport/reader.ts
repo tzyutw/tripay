@@ -22,6 +22,8 @@ interface ToolWindow {
 const tools = () => window as unknown as ToolWindow;
 
 const lib = (f: string) => new URL(`${import.meta.env.BASE_URL}billreader/${f}`, document.baseURI).href;
+/** 讀檔工具載不下來（多半是沒網路），跟「檔案打不開」要分開講 */
+class ToolError extends Error { constructor(f: string) { super(`載入 ${f} 失敗`); this.name = 'ToolError'; } }
 const loaded = new Map<string, Promise<void>>();
 const script = (f: string) => {
   let p = loaded.get(f);
@@ -29,7 +31,7 @@ const script = (f: string) => {
     p = new Promise<void>((ok, no) => {
       const s = document.createElement('script');
       s.src = lib(f); s.onload = () => ok();
-      s.onerror = () => { loaded.delete(f); s.remove(); no(new Error(`載入 ${f} 失敗`)); };   // 斷線時下次還能再試
+      s.onerror = () => { loaded.delete(f); s.remove(); no(new ToolError(f)); };   // 斷線時下次還能再試
       document.head.append(s);
     });
     loaded.set(f, p);
@@ -42,7 +44,7 @@ let pdfjs: PdfLib | null = null;
 async function getPdf(): Promise<PdfLib> {
   if (pdfjs) return pdfjs;
   await script('pdf-cmaps.js');
-  const [m, w] = await Promise.all([import(/* @vite-ignore */ lib('pdf.js')), import(/* @vite-ignore */ lib('pdf-worker.js'))]);
+  const [m, w] = await Promise.all(['pdf.js', 'pdf-worker.js'].map(f => import(/* @vite-ignore */ lib(f)).catch(() => { throw new ToolError(f); })));
   tools().pdfjsWorker = w;
   return pdfjs = m as PdfLib;
 }
@@ -110,7 +112,7 @@ export async function readImage(blob: Blob, onP: Progress): Promise<Ev[]> {
 }
 
 /** 讀整份 PDF。askPassword(上一次打錯了嗎) → 密碼；回 null＝不讀了 */
-export async function readPdf(blob: Blob, askPassword: (wrong: boolean) => Promise<string | null>, onP: Progress): Promise<ReadResult | null> {
+export async function readPdf(blob: Blob, askPassword: (wrong: boolean) => Promise<string | null>, onP: Progress, onLook: () => void = () => {}): Promise<ReadResult | null> {
   const P = await getPdf(), data = new Uint8Array(await blob.arrayBuffer());
   const opts = { CMapReaderFactory: CMaps, BinaryDataFactory: CMaps, cMapUrl: 'cmaps/', cMapPacked: true, useWorkerFetch: false, useSystemFonts: true, isEvalSupported: false };
   let doc: PdfDoc, password: string | undefined, wrong = false;
@@ -136,6 +138,7 @@ export async function readPdf(blob: Blob, askPassword: (wrong: boolean) => Promi
   const see = (p: { items: PdfItem[] }) => !p.items.length || blind
     || (digitsOk && bad.size > 0 && p.items.some(i => isBad(i, bad)) && p.items.some(i => /\d/.test(i.str)));
   const todo = pages.filter(see), ev: Ev[] = [];
+  if (todo.length && all.length) onLook();
   let k = 0;
   for (const p of pages) {
     if (!see(p)) { ev.push(...parse(p.items)); continue; }

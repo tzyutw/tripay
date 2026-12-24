@@ -64,6 +64,13 @@ export const useTripPeople = () => useQuery({
     { id: string; trip_members: { person_id: string | null; name: string }[] }[],
 });
 
+/** 匯入時比對「旅遊是不是已經記過這一筆」用 */
+export async function fetchTripBooks(): Promise<(Trip & { trip_members: TripMember[]; expenses: ExpenseWithSplits[] })[]> {
+  return check(await db().from('trips')
+    .select('*, trip_members!trip_members_trip_id_fkey(*), expenses(*)')
+    .eq('kind', 'trip').eq('owner_id', await userId()).is('expenses.deleted_at', null)) as (Trip & { trip_members: TripMember[]; expenses: ExpenseWithSplits[] })[];
+}
+
 /* 帳單從兩個地方點得進去（設定的「帳單」、首頁的「帳單」分段），記下從哪來，返回才回得到原處。
    不能用瀏覽器的上一頁：分享、記一筆都會在中間多一層。 */
 const BACK = 'tripay:bills-from';
@@ -72,7 +79,7 @@ export const billsBack = () => { try { return sessionStorage.getItem(BACK) ?? '/
 
 /** 改了卡片或帳單之後要重讀的東西 */
 export function refreshCards(qc: QueryClient) {
-  for (const k of ['cards', 'statements', 'people', 'trip', 'expenses', 'expense']) qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ['cards', 'statements', 'people', 'trip', 'expenses', 'expense', 'trip-books']) qc.invalidateQueries({ queryKey: [k] });
 }
 
 // ── 純計算 ────────────────────────────────────────────────────────────────────
@@ -210,7 +217,7 @@ export async function openStatement(primary: Card, ym: string, cards: Card[], pe
 }
 
 /** 一批消費換到另一份帳單。成員 id 每份帳單都不同，靠人對過去 */
-async function moveExpenses(list: ExpenseWithSplits[], st: Trip, personOf: Map<string, string | null>, people: Person[]) {
+export async function moveExpenses(list: ExpenseWithSplits[], st: Trip, personOf: Map<string, string | null>, people: Person[]) {
   const idsOf = (e: ExpenseWithSplits) =>
     [e.payer_member_id, e.individual_member_id, ...e.expense_splits.map(s => s.member_id)].filter((x): x is string => Boolean(x));
   const persons = list.flatMap(idsOf).map(id => {

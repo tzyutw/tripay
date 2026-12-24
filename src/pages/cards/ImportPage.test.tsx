@@ -1,0 +1,202 @@
+/* S-12 匯入帳單。用「貼上文字」走完整條流程（讀 PDF／截圖在 實作_讀帳單測試.cjs），寫入一律看樁裡的資料。 */
+import { readFileSync } from 'fs';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { render } from '@/test/utils';
+import { bootStub, rows, stub } from '@/test/stubSupabase';
+
+vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
+import { billRow, fetchCards, fetchPeople, fetchStatements, ymOf } from '@/lib/cards';
+import { parseText } from '@/lib/billImport/engine';
+import { findTwins, markRows, toImport, type TripWithBook } from '@/lib/billImport/plan';
+import { importBill } from '@/lib/billImport/write';
+import ImportPage from './ImportPage';
+
+const BILL = readFileSync('src/test/fixtures/bills/示範帳單.txt', 'utf8');
+const text = () => document.body.textContent ?? '';
+const press = (n: string | RegExp) => fireEvent.click(screen.getByRole('button', { name: n }));
+beforeEach(() => { localStorage.clear(); window.scrollTo = () => {}; vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+const paste = async (t = BILL, prep = () => {}) => {
+  await bootStub('p2=1'); prep();
+  render(<ImportPage />, { route: '/bills/import' });
+  await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
+  press('貼上文字');
+  fireEvent.change(screen.getByLabelText('明細'), { target: { value: t } });
+  press('讀這些明細');
+};
+const month = async (ym: string) => (await fetchStatements('c-main')).find(s => ymOf(s) === ym)!;
+const pickMonth = (ym: string) => fireEvent.change(screen.getByRole('combobox'), { target: { value: ym } });
+const ready = async (ym = '2026-12') => { press(/小明/); pickMonth(ym); };
+const go = async () => { press(/^沒錯，記進/); await waitFor(() => expect(text()).toContain('記好了')); };
+
+describe('匯入一份帳單', () => {
+  it('只問一次不認得的卡；附卡都記進去、正卡不記；每個人要還的等於帳單上的小計', async () => {
+    await paste();
+    expect(text()).toContain('這張附卡是誰在用？');
+    expect(text()).toContain('陳O明');
+    await ready();
+    expect(text()).toContain('$ 10,713');                                   // 8,518＋2,195
+    expect(text()).toContain('你自己的正卡');
+    expect(screen.queryAllByRole('button', { name: '也要記' })).toHaveLength(0);
+    await go();
+    const st = await month('2026-12'), r = billRow(st);
+    expect(r.count).toBe(19);
+    expect(r.total).toBe(10713);
+    expect(r.owes.map(o => [o.member.name, o.amount])).toEqual(expect.arrayContaining([['小美', 8518], ['小明', 2195]]));
+    const me = st.trip_members.find(m => m.person_id === 'p-rozi')!;
+    expect(new Set(st.expenses.map(e => e.payer_member_id))).toEqual(new Set([me.id]));
+    expect(st.owner_member_id).toBe(me.id);
+    expect(st.expenses.filter(e => Number(e.twd_amount) === 85 && e.expense_date === '2026-11-19')).toHaveLength(2);
+    expect(st.expenses.every(e => e.expense_splits.length === 1)).toBe(true);
+    /* 沒看過的末四碼加成那個人的副卡；消費日在期間外的也在這個月 */
+    expect(rows().cards.filter(c => c.last4 === '4417' || c.last4 === '4088').map(c => [c.last4, c.holder_person_id, c.parent_card_id]).sort())
+      .toEqual([['4088', 'p-ming', 'c-main'], ['4417', 'p-mei', 'c-main']]);
+    expect(rows().people).toHaveLength(4);
+  });
+
+  it('同一份再匯入一次：一筆都不會重複', async () => {
+    await paste(); await ready(); await go();
+    press('再匯入一份'); press('貼上文字');
+    fireEvent.change(screen.getByLabelText('明細'), { target: { value: BILL } }); press('讀這些明細');
+    await waitFor(() => expect(text()).toContain('記在哪個月')); pickMonth('2026-12');
+    expect(screen.getByRole('button', { name: '這些都記過了' })).toBeDisabled();
+    expect((await month('2026-12')).expenses).toHaveLength(19);
+  });
+
+  it('加總跟小計對不上就不能匯入；把漏的補對才放行', async () => {
+    await paste(BILL.replace('大樹寵物用品 1,620', '大樹寵物用品 1,020'));
+    expect(text()).toContain('小美的消費還少 $ 600');
+    expect(screen.queryByRole('button', { name: /^沒錯/ })).toBeNull();
+    press(/看是哪一筆/); press(/大樹寵物用品/);
+    fireEvent.change(screen.getByRole('textbox', { name: '金額' }), { target: { value: '1,620' } }); press('改好了');
+    expect(text()).toContain('和帳單一樣');
+    press('看完了');
+    expect(text()).toContain('這張附卡是誰在用？');
+  });
+
+  it('沒貼到小計：要自己填，填了對得上才往下', async () => {
+    await paste('11/16 11/18 晴天超市 428 5521\n11/17 11/19 藥局 356 5521');
+    expect(text()).toContain('還沒看到小美的小計');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '784' } }); press('用這個金額核對');
+    expect(text()).toContain('家人要還你');
+  });
+
+  it('通訊錄沒有的人：直接打名字，匯入時才加進去', async () => {
+    await paste();
+    fireEvent.change(screen.getByRole('textbox', { name: '不在上面' }), { target: { value: '阿德' } }); press('用這個名字');
+    expect(rows().people).toHaveLength(4);
+    pickMonth('2026-12'); await go();
+    const p = rows().people.find(x => x.name === '阿德')!;
+    expect(rows().cards.find(c => c.last4 === '4088')!.holder_person_id).toBe(p.id);
+    expect(billRow(await month('2026-12')).owes.find(o => o.member.name === '阿德')?.amount).toBe(2195);
+  });
+
+  it('退款：要還的變少，資料庫存成結算收得下的樣子', async () => {
+    await paste('11/16 11/18 晴天超市 1,000 5521\n11/20 11/22 晴天超市退款 -300 5521\n附卡本期消費 700');
+    pickMonth('2026-12'); await go();
+    const st = await month('2026-12'), r = billRow(st);
+    expect([r.total, r.owes[0].amount]).toEqual([700, 700]);
+    /* calculate-settlement：負數一定要是共同項（is_sponsor），否則整份結不了 */
+    expect(st.expenses.filter(e => Number(e.twd_amount) < 0).every(e => e.is_sponsor)).toBe(true);
+  });
+
+  it('結算過的月份擋下來，說去哪裡解開', async () => {
+    await paste(BILL, () => { rows().trips.find(t => t.card_id === 'c-main' && String(t.end_date).startsWith('2026-09'))!.status = 'settled'; });
+    await ready('2026-09');
+    expect(text()).toContain('已經結算過了');
+    expect(screen.getByRole('button', { name: /^沒錯/ })).toBeDisabled();
+  });
+});
+
+const load = async (t: string, ym = '2026-12') => {
+  const [cards, people, sts] = [await fetchCards(), await fetchPeople(), await fetchStatements()];
+  return { cards, people, sts, ym, secs: toImport(parseText(t), cards, 'c-main') };
+};
+
+describe('記過的', () => {
+  it('手動記在別的月份的搬過來，不會變兩筆', async () => {
+    await bootStub('p2=1');
+    const x = await load('09/02 09/03 全聯福利中心 1,280 5521\n09/05 09/08 晴天超市 200 5521\n附卡本期消費 1,480', '2026-10');
+    expect([...markRows(x.secs, '2026-10', x.cards, 'c-main', x.sts).values()].map(m => m.kind)).toEqual(['move']);
+    const all = rows().expenses.length;
+    const r = await importBill({ secs: x.secs, ym: '2026-10', primaryId: 'c-main', counted: new Map() });
+    expect(r).toMatchObject({ added: 1, dup: 0, moved: 1 });
+    expect(rows().expenses).toHaveLength(all + 1);
+    const oct = await month('2026-10');
+    expect(oct.expenses.map(e => e.twd_amount).sort()).toEqual([1280, 200]);
+    const ids = new Set(oct.trip_members.map(m => m.id));
+    expect(oct.expenses.flatMap(e => [e.payer_member_id, e.individual_member_id, ...e.expense_splits.map(s => s.member_id)]).every(i => ids.has(i as string))).toBe(true);
+  });
+
+  it('斷在任何一步（含寫進去了但回應斷掉），再按一次的結果都跟一次做完一樣', async () => {
+    const shape = async () => {
+      const st = await month('2026-12'), who = new Map(st.trip_members.map(m => [m.id, m.person_id]));
+      return { e: st.expenses.map(e => [e.title, e.expense_date, e.twd_amount, e.is_sponsor, rows().cards.find(c => c.id === e.card_id)!.last4, who.get(e.payer_member_id), ...e.expense_splits.map(s => who.get(s.member_id))].join()).sort(),
+        owes: billRow(st).owes.map(o => [o.member.person_id, o.amount]), cards: rows().cards.length, bills: rows().trips.filter(t => t.kind === 'statement').length, m: st.trip_members.length };
+    };
+    const T = BILL.replace('附卡本期消費－陳Ｏ明 2,195', '12/12 12/14 捷運退款 -100 4088\n附卡本期消費－陳Ｏ明 2,095');
+    const input = async () => { const x = await load(T); x.secs[2].who = 'p-ming'; return { secs: x.secs, ym: '2026-12', primaryId: 'c-main', counted: new Map([[x.secs[1].rows[0].id, '釜山']]) }; };
+    await bootStub('p2=1'); await importBill(await input()); const want = await shape();
+    let cuts = 0;
+    for (const lost of [false, true]) for (let n = 1; n < 12; n++) {
+      await bootStub('p2=1');
+      const db = stub() as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }, from = db.from, first = await input();
+      let k = 0;
+      db.from = t => {
+        const c = from(t);
+        for (const op of ['insert', 'update', 'upsert']) { const f = c[op].bind(c); c[op] = (...a) => {
+          k++;
+          if (k < n || (k > n && !lost)) return f(...a);
+          if (k > n || !lost) throw new Error('Failed to fetch');
+          const r = f(...a) as Promise<unknown>, th = r.then.bind(r);
+          r.then = ((ok: never, no: never) => th(() => { throw new Error('Failed to fetch'); }).then(ok, no)) as never;
+          return r;
+        }; }
+        return c;
+      };
+      const cut = await importBill(first).then(() => false, () => true);
+      db.from = from;
+      if (!cut) continue;
+      cuts++;
+      await importBill({ ...await input(), counted: first.counted });
+      expect(await shape(), `斷在第 ${n} 次寫入，lost=${lost}`).toEqual(want);
+    }
+    expect(cuts).toBeGreaterThan(8);
+  });
+});
+
+describe('旅遊已經記過的', () => {
+  const trip = (o: object, payer = 'tm-rozi', t: object = {}) => [{ id: 'T', name: '釜山', owner_member_id: 'tm-rozi', cash_rate_twd: null, cash_rate_foreign: null,
+    trip_members: [{ id: 'tm-rozi', name: 'R' }, { id: 'tm-mei', name: '小美' }, { id: 'tm-ming', name: '小明' }],
+    expenses: [{ id: 'x', title: '晚餐', expense_date: '2026-11-20', twd_amount: 3000, foreign_amount: null, is_sponsor: false, deleted_at: null, payer_member_id: payer, ...o }], ...t }] as unknown as TripWithBook[];
+  const find = async (tr: TripWithBook[], line = '11/20 11/22 海鮮餐廳 3,000 5521') => {
+    await bootStub('p2=1'); const x = await load(`${line}\n附卡本期消費 ${line.split(' ')[3]}`);
+    const t = findTwins(x.secs, '2026-12', 'p-rozi', x.people, tr, new Map()); return [t.ask.size, t.other.size, t.unknown];
+  };
+  it('旅遊記你付的才問；記他自己付的不問；記別人付的只提醒', async () => {
+    expect(await find(trip({}))).toEqual([1, 0, 0]);
+    expect(await find(trip({}, 'tm-mei'))).toEqual([0, 0, 0]);
+    expect(await find(trip({}, 'tm-ming'))).toEqual([0, 1, 0]);
+  });
+  it('外幣差 7% 會問、9% 不問；都是台幣要一樣；差 3 天問、4 天不問', async () => {
+    expect(await find(trip({ twd_amount: 3210, foreign_amount: 14000 }))).toEqual([1, 0, 0]);
+    expect(await find(trip({ twd_amount: 3270, foreign_amount: 14000 }))).toEqual([0, 0, 0]);
+    expect(await find(trip({ twd_amount: 3001 }))).toEqual([0, 0, 0]);
+    expect(await find(trip({ expense_date: '2026-11-23' }))).toEqual([1, 0, 0]);
+    expect(await find(trip({ expense_date: '2026-11-24' }))).toEqual([0, 0, 0]);
+  });
+  it('旅遊那筆沒有台幣：有匯率就換算，沒有就說沒辦法比', async () => {
+    expect(await find(trip({ twd_amount: null, foreign_amount: 14000 }))).toEqual([0, 0, 1]);
+    expect(await find(trip({ twd_amount: null, foreign_amount: 14000 }, 'tm-rozi', { cash_rate_twd: 3000, cash_rate_foreign: 14000 }))).toEqual([1, 0, 0]);
+  });
+  it('一筆只抵一筆：帳單兩筆、旅遊一筆，只問一筆', async () => {
+    expect(await find(trip({}), '11/20 11/22 海鮮餐廳 3,000 5521\n11/21 11/22 海鮮餐廳 3,000 5521')).toEqual([1, 0, 0]);
+  });
+  it('認同一筆：留在帳單、加總照舊，但不再要他還', async () => {
+    await bootStub('p2=1'); const x = await load('11/20 11/22 海鮮餐廳 3,000 5521\n11/21 11/23 超市 500 5521\n附卡本期消費 3,500');
+    await importBill({ secs: x.secs, ym: '2026-12', primaryId: 'c-main', counted: new Map([[x.secs[0].rows[0].id, '釜山']]) });
+    const r = billRow(await month('2026-12'));
+    expect([r.total, r.owes.map(o => o.amount)]).toEqual([3500, [500]]);
+  });
+});

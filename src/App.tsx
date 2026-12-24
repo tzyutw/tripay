@@ -21,6 +21,7 @@ const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
 const PeoplePage = lazy(() => import('@/pages/cards/PeoplePage'));
 const CardsPage  = lazy(() => import('@/pages/cards/CardsPage'));
 const BillsPage  = lazy(() => import('@/pages/cards/BillsPage'));
+const ImportPage = lazy(() => import('@/pages/cards/ImportPage'));
 
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
    掛在 React Query 的全域 cache 上——**各頁面原本的 onError 一行都沒動**，
@@ -99,6 +100,7 @@ export default function App() {
               <Route path="/people" element={<Later><PeoplePage /></Later>} />
               <Route path="/cards"  element={<Later><CardsPage /></Later>} />
               <Route path="/bills"  element={<Later><BillsPage /></Later>} />
+              <Route path="/bills/import" element={<Later><ImportPage /></Later>} />
               <Route path="/admin/*" element={
                 <Suspense fallback={<div className="spin"><i /></div>}><AdminPage /></Suspense>
               } />

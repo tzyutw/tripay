@@ -1,0 +1,286 @@
+/* S-12 匯入帳單：選檔案 → 核對（一頁只問一件事）→ 確認 → 記進那個月。
+   流程與文案照原型 bill-import/prototype/app.js。檔案只在這支手機上讀。 */
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Icon } from '@/components/Icon';
+import Avatar from '@/components/shared/Avatar';
+import ReadError from '@/components/shared/ReadError';
+import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
+import Bar from './Bar';
+import { fetchTripBooks, isClosed, primaryCards, refreshCards, useCards, usePeople, useStatements, ymOf } from '@/lib/cards';
+import { money } from '@/lib/format';
+import { billName } from '@/lib/statement';
+import { MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_BILLS_T } from '@/lib/messages';
+import { billMonth, mergeShots, parseLine, parseText, type Ev } from '@/lib/billImport/engine';
+import {
+  bmOf, findTwins, gapOf, guessPrimary, markRows, needsLook, NEW, sumOf, toImport, ymText, type ImportRow, type ImportSection,
+} from '@/lib/billImport/plan';
+import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/write';
+
+type View = 'pick' | 'paste' | 'pw' | 'read' | 'check' | 'done';
+interface Data { ev: Ev[]; shots: Ev[][]; ym: string; primaryId: string; secs: ImportSection[] }
+const TITLE = '匯入帳單';
+const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
+const num = (s: string) => { const n = parseFloat(s.normalize('NFKC').replace(/[,\s$]/g, '').replace('−', '-')); return Number.isFinite(n) ? n : null; };
+/** 前後各半年，加上讀出來的那個月 */
+const months = (ym: string) => {
+  const { y, m } = bmOf(ym);
+  return Array.from({ length: 13 }, (_, i) => { const t = y * 12 + m - 1 + 6 - i; return ymText({ y: Math.floor(t / 12), m: t % 12 + 1 }); });
+};
+
+export default function ImportPage() {
+  const navigate = useNavigate(), [sp] = useSearchParams(), qc = useQueryClient();
+  const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
+  const qTrips = useQuery({ queryKey: ['trip-books'], queryFn: fetchTripBooks });
+  const [view, setView] = useState<View>('pick');
+  const [data, setData] = useState<Data | null>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState({ text: '', slow: false });
+  const [prog, setProg] = useState(0);
+  const [wrong, setWrong] = useState(false), [pw, setPw] = useState('');
+  const [text, setText] = useState('');
+  const [at, setAt] = useState<number | null>(null), [ed, setEd] = useState<number | null>(null);
+  const [same, setSame] = useState<Record<number, boolean>>({}), [twinsOk, setTwinsOk] = useState(false);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const run = useRef(0), pwDone = useRef<((v: string | null) => void) | null>(null), ocrReady = useRef(false);
+
+  const stop = () => { run.current++; pwDone.current?.(null); pwDone.current = null; };
+  useEffect(() => () => { stop(); void import('@/lib/billImport/reader').then(m => m.closeReader()); }, []);
+  /* 換一題就回到最上面，不然長明細看完，下一題會停在頁面中間 */
+  useEffect(() => { window.scrollTo(0, 0); }, [view, at]);
+
+  const save = useMutation({
+    mutationFn: importBill,
+    onSuccess: r => { setResult(r); setView('done'); },
+    onError: e => setErr((e as Error).message === ERR_CLOSED ? closedText : '沒有全部記進去，記好的都還在。連上網路後再按一次，會接著記完，不會重複。'),
+    onSettled: () => refreshCards(qc),
+  });
+
+  const qs = [qPeople, qCards, qSts, qTrips];
+  const leave = () => { stop(); navigate(-1); };
+  const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean) => (
+    <div className="min-h-screen bg-bg flex flex-col">
+      {bar}<main className="impmain">{body}</main>
+      {foot && <div className={`btnrow sticky${col ? ' col' : ''}`}>{foot}</div>}
+    </div>
+  );
+  const top = <Bar title={TITLE} close onBack={leave} />;
+  if (qs.some(q => q.isError)) return wrap(top, <ReadError title={MSG_READ_FAIL_BILLS_T} onRetry={() => { for (const q of qs) q.refetch(); }} />);
+  if (!qPeople.data || !qCards.data || !qSts.data || !qTrips.data) return <div className="spin"><i /></div>;
+  const people = qPeople.data, cards = qCards.data, sts = qSts.data, trips = qTrips.data, ps = primaryCards(cards);
+  if (!ps.length) return wrap(top, <div className="empty"><p>{MSG_NO_CARD_T}</p><p>{MSG_NO_CARD_B}</p>
+    <button className="btn" style={{ width: 'auto', padding: '0 18px', marginTop: 14 }} onClick={() => navigate('/cards')}><Icon name="add" size={16} /> 加一張卡</button></div>);
+
+  const say = (t: React.ReactNode, p?: React.ReactNode) => <><h1 className="txtitle">{t}</h1>{p && <p className="txsub">{p}</p>}</>;
+  const errLine = err && <p className="err pad" role="alert">{err}</p>;
+  const known = cards.flatMap(c => c.last4 ? [c.last4] : []);
+
+  // ── 讀 ──────────────────────────────────────────────────────────────────────
+  const review = (ev: Ev[], shots: Ev[][], name: string, from: View, old: Data | null) => {
+    if (!ev.some(e => e.t === 'row')) { setErr('這裡面找不到消費明細。要看得到日期、店名和金額才讀得出來。'); setView(from); return; }
+    const primaryId = old?.primaryId || guessPrimary(ev, cards, sp.get('card'));
+    setData({ ev, shots, primaryId, ym: old?.ym ?? ymText(billMonth(ev, name, today())), secs: toImport(ev, cards, primaryId, old?.secs) });
+    setSame({}); setTwinsOk(false); setAt(null); setEd(null); setErr(''); setView('check');
+  };
+  const start = async (files: File[], add: boolean) => {
+    if (!files.length) return;
+    const my = ++run.current, old = add ? data : null, shots = old ? old.shots.slice() : [];
+    const pdf: Ev[] = []; let name = '', sawPdf = false;
+    setErr('');
+    try {
+      const R = await import('@/lib/billImport/reader');
+      for (const [i, f] of files.entries()) {
+        const isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name), readingPdf = { text: '正在讀 PDF', slow: false };
+        name ||= f.name; setProg(0); setView('read');
+        const onP = (p: number) => { if (my === run.current) setProg(p); };
+        if (isPdf) {
+          sawPdf = true; setMsg(readingPdf);
+          const r = await R.readPdf(f, w => new Promise(ok => { if (my !== run.current) return ok(null); pwDone.current = v => { if (v !== null) setView('read'); ok(v); }; setPw(''); setWrong(w); setView('pw'); }), onP,
+            () => { if (my === run.current) setMsg({ text: '這份 PDF 的中文讀不出來，改用看圖的方式認字，會久一點', slow: false }); });
+          if (my !== run.current || !r) return;
+          pdf.push(...r.ev);
+        } else {
+          setMsg({ text: files.length > 1 ? `正在讀第 ${i + 1} 張，共 ${files.length} 張` : '正在讀截圖', slow: !ocrReady.current });
+          const ev = await R.readImage(f, onP); ocrReady.current = true;
+          if (my !== run.current) return;
+          shots.push(ev);
+        }
+      }
+      review(sawPdf ? pdf : mergeShots(shots).ev, sawPdf ? [] : shots, name, old ? 'check' : 'pick', old);
+    } catch (e) {
+      console.error(e);
+      if (my !== run.current) return;
+      setErr(e instanceof Error && e.name === 'ToolError' ? '讀檔要用的工具載不下來。連上網路後再試一次。' : '這個檔案打不開。換一份 PDF，或改用截圖試試看。');
+      setView(old ? 'check' : 'pick');
+    }
+  };
+  const fileBtn = (label: string, add: boolean, ghost?: boolean) => (
+    <label className={`btn filebtn${ghost ? ' gh' : ''}`}><Icon name="add" size={16} /> {label}
+      <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; void start(fs, add); }} /></label>
+  );
+
+  if (view === 'pick') return wrap(top, <>
+    {say('選這個月的信用卡帳單', '帳單只在這支手機上讀，不會上傳。')}{errLine}
+    <div className="fld">
+      <div className="rowb"><span className="mid"><span className="t">整份 PDF</span><span className="s">一次讀完，店名不會認錯</span></span></div>
+      <div className="rowb"><span className="mid"><span className="t">截圖</span><span className="s">可以一次選好幾張，要拍到每張附卡的小計</span></span></div>
+    </div></>,
+  <><button className="btn gh" onClick={() => { setErr(''); setView('paste'); }}>貼上文字</button>{fileBtn('選檔案', false)}</>);
+
+  if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
+    <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
+      <textarea id="billtext" className="pastebox" value={text} onChange={e => setText(e.target.value)} placeholder="從網路銀行複製明細，整段貼上，連小計那一行一起" /></div>{errLine}</>,
+  <button className="btn" onClick={() => review(parseText(text, known), [], '', 'paste', null)}>讀這些明細</button>);
+
+  if (view === 'pw') {
+    const go = () => { const f = pwDone.current; pwDone.current = null; f?.(pw); };
+    return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView('pick'); }} />, <>
+      {say('這份 PDF 有密碼', '銀行多半設成身分證字號，寄帳單的信裡會寫。')}
+      <div className="fld"><label className="fieldrow"><span className="lbl">密碼</span>
+        <input type="text" className="secret" value={pw} placeholder="輸入密碼" autoComplete="off" autoCorrect="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="go"
+          onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }} /></label>
+        {wrong && <p className="err" role="alert">密碼不對，再試一次。</p>}
+        <p className="hint">只用來打開這份檔案，不會存下來。</p></div></>, <button className="btn" onClick={go}>打開</button>);
+  }
+
+  if (view === 'read') return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView(data ? 'check' : 'pick'); }} />, <>
+    {say(msg.text, msg.slow && '第一次讀截圖要先準備一下，之後會快很多')}
+    <div className="track" role="progressbar" aria-label="讀取進度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(prog * 100)}><i style={{ width: `${Math.round(prog * 100)}%` }} /></div></>);
+
+  // ── 核對 ────────────────────────────────────────────────────────────────────
+  if (!data) return null;
+  const { secs, ym, primaryId } = data, primary = cards.find(c => c.id === primaryId), me = primary?.holder_person_id ?? '';
+  const nameOf = (id: string) => id.startsWith(NEW) ? id.slice(NEW.length) : people.find(p => p.id === id)?.name ?? '';
+  const nm = (s: ImportSection) => nameOf(s.who) || s.holder || '這張附卡';
+  const face = (id: string, size: 28 | 20 = 28) => id.startsWith(NEW) ? <Avatar name={nameOf(id)} index={people.length} size={size} /> : <PersonAvatar id={id} people={people} size={size} />;
+  const up = (fn: (s: ImportSection[]) => void) => { const n = structuredClone(secs); fn(n); setErr(''); setData({ ...data, secs: n }); };
+  const setSec = (i: number, p: Partial<ImportSection>) => { up(n => { n[i] = { ...n[i], ...p }; }); setAt(null); };
+  const row = (r: ImportRow, sub: React.ReactNode, onClick?: () => void, cls = '') => {
+    const T = onClick ? 'button' : 'div';
+    return <T key={r.id} className={`exprow${cls}`} onClick={onClick}><span className="mid"><span className="t">{r.name || '沒讀到店名'}</span><span className="s">{sub}</span></span>
+      <span className="a"><span className="money">{r.amt === null ? '?' : money(r.amt)}</span></span></T>;
+  };
+  const back = <Bar title={TITLE} close onBack={() => { setData(null); setErr(''); setView('pick'); }} />;
+
+  const closed = sts.some(s => s.card_id === primaryId && ymOf(s) === ym && isClosed(s));
+  const closedText = `${billName(ym)}已經結算過了。要再加帳，先到那份帳單按「重新開啟帳單」。`;
+  const marks = markRows(secs, ym, cards, primaryId, sts);
+
+  if (view === 'done' && result) {
+    const by = new Map<string, number>();
+    for (const s of secs) if (s.on && s.rows.length) by.set(s.who, (by.get(s.who) ?? 0) + s.rows.reduce((a, r) => a + (same[r.id] ? 0 : r.amt ?? 0), 0));
+    return wrap(top, <>
+      {say(`${billName(ym)}記好了`, `新記了 ${result.added} 筆${result.dup ? `，${result.dup} 筆之前記過的沒有重複記` : ''}${result.moved ? `，${result.moved} 筆記在別的月份的搬過來了` : ''}。有哪一筆要一起分或不用還，點進帳單改那一筆就好。`)}
+      <div className="fld">{[...by].map(([id, n]) => <div className="rowb stmtrow" key={id}>{face(id)}<span className="mid"><span className="t">{nameOf(id)}</span><span className="s">{id === me ? '你自己刷的' : '要還你'}</span></span><span className="money">{money(n)}</span></div>)}</div></>,
+    <><button className="btn gh" onClick={() => { setData(null); setResult(null); setText(''); setView('pick'); }}>再匯入一份</button>
+      <button className="btn" onClick={() => navigate(`/trips/${result.tripId}`, { replace: true })}>看{billName(ym)}</button></>);
+  }
+
+  // 0. 哪張主卡
+  if (!primary) return wrap(back, <>{say('這是哪張卡的帳單？', '帳單上的末四碼還沒登記過，選一下是哪張主卡。')}
+    <div className="fld">{ps.map(p => <button className="rowb" key={p.id} onClick={() => setData({ ...data, primaryId: p.id, secs: toImport(data.ev, cards, p.id) })}>
+      <PersonAvatar id={p.holder_person_id} people={people} /><span className="mid"><span className="t"><CardName card={p} /></span></span><Icon name="next" size={16} /></button>)}</div></>);
+
+  // 看某一段的明細
+  if (at !== null && secs[at]) {
+    const s = secs[at], gap = gapOf(s), bad = s.rows.filter(r => needsLook(s, r)), rest = s.rows.filter(r => !needsLook(s, r));
+    return wrap(<Bar title={`${nm(s)}刷的 ${s.rows.length} 筆`} onBack={() => { setAt(null); setEd(null); }} />, <>
+      <div className="statcard"><div className="tot"><span>一共</span><span className="totright"><b className="money">{money(sumOf(s))}</b></span></div></div>
+      <div className="fld">
+        {gap !== null && <div className={`cmp ${gap ? 'bad' : 'ok'}`}><span>{gap ? `帳單上是 ${money(s.sub as number)}` : '和帳單一樣'}</span>
+          <span className="d">{gap ? `${gap > 0 ? '還少' : '多了'} ${money(Math.abs(gap))}` : <Icon name="check" size={14} />}</span></div>}
+        <p className="hint">哪一筆有錯，點它就能改。</p></div>
+      {[...bad, ...rest].map(r => ed === r.id
+        ? <Editor key={r.id} r={r} onDrop={() => { up(n => { n[at].rows = n[at].rows.filter(x => x.id !== r.id); }); setEd(null); }}
+            onSave={p => { up(n => { n[at].rows = n[at].rows.map(x => x.id === r.id ? { ...x, ...p, unsure: false, badDate: false, alt: undefined } : x); }); setEd(null); }} />
+        : row(r, <><span>{r.date}</span>{needsLook(s, r) ? <span className="warn">{r.amt === null ? '金額看不清楚' : r.badDate ? '日期看不清楚' : '金額可能認錯'}，點一下改</span>
+            : marks.get(r.id)?.kind === 'dup' && <span className="pill gr">已經記過</span>}</>, () => setEd(r.id), needsLook(s, r) ? ' pend' : marks.get(r.id)?.kind === 'dup' ? ' dup' : ''))}
+      <div className="fld">
+        {s.who && <button className="rowb" onClick={() => { setSec(at, { who: '' }); }}><span className="mid"><span className="t">這不是{nm(s)}刷的，換人</span></span><Icon name="next" size={16} /></button>}
+        <button className="rowb" onClick={() => setSec(at, { on: false })}><span className="mid"><span className="t">這張卡這次不記</span></span></button></div></>,
+    <button className="btn" onClick={() => { setAt(null); setEd(null); }}>看完了</button>);
+  }
+
+  // 1. 金額對不上、看不清楚的
+  let i = secs.findIndex(s => s.on && (gapOf(s) !== 0 || s.rows.some(r => needsLook(s, r))));
+  if (i >= 0) {
+    const s = secs[i], gap = gapOf(s), sum = sumOf(s), n = s.rows.length, shot = data.shots.length > 0, canShot = shot && (gap === null || gap > 0);
+    const [t, p] = gap === null ? [`還沒看到${nm(s)}的小計`, `讀到 ${n} 筆，共 ${money(sum)}。要有帳單上的小計，才知道有沒有漏掉。`]
+      : gap > 0 ? [`${nm(s)}的消費還少 ${money(gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但只讀到 ${n} 筆，共 ${money(sum)}。${shot ? '多半是截圖漏了一段。' : ''}`]
+      : gap < 0 ? [`${nm(s)}的消費多了 ${money(-gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但讀到的 ${n} 筆共 ${money(sum)}，有一筆可能認錯了。`]
+      : [`有 ${s.rows.filter(r => needsLook(s, r)).length} 筆看不清楚`, '其他的都讀好了，只要看這幾筆。'];
+    return wrap(back, <>{say(t, p)}{errLine}
+      {gap === null && <SubInput key={i} onOk={v => up(x => { x[i].sub = v; })} />}
+      <div className="fld"><button className="rowb" onClick={() => setAt(i)}><span className="mid"><span className="t">{canShot ? `看讀到的 ${n} 筆，自己改` : '看是哪一筆'}</span></span><Icon name="next" size={16} /></button>
+        <button className="rowb" onClick={() => setSec(i, { on: false })}><span className="mid"><span className="t">這張附卡這次不記</span></span></button></div></>,
+    canShot ? fileBtn('補一張截圖', true) : undefined);
+  }
+
+  // 2. 誰的卡
+  i = secs.findIndex(s => s.on && !s.who);
+  if (i >= 0) {
+    const s = secs[i], extra = [...new Set(secs.map(x => x.who).filter(w => w.startsWith(NEW)))];
+    return wrap(back, <>{say('這張附卡是誰在用？', `${s.holder ? `帳單上的名字是「${s.holder}」，` : ''}${s.codes.length ? `卡號末四碼 ${s.codes.join('、')}，` : ''}這個月刷了 ${s.rows.length} 筆，共 ${money(sumOf(s))}。`)}
+      <div className="fld"><div className="chips tapgap">{[...people.map(p => p.id), ...extra].map(id => <button className="chip tapchip" key={id} onClick={() => setSec(i, { who: id })}>
+        <span className="mtag">{face(id, 20)}<span className="cn">{nameOf(id)}{id === me ? '（你自己）' : ''}</span></span></button>)}</div>
+        <NewPerson onOk={name => setSec(i, { who: people.find(p => p.name === name)?.id ?? NEW + name })} /></div>
+      <div className="sec"><span>刷在哪裡</span></div>{s.rows.slice(0, 3).map(r => row(r, r.date))}</>,
+    <button className="btn gh" onClick={() => setSec(i, { on: false })}>這張附卡這次不記</button>);
+  }
+
+  // 3. 旅遊是不是已經算過
+  const twins = findTwins(secs, ym, me, people, trips, marks), asks = secs.flatMap(s => s.on ? s.rows.filter(r => twins.ask.has(r.id)).map(r => ({ s, r })) : []);
+  if (asks.length && !(twinsOk && asks.every(a => same[a.r.id] !== undefined))) return wrap(back, <>
+    {say(`旅遊好像記過這 ${asks.length} 筆`, '旅遊那邊記的是你付的，家人會在那邊還你。如果是同一筆，帳單就不再要一次。')}
+    {asks.map(({ s, r }) => { const t = twins.ask.get(r.id)!; return <div className="fld twin" key={r.id}>
+      <div className="rowb"><span className="mid"><span className="t">{r.name}</span><span className="s">帳單 {r.date}，{nm(s)}的卡</span></span><span className="money">{money(r.amt as number)}</span></div>
+      <p className="hint">「{t.trip}」{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」</p>
+      <div className="chips tapgap">{([[true, '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${same[r.id] === v ? ' on' : ''}`} aria-pressed={same[r.id] === v} onClick={() => setSame({ ...same, [r.id]: v })}>{l}</button>)}</div></div>; })}</>,
+  <button className="btn" disabled={asks.some(a => same[a.r.id] === undefined)} onClick={() => setTwinsOk(true)}>選好了</button>);
+
+  // 4. 確認
+  const on = secs.map((s, k) => ({ s, k })).filter(x => x.s.on), off = secs.map((s, k) => ({ s, k })).filter(x => !x.s.on && x.s.rows.length);
+  const all = on.flatMap(x => x.s.rows), dup = all.filter(r => marks.get(r.id)?.kind === 'dup').length, move = all.filter(r => marks.get(r.id)?.kind === 'move').length;
+  const counted = new Map(asks.filter(a => same[a.r.id]).map(a => [a.r.id, twins.ask.get(a.r.id)!.trip]));
+  const free = asks.filter(a => same[a.r.id]).reduce((a, x) => a + (x.r.amt ?? 0), 0);
+  const owe = on.filter(x => x.s.who !== me).reduce((a, x) => a + sumOf(x.s), 0) - free;
+  const others = all.filter(r => twins.other.has(r.id));
+  return wrap(back, <>
+    <div className="fld"><label className="fieldrow"><span className="lbl">記在哪個月</span>
+      <select value={ym} onChange={e => { setErr(''); setSame({}); setTwinsOk(false); setData({ ...data, ym: e.target.value }); }}>{months(ym).map(v => <option key={v} value={v}>{v.slice(0, 4)} 年 {+v.slice(5)} 月</option>)}</select></label></div>
+    <div className="statcard"><div className="tot"><span>家人要還你</span><span className="totright"><b className="money">{money(owe)}</b></span></div></div>
+    <div className="fld">
+      {on.map(({ s, k }) => <button className="rowb stmtrow" key={k} onClick={() => setAt(k)}>{face(s.who)}<span className="mid"><span className="t">{nm(s)}</span>
+        <span className="s">刷了 {s.rows.length} 筆{s.who === me ? '，你自己的，不用還' : '，點開看明細'}</span></span><span className="money">{money(sumOf(s))}</span></button>)}
+      {off.map(({ s, k }) => <div className="rowb stmtrow off" key={k}>{face(s.who)}<span className="mid"><span className="t">{s.kind === '正卡' ? '你自己的正卡' : nm(s)}</span>
+        <span className="s">{s.rows.length} 筆，{money(sumOf(s))}，這次不記</span></span>{s.kind !== '正卡' && <button className="clearbtn" onClick={() => up(n => { n[k].on = true; })}>也要記</button>}</div>)}</div>
+    {on.length > 0 && <div className="fld"><div className="cmp ok"><span>每個人的金額都和帳單一樣</span><span className="d"><Icon name="check" size={14} /></span></div>
+      {dup > 0 && <p className="hint">其中 {dup} 筆你之前記過，不會再記一次。</p>}
+      {move > 0 && <p className="hint">有 {move} 筆你記在別的月份，會搬到{billName(ym)}。</p>}
+      {free > 0 && <p className="hint">旅遊算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
+      {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>「{t.trip}」記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下旅遊那筆。</p>; })}
+      {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}
+    {closed ? <p className="err pad" role="alert">{closedText}</p> : errLine}</>,
+  <button className="btn" disabled={closed || save.isPending || all.length - dup === 0} onClick={() => { setErr(''); save.mutate({ secs, ym, primaryId, counted }); }}>
+    {save.isPending ? '記錄中…' : all.length > 0 && all.length === dup ? '這些都記過了' : `沒錯，記進${billName(ym)}`}</button>);
+}
+
+function SubInput({ onOk }: { onOk: (n: number) => void }) {
+  const [v, setV] = useState(''), n = num(v);
+  return <div className="fld"><label className="fieldrow"><span className="lbl">帳單上的小計</span><input type="text" inputMode="numeric" value={v} placeholder="例如 8,518" onChange={e => setV(e.target.value)} /></label>
+    <button className="btn qt" style={{ marginTop: 10 }} disabled={n === null} onClick={() => onOk(n as number)}>用這個金額核對</button></div>;
+}
+function NewPerson({ onOk }: { onOk: (name: string) => void }) {
+  const [v, setV] = useState('');
+  return <div className="newp"><label className="fieldrow"><span className="lbl">不在上面</span><input type="text" value={v} placeholder="輸入名字" onChange={e => setV(e.target.value)} /></label>
+    <button className="btn qt" disabled={!v.trim()} onClick={() => onOk(v.trim())}>用這個名字</button></div>;
+}
+function Editor({ r, onSave, onDrop }: { r: ImportRow; onSave: (p: Pick<ImportRow, 'name' | 'date' | 'amt'>) => void; onDrop: () => void }) {
+  const [f, setF] = useState({ name: r.name, date: r.date, amt: r.amt === null ? '' : String(r.amt) });
+  const d = parseLine(`${f.date.trim()} x 1`), amt = num(f.amt), ok = d?.t === 'row' && amt !== null;
+  const field = (k: keyof typeof f, l: string) => <label className="fieldrow"><span className="lbl">{l}</span><input type="text" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} /></label>;
+  return <div className="fld impedit">{field('name', '店名')}{field('date', '日期')}{field('amt', '金額')}
+    <div className="two"><button className="btn gh" onClick={onDrop}>刪掉這筆</button>
+      <button className="btn" disabled={!ok} onClick={() => { if (d?.t === 'row') onSave({ name: f.name.trim(), date: d.date, amt }); }}>改好了</button></div></div>;
+}
