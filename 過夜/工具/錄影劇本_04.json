@@ -1,0 +1,1 @@
+[{"open":"screen=s01&p2=1","wait":1300},{"tap":"帳單","wait":1500},{"shot":"04_首頁帳單.png"},{"open":"screen=s07&p2=1","wait":900},{"tap":"帳單","wait":1600},{"shot":"04_帳單列表.png"}]
