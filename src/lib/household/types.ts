@@ -59,6 +59,8 @@ export interface HCategoryRow { kind: Kind; name: string; emoji: string; scope: 
 
 export interface Household {
   me: string;
+  /** 開這個家的人（只有他能邀人）；帳號刪掉就是空的 */
+  owner: string | null;
   members: HMember[];
   entries: HEntry[];
   settlements: HSettlement[];

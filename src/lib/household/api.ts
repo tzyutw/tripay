@@ -43,7 +43,7 @@ export function useHousehold() {
     queryFn: async ({ signal }) => {
       const uid = await userId();
       await rpc('ensure_household');
-      const [members, entries, settlements, categories] = await Promise.all([
+      const [members, entries, settlements, categories, homes] = await Promise.all([
         readAll<HMember>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order')
           .order('sort_order').order('id').range(a, b).abortSignal(signal)),
         readAll<HEntry>((a, b) => supabase.from('household_entries')
@@ -54,10 +54,12 @@ export function useHousehold() {
           .order('settled_on', { ascending: false }).order('id').range(a, b).abortSignal(signal)),
         readAll<HCategoryRow>((a, b) => supabase.from('household_categories').select('kind, name, emoji, scope, hidden')
           .order('created_at').order('name').range(a, b).abortSignal(signal)),
+        readAll<{ owner_id: string | null }>((a, b) => supabase.from('households').select('owner_id').order('id').range(a, b).abortSignal(signal)),
       ]);
       const me = members.find(m => m.user_id === uid);
       if (!me) throw new Error('家裡找不到自己');
-      return { me: me.id, members, entries, settlements, categories };
+      const owner = homes[0]?.owner_id;
+      return { me: me.id, owner: members.find(m => owner && m.user_id === owner)?.id ?? null, members, entries, settlements, categories };
     },
   });
 }

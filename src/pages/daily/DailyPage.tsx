@@ -6,6 +6,7 @@ import { MSG_READ_FAIL_T } from '@/lib/household/messages';
 import DailyHome from './DailyHome';
 import EntryPage from './EntryPage';
 import FamilyPage from './FamilyPage';
+import MemberPage from './MemberPage';
 import PersonPage from './PersonPage';
 import CategoryPage from './CategoryPage';
 import HomeTop from './HomeTop';
@@ -22,6 +23,7 @@ export default function DailyPage() {
       <Route path="e/:id" element={<EntryPage H={H} />} />
       <Route path="categories" element={<CategoryPage H={H} />} />
       <Route path="family" element={<FamilyPage H={H} />} />
+      <Route path="family/:id/account" element={<MemberPage H={H} />} />
       <Route path="family/:id" element={<PersonPage H={H} />} />
       <Route path="*" element={<Navigate to="/daily" replace />} />
     </Routes>

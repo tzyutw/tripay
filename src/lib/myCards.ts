@@ -21,7 +21,7 @@ export const total = (m: MyMonth) => m.total ?? owes(m);
 export const left = (m: MyMonth) => m.left ?? (m.paid ? 0 : owes(m));
 export const yearsOf = (b: MyBook) => [...new Set(b.months.map(m => m.ym.slice(0, 4)))].sort().reverse();
 
-async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
+export async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await (supabase.rpc as unknown as (f: string, a: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>)(fn, args);
   /* PGRST202＝資料庫還沒有這支函式（020／021 還沒套用）：當作沒有，不要每次開首頁都記一筆錯誤 */
   if ((error as { code?: string } | null)?.code === 'PGRST202') return null as T;
@@ -46,10 +46,12 @@ export const peekInvite = (code: string) => call<InvitePeek>('peek_person_invite
 export const acceptInvite = (code: string) => call<boolean>('accept_person_invite', { p_code: code });
 
 /** 帶 openExternalBrowser：從 LINE 點開會改用手機的瀏覽器，不然 Google 不給登入 */
-export const inviteUrl = (code: string) => `${window.location.origin}${import.meta.env.BASE_URL}card-invite/${code}?openExternalBrowser=1`;
+export const inviteUrl = (code: string, path = 'card-invite') => `${window.location.origin}${import.meta.env.BASE_URL}${path}/${code}?openExternalBrowser=1`;
 
-/* Google 登入完只會回到首頁，先把代碼記在這支手機，回來再接著走 */
+/* Google 登入完只會回到首頁，先把代碼記在這支手機，回來再接著走。
+   日常的邀請記成「daily-invite/代碼」，副卡的只有代碼 */
 const KEY = 'tripay.cardInvite';
 export const rememberInvite = (code: string) => { try { localStorage.setItem(KEY, code); } catch { /* 存不了就要再點一次連結 */ } };
 export const pendingInvite = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+export const pendingInvitePath = () => { const c = pendingInvite(); return c && (c.includes('/') ? `/${c}` : `/card-invite/${c}`); };
 export const forgetInvite = () => { try { localStorage.removeItem(KEY); } catch { /* 同上 */ } };

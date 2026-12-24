@@ -1,5 +1,5 @@
 import { useState, lazy, Suspense } from 'react';
-import { pendingInvite } from '@/lib/myCards';
+import { pendingInvitePath } from '@/lib/myCards';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { logClientError } from '@/lib/errorLog';
@@ -61,12 +61,12 @@ const Later = ({ children }: { children: React.ReactNode }) =>
   <Suspense fallback={<div className="spin"><i /></div>}>{children}</Suspense>;
 
 function ProtectedLayout() {
-  const [invite] = useState(pendingInvite);
+  const [invite] = useState(pendingInvitePath);
   return (
     <AuthLayout>
       <PageSlide>
-        {/* 從副卡邀請點進來、剛登入完：Google 只會送回首頁，接回邀請那一頁 */}
-        {invite ? <Navigate to={`/card-invite/${invite}`} replace /> : <Outlet />}
+        {/* 從邀請點進來、剛登入完：Google 只會送回首頁，接回邀請那一頁 */}
+        {invite ? <Navigate to={invite} replace /> : <Outlet />}
       </PageSlide>
     </AuthLayout>
   );
@@ -85,6 +85,7 @@ export default function App() {
                 Google Cloud Console 的「品牌」頁面要填這兩個連結，
                 而且必須在**未登入狀態**直接開得起來，否則發布不了正式版。 */}
             <Route path="/card-invite/:code" element={<Later><InvitePage /></Later>} />
+            <Route path="/daily-invite/:code" element={<Later><InvitePage kind="daily" /></Later>} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms"   element={<TermsPage />} />
             <Route element={<ProtectedLayout />}>

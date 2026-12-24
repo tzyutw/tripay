@@ -184,6 +184,52 @@
       await home(); ok(!has('薪水') && !has('收入') && !has('排骨便當') && !has('貓砂'), '看不到別人的收入和個人花費'); sums('小美'); ok(owe().includes('你要給'), '方向相反：' + owe()); await audit('小美首頁');
       await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill:not(.past)'), '明細'); eq(total(), 21750, '跟 Rozi 那邊同一個數字'); ok(has('你要給 Rozi'), '說法');
     } },
+    '首頁三格': { q: '', async run() {
+      await home(); const tabs = () => $$('.homeseg button').map(b => b.textContent), on = () => $('.homeseg .on')?.textContent;
+      const top = () => { const s = $('.homeseg').getBoundingClientRect(); return [Math.round(s.top), Math.round(s.left), Math.round(s.width)]; };
+      eq(tabs(), ['旅遊', '日常', '帳單'], '順序'); eq(on(), '日常', '停在日常'); await sleep(350); const d = top();
+      await click('帳單', $('.homeseg')); await until(() => at() === '/?tab=bill', '帳單'); eq(on(), '帳單', '停在帳單'); await sleep(350); eq(top(), d, '分段的位置跟日常一樣'); await audit('首頁帳單');
+      await click('旅遊', $('.homeseg')); await until(() => at() === '/', '旅遊'); await until(() => has('宜蘭兩天一夜'), '行程'); eq(on(), '旅遊', '停在旅遊'); await sleep(350); eq(top(), d, '分段的位置跟日常一樣');
+      await click('日常', $('.homeseg')); await home(); ok(true, '回到日常');
+    } },
+    '邀家人': { q: 'route=/daily/family&joined=0', async run() {
+      await until(() => has('一起記的家人'), '清單'); ok(has('現在只有你在記'), '說現在只有你'); await click('邀家人一起記'); await audit('邀誰');
+      await click('新增家人'); await audit('邀請頁新增家人'); await click('加入', $('.addrow')); ok(has('先填名字'), '沒填會提醒');
+      await click('小美還沒加入'); await until(() => has('邀小美一起記'), '邀請'); await audit('邀請');
+      await click('複製邀請連結'); const u = await until(() => $('.inviteurl')?.textContent, '網址'); ok(u.includes('/daily-invite/demo-') && u.endsWith('?openExternalBrowser=1'), '網址：' + u); await audit('有網址');
+      await click('換一條新的連結'); await until(() => $('.inviteurl')?.textContent !== u, '換新的'); ok($('.inviteurl'), '換得到新的');
+    } },
+    '已經加入的': { q: 'route=/daily/family', async run() {
+      await until(() => has('已經加入'), '清單'); await audit('已經加入'); await click('小美已經加入'); await until(() => has('mei@example.com'), '帳號'); await audit('看帳號');
+      await click('解除連結'); await until(() => has('已經解除連結'), '解除'); await audit('解除之後'); ok($$('button').some(b => b.textContent === '複製邀請連結'), '可以再邀');
+    } },
+    '小美不能邀人': { q: 'as=mei&route=/daily/family/ming/account', async run() { await until(() => at() === '/daily/family' && $('.exprow'), '清單'); ok(!has('一起記的家人'), '只有開家的人看得到邀請'); } },
+    '點開邀請': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=move', async run() {
+      await until(() => has('你是小美嗎？'), '詢問'); ok(has('12 筆會一起搬過來') && has('其中 3 筆'), '說清楚會搬什麼'); ok(!has('$'), '沒有金額'); await audit('點開邀請');
+      await click('我是小美'); await until(() => at() === '/daily', '進到日常'); eq(calls('accept_household_invite').map(c => c.args.p_code), ['demo'], '用對的代碼加入');
+    } },
+    '不是我': { q: 'as=mei&direct=1&route=/daily-invite/demo', async run() {
+      await until(() => has('你是小美嗎？'), '詢問'); ok(!has('搬過來'), '沒記過帳就不提'); await click('不是我'); ok(has('沒有連上'), '沒有連上'); eq(calls('accept_household_invite').length, 0, '沒有送出'); await audit('不是我');
+      await click('換一個帳號'); eq(localStorage.getItem('tripay.cardInvite'), 'daily-invite/demo', '記著是哪一條，等登入回來');
+    } },
+    '邀請用過了': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=late', async run() {
+      await until(() => has('你是小美嗎？'), '詢問'); await click('我是小美'); await until(() => has('這條連結不能用了'), '不能用'); ok(at().startsWith('/daily-invite'), '留在原頁');
+    } },
+    '邀請狀態 bad': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=bad', async run() {
+      await until(() => has('這條連結不能用了'), '這條連結不能用了'); ok(!has('$'), '沒有金額'); await audit('這條連結不能用了');
+    } },
+    '邀請狀態 joined': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=joined', async run() {
+      await until(() => has('你已經加入了'), '你已經加入了'); ok(!has('$'), '沒有金額'); await audit('你已經加入了');
+    } },
+    '邀請狀態 self': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=self', async run() {
+      await until(() => has('這條是給小美的'), '這條是給小美的'); ok(!has('$'), '沒有金額'); await audit('這條是給小美的');
+    } },
+    '邀請狀態 busy': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=busy', async run() {
+      await until(() => has('你已經跟別的家人一起記了'), '你已經跟別的家人一起記了'); ok(!has('$'), '沒有金額'); await audit('你已經跟別的家人一起記了');
+    } },
+    '邀請狀態 anon': { q: 'as=mei&direct=1&route=/daily-invite/demo&inv=anon', async run() {
+      await until(() => has('Rozi邀你一起記日常的帳'), 'Rozi邀你一起記日常的帳'); ok(!has('$'), '沒有金額'); 
+    } },
     '跟家人的帳': { q: 'route=/daily/family', async run() { await until(() => $('.exprow'), '清單'); await audit('跟家人的帳'); await click('小美'); await until(() => $('.exprow.bill:not(.past)'), '明細'); eq(total(), 21750, 'Rozi 這邊的數字'); } },
   };
   window.__DAILY__ = { names: Object.keys(F), q: n => F[n].q, async run(n) { out.length = 0; try { await F[n].run(); } catch (e) { ok(false, `走到一半停住：${e.message}（${at()}）`); } return out.slice(); } };
