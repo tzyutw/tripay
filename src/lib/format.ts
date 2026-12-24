@@ -51,6 +51,9 @@ export function money(
   return `$ ${(Math.round(v) || 0).toLocaleString()}`;
 }
 
+/** 帳單的日期標題：沒有「第幾天」「出發前」，只有日期與星期 */
+export const billDayLabel = (d: string) => `${md(d)}（${weekday(d)}）`;
+
 /** 日期分組標題：出發前 ／ 第 N 天 · 3/14（六） */
 export function dayLabel(tripStart: string, d: string): string {
   if (d < tripStart) return '出發前';

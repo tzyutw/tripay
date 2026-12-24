@@ -194,6 +194,7 @@ export const MSG_NO_PARTS = '一個人都沒勾。這筆只算某一個人的話
 export const LABEL_TO_SINGLE = '改成只算一個人';
 
 /* Phase 2 A：卡片管理、帳單、首頁「帳單」分段共用。逐字同原型 MSG_NO_CARD */
+export const MSG_ARCHIVED_TAP_BILL = '這個月封存了。要改的話，先按下面的「重新開啟帳單」';
 export const MSG_NO_CARD_T = '還沒有卡片。';
 export const MSG_NO_CARD_B = '加一張主卡，記一筆時就能選它';
 /* 改結帳日做到一半斷線。東西都還在，要說怎麼接著做完 */

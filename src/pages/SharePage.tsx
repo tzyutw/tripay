@@ -22,6 +22,7 @@ import { settlementView } from '@/lib/settlementView';
 import { breakdownFor } from '@/pages/SettlementPage';
 import { Icon } from '@/components/Icon';
 import TransferView from '@/components/shared/TransferView';
+import { dateRange } from '@/lib/format';
 import NotFound from '@/components/shared/NotFound';
 import { StatCardTotal, StatCardPerList, StatCardFoot } from '@/components/shared/StatCard';
 import { useState } from 'react';
@@ -147,8 +148,18 @@ export default function SharePage() {
     <div className="min-h-screen bg-bg flex flex-col">
 
       {/* S-06-1／2／3　封皮與 S-03 共用；這裡沒有返回與更多，右上標「朋友檢視」 */}
-      <TripCover trip={trip} status={deriveDisplayStatus(trip as never)}
-        right={<span className="stamp">朋友檢視</span>} />
+      {t.bill ? (
+        <div className="covbar">
+          <div className="covttl">
+            <div className="tt">{trip.name}</div>
+            <div className="dt tnum">{dateRange(trip.start_date, trip.end_date)}</div>
+          </div>
+          <span className="stamp">朋友檢視</span>
+        </div>
+      ) : (
+        <TripCover trip={trip} status={deriveDisplayStatus(trip as never)}
+          right={<span className="stamp">朋友檢視</span>} />
+      )}
 
       {/* S-06-4／14／15　與 S-03-9／27／28 共用 statCard()。
           S-06-5 外幣格與 S-06-6 人均因此消失——每人分擔列已經取代它們。 */}
@@ -200,8 +211,8 @@ export default function SharePage() {
           iOS Safari 不支援該事件，Tripay 使用者以 iPhone 為主，
           等於多數人看不到卻要維護一條分支。編號保留、標為移除。 */}
       <div className="sharefoot">
-        <p>這趟帳是用 Tripay 記的</p>
-        <a href={import.meta.env.BASE_URL} className="clearbtn">開一趟自己的</a>
+        <p>{t.bill ? '這份帳單是用 Tripay 記的' : '這趟帳是用 Tripay 記的'}</p>
+        <a href={import.meta.env.BASE_URL} className="clearbtn">{t.bill ? '我也來記' : '開一趟自己的'}</a>
       </div>
     </div>
   );

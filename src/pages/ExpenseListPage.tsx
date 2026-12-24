@@ -9,9 +9,11 @@ import TripCover from '@/components/map/TripCover';
 import { money } from '@/lib/format';
 import { tripSummary, tripRate } from '@/lib/summary';
 import { useToast } from '@/contexts/ToastContext';
-import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_DELETE_FAIL,
+import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_ARCHIVED_TAP_BILL, MSG_DELETE_FAIL,
          MSG_READ_FAIL_EXP_T, guardedWrite,
          isDeviceOffline, MSG_SAVE_OFFLINE } from '@/lib/messages';
+import { billsBack } from '@/lib/cards';
+import StatementHeader from '@/pages/cards/StatementHeader';
 import ReadError from '@/components/shared/ReadError';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import type { TripWithMembers, ExpenseWithSplits } from '@/types/database';
@@ -260,6 +262,7 @@ export default function ExpenseListPage() {
     },
     onSuccess: () => {
       showToast('重新開啟了，繼續記吧');
+      qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
     },
   });
@@ -306,6 +309,8 @@ export default function ExpenseListPage() {
      這一條**必須排在「載入中」之後**——不然載入期間會先閃一下「找不到」。 */
   if (!trip || !S) return <NotFound onBack={() => navigate('/')} />;
 
+  /* 副卡帳單用同一頁：換掉封皮與旅遊的說法，沒有外幣可切、沒有 ⋯ 選單 */
+  const bill       = trip.kind === 'statement';
   const isArchived = display === 'archived';
   const isSettled  = display === 'settled';
   const symbol     = getCurrencySymbol(trip.currency);
@@ -324,7 +329,7 @@ export default function ExpenseListPage() {
   ).length;
 
   // /trips/:id/edit → 開啟行程編輯
-  const tripFormOpen = location.pathname.endsWith('/edit');
+  const tripFormOpen = !bill && location.pathname.endsWith('/edit');
   /* 🔴「分享」「複製成新的一趟」「刪除行程」按了完全沒反應的根因：
      它們原本是 `back(); setXxxOpen(true)`，而 `/trips/:id` 與 `/trips/:id/more`
      是兩個各自帶 element 的 sibling `<Route>`——React Router 會**卸載一個、
@@ -332,12 +337,12 @@ export default function ExpenseListPage() {
      新實例起來時全部回到 false。
      一律改走 route：裝置的返回鍵也才會如預期。 */
   const shareSheetOpen = location.pathname.endsWith('/share');
-  const copyOpen       = location.pathname.endsWith('/copy');
-  const deleteOpen     = location.pathname.endsWith('/delete');
+  const copyOpen       = !bill && location.pathname.endsWith('/copy');
+  const deleteOpen     = !bill && location.pathname.endsWith('/delete');
   const backToTrip = () => navigate(`/trips/${tripId}`, { replace: true });
   /* S-03-31「⋯」是**獨立頁面**（Rozi 2026-09-06），不是彈層——所以看 route 不看 state。
      按裝置返回鍵也就自然回到 S-03。 */
-  const menuOpen = location.pathname.endsWith('/more');
+  const menuOpen = !bill && location.pathname.endsWith('/more');
   const setMenuOpen = (v: boolean) =>
     v ? navigate(`/trips/${tripId}/more`) : navigate(`/trips/${tripId}`, { replace: true });
   function openTripEdit() { navigate(`/trips/${tripId}/edit`); }
@@ -452,7 +457,7 @@ export default function ExpenseListPage() {
             ⚠️ 自己這一頁的「你付的」文案這一輪**維持原樣**（Rozi 還沒拍板
             ——她的行程 `owner_member_id` 是 null，系統分不出哪一位是她本人）。 */}
         <MemberLedger S={S} memberId={memberView}
-          onRowTap={id => (isArchived ? showToast(MSG_ARCHIVED_TAP) : openEdit(id))}
+          onRowTap={id => (isArchived ? showToast(bill ? MSG_ARCHIVED_TAP_BILL : MSG_ARCHIVED_TAP) : openEdit(id))}
           footer={/* 實作-X-2　開關開著的時候這一頁也少了幾筆，
                      不說一聲的話三段加總跟剛剛點的那個數字就對不起來 */
             onlyShared && selfBucket.list.length > 0 ? selfSummaryRow : null} />
@@ -508,7 +513,9 @@ export default function ExpenseListPage() {
       {/* S-03-1　封皮：標題列＋目的地的地圖＋路線（與 S-06 共用 `TripCover`）。
           標題列從頭到尾是同一條，捲動時留在上緣、地圖從底下滑走——不切換、不聽捲動。
           #28-6b 右上只留「⋯」。編輯／複製／分享／封存／刪除全部在 ⋯ 裡 */}
-      <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} pinned />
+      {bill
+        ? <StatementHeader st={trip} onBack={() => navigate(billsBack())} onShare={() => navigate(`/trips/${tripId}/share`)} />
+        : <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} pinned />}
 
       {/* S-03-33　分段控制；S-03-12　整頁金額可切外幣，放在同一列的右邊。
           結算恆為台幣，所以只在「消費」分頁出現（既有決策） */}
@@ -518,7 +525,7 @@ export default function ExpenseListPage() {
           value={tab}
           onChange={setTab}
         />
-        {tab === 'exp' && (
+        {tab === 'exp' && !bill && (
           <div className="curswitch">
             <Seg
               options={[
@@ -557,7 +564,7 @@ export default function ExpenseListPage() {
           )}
           {/* #30-6　只填了外幣的那幾筆。上面已經說了「有 N 筆」就接著講是其中幾筆，
               不然兩個筆數並排，看不出是包含還是相加 */}
-          {nGap > 0 && (
+          {nGap > 0 && !bill && (
             <div className={`gaphint${showUn ? ' sub' : ''}`}>
               <p className="hint">
                 {showUn
@@ -597,11 +604,14 @@ export default function ExpenseListPage() {
                不然看起來像資料不見了。 */
             onlyShared && selfBucket.list.length > 0 ? (
               <div className="empty">
-                <p style={{ marginTop: 10 }}>這趟還沒有共同的帳。</p>
+                <p style={{ marginTop: 10 }}>{bill ? '這個月' : '這趟'}還沒有共同的帳。</p>
                 <p>記的每一筆都是自己買給自己的</p>
               </div>
             ) : (
-              <div className="empty">
+              bill ? <div className="empty">
+                <p style={{ marginTop: 10 }}>這個月還沒有消費。</p>
+                <p>記一筆時選這張卡，就會記在這裡</p>
+              </div> : <div className="empty">
                 <p style={{ marginTop: 10 }}>第一筆從哪裡開始？</p>
                 <p>早餐、計程車、門票，都可以記</p>
               </div>
@@ -634,7 +644,7 @@ export default function ExpenseListPage() {
             <div className="btnrow sticky">
               <button className="btn gh" disabled={unarchiveMutation.isPending}
                 onClick={() => unarchiveMutation.mutate()}>
-                {unarchiveMutation.isPending ? '處理中…' : '重新開啟行程'}
+                {unarchiveMutation.isPending ? '處理中…' : bill ? '重新開啟帳單' : '重新開啟行程'}
               </button>
             </div>
           )}

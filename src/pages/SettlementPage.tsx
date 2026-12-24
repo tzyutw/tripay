@@ -16,6 +16,7 @@ import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T,
 import { settlementView } from '@/lib/settlementView';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
+import { billsBack } from '@/lib/cards';
 import TransferView from '@/components/shared/TransferView';
 import TripMap from '@/components/map/TripMap';
 import { placeOf } from '@/lib/map/places';
@@ -208,6 +209,9 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     enabled: Boolean(tripId),
   });
 
+  /* 帳單（副卡）用同一頁，只換掉旅遊的說法 */
+  const bill = trip?.kind === 'statement';
+
   const { data: settlement, refetch: refetchSettlement } = useQuery<SettlementWithItems | null>({
     queryKey: ['settlement', tripId],
     queryFn: async () => {
@@ -338,12 +342,13 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     onSuccess: (data: CalcData) => {
       setCalcData(data);
       setShowWarnSheet(false);
+      qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
     onError: (err: Error) => {
       const msg = err.message ?? '';
-      if (msg.includes('archived'))             showToast('行程已封存，請先解除封存再結算');
+      if (msg.includes('archived'))             showToast(bill ? '帳單已封存，請先解除封存再結算' : '行程已封存，請先解除封存再結算');
       else if (msg.includes('invalid_amount'))  showToast('有消費金額有誤，請確認後再試');
       else if (msg.includes('invalid_expense')) showToast('有費用未設定分攤成員');
       /* 🔴 實作-文-1　只改這個 fallback；上面三個分支已經有具體資訊，不動。 */
@@ -360,6 +365,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       if (error) throw error;
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['statements'] });
       refetchSettlement();
     },
   });
@@ -373,6 +379,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     },
     onSuccess: (_, mode) => {
       if (mode === 'unarchive') showToast('重新開啟了，繼續記吧');
+      qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
@@ -385,10 +392,11 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       if (error) throw error;
     },
     onSuccess: () => {
-      showToast('這趟封存了。下次再出發！');
+      showToast(bill ? '這個月封存了' : '這趟封存了。下次再出發！');
       qc.invalidateQueries({ queryKey: ['trips'] });
+      qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
-      setTimeout(() => navigate('/'), 1500);
+      setTimeout(() => navigate(bill ? billsBack() : '/'), 1500);
     },
   });
 
@@ -491,7 +499,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
   /* S-05-31　代墊集中時的引導：**只給連結不給設定**，
      設定的唯一入口是 S-02b-13（一個設定只有一個入口）。 */
-  const HubHint = suggestHub && prepaid?.top ? (
+  /* 帳單每一筆都是主卡人先付的，本來就都轉給他一個人，不用建議 */
+  const HubHint = !bill && suggestHub && prepaid?.top ? (
     <div className="fld" style={{ paddingTop: 12 }}>
       {/* 實作-V-3　圖示與內文之間包一層：不包的話圖示與文字是兩個 flex item，
           文字放不下時**整個 item 換行**，圖示就孤零零留在上一行（Rozi 截圖到的）。
@@ -566,7 +575,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         <div className="btnrow" style={{ flexDirection: 'column', gap: 6 }}>
           <button className="btn" disabled={calculateMutation.isPending}
             onClick={() => (nUn > 0 ? setShowWarnSheet(true) : calculateMutation.mutate())}>
-            {calculateMutation.isPending ? '計算中…' : '結算行程'}
+            {calculateMutation.isPending ? '計算中…' : bill ? '結算這個月' : '結算行程'}
           </button>
           <p className="hint" style={{ textAlign: 'center', margin: 0 }}>
             結算後金額固定，可以逐筆標記付清
@@ -578,11 +587,11 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
   // ── 狀態 3　全員付清：摺紙 signature（S-05-16）＋ 回顧卡 ──────────────────────
   if (pageState === 'done') {
-    const place = placeOf(trip);
+    const place = bill ? null : placeOf(trip);
     const DoneText = (
       <>
         <div className="donetitle">帳算清楚了</div>
-        <div className="donesub">下次去哪？</div>
+        {!bill && <div className="donesub">下次去哪？</div>}
       </>
     );
     return (
@@ -605,7 +614,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           <div className="fld">
             <div className="recap">
               {([
-                [String(highlights.days), '天', '出遊'],
+                bill ? [String(t.members.length), '人', '一起分'] : [String(highlights.days), '天', '出遊'],
                 [String(highlights.count), '筆', '共記了'],
                 [money(highlights.maxAmount), '', '最大手筆'],
               ] as const).map(([n, u, l]) => (
@@ -631,9 +640,9 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
               **接既有的那一個，不另寫分享畫面**。 */}
           <button className="btn" onClick={() => navigate(`/trips/${tripId}/share`)}>分享給大家</button>
           <div className="flex gap-2 w-full">
-            <button className="btn qt" onClick={() => navigate('/')}>建立新行程</button>
+            {!bill && <button className="btn qt" onClick={() => navigate('/')}>建立新行程</button>}
             <button className="btn qt" disabled={archiveMutation.isPending}
-              onClick={() => archiveMutation.mutate()}>封存行程</button>
+              onClick={() => archiveMutation.mutate()}>{bill ? '封存帳單' : '封存行程'}</button>
           </div>
         </div>
       </div>
@@ -684,7 +693,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         <button className="btn qt" disabled={reopenMutation.isPending}
           onClick={() => reopenMutation.mutate('reopen')}>重新計算</button>
         <button className="btn" disabled={archiveMutation.isPending}
-          onClick={() => archiveMutation.mutate()}>封存行程</button>
+          onClick={() => archiveMutation.mutate()}>{bill ? '封存帳單' : '封存行程'}</button>
       </div>
     </div>
   );

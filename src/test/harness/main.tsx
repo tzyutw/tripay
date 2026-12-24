@@ -97,13 +97,14 @@ const SCREENS: Record<string, ScreenDef> = {
   s05:  { route: `${T}/settlement`,
           routes: [{ path: '/trips/:id/settlement', el: <SettlementPage /> },
                    ...TRIP_PATHS.map(pt => ({ path: pt, el: <ExpenseListPage /> }))] },
-  s06:  { route: '/share/tok', path: '/share/:token', el: <SharePage /> },
+  s06:  { route: `/share/${new URLSearchParams(location.search).get('token') ?? 'tok'}`, path: '/share/:token', el: <SharePage /> },
   s07:  { route: '/settings', routes: P2_ROUTES },
   /* 副卡記帳。編號 s08／s09 被隱私權與條款用掉了，這三頁用名字。
      四頁互相連得到，所以路徑一起註冊；資料要加 `&p2=1` 才有 */
   people: { route: '/people', routes: P2_ROUTES },
   cards:  { route: '/cards',  routes: P2_ROUTES },
   bills:  { route: '/bills',  routes: P2_ROUTES },
+  bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? 'st-c-main-2026-09'}`, routes: P2_ROUTES },
   /* 實作-L-4　「⋯」改成獨立頁面之後要能單獨量它 */
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },
 };

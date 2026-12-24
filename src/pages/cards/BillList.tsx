@@ -5,7 +5,7 @@ import { Icon } from '@/components/Icon';
 import ReadError from '@/components/shared/ReadError';
 import Avatar from '@/components/shared/Avatar';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
-import { billRow, primaryCards, useCards, usePeople, useStatements, type Statement } from '@/lib/cards';
+import { billRow, markBillsFrom, primaryCards, useCards, usePeople, useStatements, type Statement } from '@/lib/cards';
 import { dateRange, money } from '@/lib/format';
 import { MSG_NO_BILL_B, MSG_NO_BILL_T, MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_BILLS_T } from '@/lib/messages';
 import type { Person } from '@/types/database';
@@ -33,7 +33,7 @@ export default function BillList({ noMoney }: { noMoney?: boolean }) {
         return mine.length > 0 && (
           <section key={p.id}>
             <div className="sec cardsec"><PersonAvatar id={p.holder_person_id} people={people} size={20} /><CardName card={p} /></div>
-            {mine.map(s => <Row key={s.id} st={s} people={people} noMoney={noMoney} onOpen={() => navigate(`/trips/${s.id}`)} />)}
+            {mine.map(s => <Row key={s.id} st={s} people={people} noMoney={noMoney} onOpen={() => { markBillsFrom(noMoney ? '/?tab=bill' : '/bills'); navigate(`/trips/${s.id}`); }} />)}
           </section>
         );
       })}
