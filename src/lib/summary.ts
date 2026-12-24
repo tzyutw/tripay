@@ -230,12 +230,13 @@ export function tripSummary(
     members: members.map(m => ({ id: m.id, name: m.name, emoji: m.emoji })),
     settleMode: trip.settlement_mode as 'direct' | 'hub',
     hubMember: trip.hub_member_id,
+    bill: trip.kind === 'statement',
   };
 
   /* 帳單裡的「不用還」是主卡人真的刷出去的錢，要算進總花費，加總才等於銀行帳單；
      旅遊行程的贊助是外來的錢，照舊不算。原型 tripSummary() 同一條。
      ⚠️ 只影響總花費怎麼加，結算（settleTrip）不讀這個數字。 */
-  const isBill = trip.kind === 'statement';
+  const isBill = Boolean(t.bill);
 
   let total = 0;
   /* 實作-T-7　外幣視角的總花費：**使用者填過外幣的那幾筆用原值加總**，其餘回推。

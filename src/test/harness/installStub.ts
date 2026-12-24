@@ -1,5 +1,6 @@
 /* 實作-C-3　量測靶的 supabase 樁：量版面不連網路，回傳形狀與真實查詢一致。
    這個檔要在任何畫面模組 evaluate 之前跑完，所以獨立成一個 import。 */
+import { settleTrip } from '@/lib/summary';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
@@ -204,6 +205,8 @@ function chain(table: string) {
   const embed = (x: Row): Row => {
     const o = { ...x };
     if (table === 'expenses' && !/\bexpense_splits\b/.test(cols)) delete o.expense_splits;
+    if (table === 'settlements' && !x.settlement_items && /\bsettlement_items\b/.test(cols))
+      o.settlement_items = all('settlement_items').filter(i => i.settlement_id === x.id).map(i => ({ ...i }));
     if (table !== 'trips' || x.kind !== 'statement') return o;
     if (/\btrip_members\b/.test(cols)) o.trip_members = all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m }));
     if (/\bexpenses\(/.test(cols)) o.expenses = all('expenses').filter(e => e.trip_id === x.id && (!liveOnly || e.deleted_at == null))
@@ -352,17 +355,55 @@ function chain(table: string) {
   };
   return c;
 }
+/** 帳單的分享頁：欄位照 013 的 get_shared_trip()——**沒有卡片**，也沒有擁有者 */
+function sharedBill(token?: string) {
+  const t = all('trips').find(x => x.kind === 'statement' && x.share_token === token);
+  if (!t) return null;
+  const pick = (r: Row, k: string) => Object.fromEntries(k.split(' ').map(c => [c, r[c]]));
+  const exps = all('expenses').filter(e => e.trip_id === t.id && e.deleted_at == null);
+  const sets = all('settlements').filter(x => x.trip_id === t.id);
+  return {
+    trip: pick(t, 'id name currency start_date end_date status kind settlement_mode hub_member_id tone_seq payment_methods cash_rate_twd cash_rate_foreign'),
+    members: all('trip_members').filter(m => m.trip_id === t.id).map(m => pick(m, 'id trip_id name emoji sort_order')),
+    expenses: exps.map(e => pick(e, 'id trip_id payer_member_id title category_emoji category_emoji_manual expense_date foreign_amount twd_amount exchange_rate foreign_pending twd_pending payment_method payment_label expense_type settled_on_spot is_sponsor individual_member_id split_fill_currency created_at')),
+    splits: exps.flatMap(e => e.expense_splits as Row[]).map(x => pick(x, 'id expense_id member_id is_participating split_amount split_amount_foreign split_pending')),
+    settlements: sets.map(x => pick(x, 'id trip_id status settled_at')),
+    settlement_items: all('settlement_items').filter(i => sets.some(x => x.id === i.settlement_id)),
+  };
+}
+/** 後端三支結算函式在帳單上的效果。旅遊那一趟照舊什麼都不做 */
+function billFunction(name: string, body: Row) {
+  const t = all('trips').find(x => x.id === body.trip_id && x.kind === 'statement');
+  if (name === 'calculate-settlement' && t) {
+    const trip = { ...t, trip_members: all('trip_members').filter(m => m.trip_id === t.id) } as never;
+    const exps = all('expenses').filter(e => e.trip_id === t.id && e.deleted_at == null) as never;
+    const id = crypto.randomUUID();
+    all('settlements').push({ id, trip_id: t.id, status: 'draft', created_at: new Date().toISOString(), settled_at: null });
+    for (const x of settleTrip(null as never, exps, trip).tx) all('settlement_items').push({
+      id: crypto.randomUUID(), settlement_id: id, from_member_id: x.from, to_member_id: x.to, amount: x.amount, is_cleared: false, cleared_at: null });
+    return { settlement_id: id };
+  }
+  if (name === 'confirm-settlement') {
+    const s = all('settlements').find(x => x.id === body.settlement_id);
+    const trip = s && all('trips').find(x => x.id === s.trip_id);
+    if (!s || !trip) return null;
+    for (const x of all('settlements')) if (x.trip_id === s.trip_id && x.status === 'confirmed') x.status = 'superseded';
+    s.status = 'confirmed'; s.settled_at = new Date().toISOString(); trip.status = 'settled';
+  }
+  if (name === 'reopen-settlement' && t) t.status = body.mode === 'unarchive' ? 'settled' : 'active';
+  return null;
+}
 const stub = {
   from: (t: string) => chain(t),
   /* 實作-W-1b　**把 rpc 真正端出去的那一份露出來**。
      原本斷言讀的是 `__HARNESS_FIXTURE__.trip`（＝`rows.trips[0]`，一律套用過
      `?state=`），所以 rpc 回原始 `trip` 的時候它照樣是 settled——
      那條斷言在量「別人」，不是在量分享頁拿到什麼。 */
-  rpc: (_fn: string) => isHang() ? hangForever() : isFailRead()
+  rpc: (_fn: string, args?: { p_token?: string }) => isHang() ? hangForever() : isFailRead()
     ? Promise.resolve(failResult('讀取') as unknown as { data: unknown; error: null })
     : Promise.resolve(recordRpc({
     /* 分享頁的 RPC 查不到 token 時回 null（get_shared_trip 的實際行為） */
-    data: tripMissing ? null : {
+    data: tripMissing ? null : sharedBill(args?.p_token) ?? {
       /* 🔴 實作-W-1b　**要端出套用過 `?state=` 的那一份**（`rows.trips[0]`），
          不是 fixtures 匯入的原始 `trip`——原本分享頁永遠看到 `status:'active'`，
          於是「已結算的行程在分享頁不標約」這件事在量測靶上**根本量不到**。 */
@@ -384,7 +425,7 @@ const stub = {
     signOut: () => Promise.resolve({ error: null }),
     signInWithOAuth: () => Promise.resolve({ error: null }),
   },
-  functions: { invoke: () => Promise.resolve({ data: null, error: null }) },
+  functions: { invoke: (name: string, o?: { body?: Row }) => Promise.resolve(isFailWrite() ? failResult('寫入') : { data: billFunction(name, o?.body ?? {}), error: null }) },
   storage: { from: () => ({ createSignedUrl: () => Promise.resolve({ data: { signedUrl: '' }, error: null }) }) },
   channel: () => ({ on: () => ({ subscribe: () => {} }), subscribe: () => {} }),
   removeChannel: () => {},

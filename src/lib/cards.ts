@@ -64,6 +64,12 @@ export const useTripPeople = () => useQuery({
     { id: string; trip_members: { person_id: string | null; name: string }[] }[],
 });
 
+/* 帳單從兩個地方點得進去（設定的「帳單」、首頁的「帳單」分段），記下從哪來，返回才回得到原處。
+   不能用瀏覽器的上一頁：分享、記一筆都會在中間多一層。 */
+const BACK = 'tripay:bills-from';
+export const markBillsFrom = (path: '/bills' | '/?tab=bill') => { try { sessionStorage.setItem(BACK, path); } catch { /* 存不了就回首頁 */ } };
+export const billsBack = () => { try { return sessionStorage.getItem(BACK) ?? '/?tab=bill'; } catch { return '/?tab=bill'; } };
+
 /** 改了卡片或帳單之後要重讀的東西 */
 export function refreshCards(qc: QueryClient) {
   for (const k of ['cards', 'statements', 'people', 'trip', 'expenses', 'expense']) qc.invalidateQueries({ queryKey: [k] });
@@ -73,6 +79,8 @@ export function refreshCards(qc: QueryClient) {
 export const primaryCards = (cards: Card[]) => cards.filter(c => !c.parent_card_id);
 export const subCardsOf = (cards: Card[], id: string) => cards.filter(c => c.parent_card_id === id);
 export const primaryOf = (cards: Card[], c: Card): Card => cards.find(x => x.id === c.parent_card_id) ?? c;
+/** 結算過（含封存）的月份，錢可能已經收了，不自動改它 */
+export const isClosed = (s: Pick<Trip, 'status'>) => s.status === 'settled' || s.status === 'archived';
 export const ymOf = (s: Pick<Trip, 'end_date'>) => ymOfStatementEnd(s.end_date);
 
 /** 帳單列表的一列：這個月總共多少、誰還要還多少。
@@ -246,8 +254,8 @@ export async function rehome(primary: Card): Promise<void> {
   const [sts, people, cards] = await Promise.all([fetchStatements(primary.id), fetchPeople(), fetchCards()]);
   const members = sts.flatMap(s => s.trip_members);
   const personOf = new Map(members.map(m => [m.id, m.person_id] as [string, string | null]));
-  const open = sts.filter(s => s.status === 'active');
-  const fixed = new Set(sts.filter(s => s.status !== 'active').map(ymOf));
+  const open = sts.filter(s => !isClosed(s));
+  const fixed = new Set(sts.filter(isClosed).map(ymOf));
   const plan = readRehome(primary.id) ?? {
     placed: open.flatMap(s => s.expenses.filter(e => e.expense_date < s.start_date || e.expense_date > s.end_date).map(e => e.id)),
     empty: open.filter(s => !s.expenses.length).map(s => s.id),

@@ -10,7 +10,7 @@ import ReadError from '@/components/shared/ReadError';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
 import { useToast } from '@/contexts/ToastContext';
 import {
-  cardDeleteStats, cardFormError, deleteCard, primaryCards, refreshCards, rehomeUnfinished, saveCard, subCardsOf,
+  cardDeleteStats, cardFormError, deleteCard, isClosed, primaryCards, refreshCards, rehomeUnfinished, saveCard, subCardsOf,
   useCards, usePeople, useStatements, type CardForm,
 } from '@/lib/cards';
 import { dueText } from '@/lib/statement';
@@ -45,7 +45,7 @@ export default function CardsPage() {
     mutationFn: guardedWrite((x: Editing) => saveCard(x.card, x.parentId, x), SAVE_MS),
     onSuccess: (_, x: Editing) => {
       refreshCards(qc); close();
-      const kept = sts.filter(st => st.card_id === x.card?.id && st.status !== 'active').length;
+      const kept = sts.filter(st => st.card_id === x.card?.id && isClosed(st)).length;
       if (x.card && kept && x.card.statement_day !== (x.day.trim() ? +x.day : 31)) toast(`存好了。結算過的 ${kept} 個月維持原樣`);
     },
     onError: (e, x: Editing) => fail(x.card && rehomeUnfinished(x.card.id) ? MSG_REHOME_HALF : MSG_SAVE_FAIL)(e),

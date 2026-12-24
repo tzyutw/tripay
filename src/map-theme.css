@@ -275,3 +275,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .stmtrow .owe { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: var(--fs-sub); color: var(--md) }
 .stmtrow .owe .mtag > span:last-child { min-width: 0; overflow-wrap: anywhere }
 .stmtrow .money { flex: none; white-space: nowrap }
+/* 帳單明細的頁首：標題列下面一行「哪張卡、哪幾天」 */
+.stmtid { display: flex; align-items: center; gap: 8px; margin: 0 14px; padding: 6px 0 10px }
+.stmtid .nm { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 600 }
+.stmtid .pd { flex: none; font-size: var(--fs-sub); color: var(--gr); font-variant-numeric: tabular-nums }

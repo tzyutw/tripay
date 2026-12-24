@@ -5,7 +5,7 @@
    **只改顯示順序，不動任何計算。**
    逐字對齊 Tripay_原型.html 的 expenseGroups()／expenseRow()。 */
 import CatEmoji from '@/components/shared/CatEmoji';
-import { money, dayLabel } from '@/lib/format';
+import { money, dayLabel, billDayLabel } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
 import type { SharedSummary, SharedExpense, SharedCalc, MoneyOpts } from './types';
 import { MemberTag } from './Avatar';
@@ -47,7 +47,7 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
     badges.push(<span className="pill gr" key="own">自己的</span>);
   }
   if (e.onSpot) badges.push(<span className="pill gr" key="spot">當場就清了</span>);
-  if (e.sponsor) badges.push(<span className="pill ind" key="spon">贊助回饋</span>);
+  if (e.sponsor) badges.push(<span className="pill ind" key="spon">{t.bill ? '不用還' : '贊助回饋'}</span>);
 
   /* §5.4：整筆未定 → 橘紅左邊框＋「還沒填」，不再有「待補填」badge */
   const pend = c.twdPending;
@@ -63,7 +63,7 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
   const mo2 = ownFor != null ? { ...mo, raw: ownFor } : mo;
   const amt = pend
     ? <span style={{ color: 'var(--out)' }}>還沒填</span>
-    : e.sponsor
+    : e.sponsor && !t.bill
       /* 🔴 贊助的金額在資料庫**本來就是負數**，格式化再加一個負號就變成
          `−$ -50,000`（Rozi 的截圖）。**先取絕對值再決定符號**。 */
       ? <span className="money" style={{ color: 'var(--in)' }}>
@@ -102,7 +102,7 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
   const parts0 = e.parts ?? [];
   const cantSplit = !pend && !S.readonly && parts0.length > 0
     && parts0.every(id => c.shares?.[id] == null);
-  const cls = `exprow rt-row${pend || cantSplit ? ' pend' : ''}`;
+  const cls = `exprow${t.bill ? '' : ' rt-row'}${pend || cantSplit ? ' pend' : ''}`;
   /* 封存態的列**維持不可編輯**（決策 B），但點下去要有話講——
      現在完全沒反應，跟壞掉分不出來。 */
   if (readonly)
@@ -126,18 +126,18 @@ export default function ExpenseGroups({ S, readonly, money: mo, onEdit, onReadon
   [...S.list]
     .sort((a, b) => b.date.localeCompare(a.date) || (b.created ?? 0) - (a.created ?? 0))
     .forEach(e => {
-      const k = dayLabel(t.start, e.date);
+      const k = t.bill ? billDayLabel(e.date) : dayLabel(t.start, e.date);
       const arr = groups.get(k);
       arr ? arr.push(e) : groups.set(k, [e]);
     });
 
   /* 一站一天。`data-day` 給封皮的路線捲過來用；「今天」只在旅途中才標 */
-  const today = S.readonly ? '' : localToday();
+  const today = S.readonly || t.bill ? '' : localToday();
   return (
     <>
       {[...groups.entries()].map(([label, arr]) => (
         <div key={label}>
-          <div className={`sec rt-stn${arr[0].date === today ? ' rt-now' : ''}`} data-day={arr[0].date}>
+          <div className={`sec${t.bill ? '' : ' rt-stn'}${arr[0].date === today ? ' rt-now' : ''}`} data-day={arr[0].date}>
             {label}{arr[0].date === today && <em>今天</em>}
           </div>
           {arr.map(e => (
