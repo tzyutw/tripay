@@ -1,12 +1,16 @@
 /* 後台的版面量測靶（只在 `vite --mode harness` 的開發伺服器下用，不進正式建置）。
- * `?route=/admin/trips/t1` 指定要量哪一頁。假資料刻意塞長字串、沒 emoji 的成員、
+ * `?route=/admin/trips/t1` 指定要量哪一頁；`&data=none` 什麼都沒有；
+ * `&view=crash|report|readfail` 看前台的「整頁壞掉」「回報問題」「讀不到」。
+ * 假資料刻意塞長字串、沒 emoji 的成員、
  * 外幣、沒填完的帳、長錯誤訊息——**塞爆版面的那幾種都要有**。 */
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import '@/index.css';
-import { baseTrip, demoExpenses, mk, M } from '@/test/fixtures/adminFixture';
+import '@/map-theme.css';
+import { baseTrip, demoExpenses, mk, M, cardBook, homeBook, cardExpenses, homeExpenses, deletedExpense,
+  reportRow, guestRow } from '@/test/fixtures/adminFixture';
 
 const LONG = '超級無敵長的行程名稱用來測試會不會把畫面撐開到左右可以滑動的程度';
 const trips = [
@@ -20,11 +24,13 @@ const trips = [
     trip_members: baseTrip.trip_members.map(m => ({ ...m, trip_id: `t${i + 1}` })),
     last_activity_at: new Date(Date.now() - i * 86400e3).toISOString(),
     deleted_expense_count: 0, recent_error_count: 0 })),
+  { ...cardBook, name: '12 月帳單' }, homeBook,
 ];
 const expenses = [
   ...demoExpenses(),
   mk({ title: '一個品項名稱非常非常非常長而且中間沒有任何空白的帳目AAAAAAAAAAAAAAAAAAAAAAAAAAAA',
        foreign_amount: 123456789, twd_amount: 2876543, payment_label: 'LinePay 超長自訂付款方式名稱', payer_member_id: M[3] }),
+  ...cardExpenses(), ...homeExpenses(),
 ];
 const users = [
   { id: 'u1', email: 'owner-with-a-really-long-address@example.test', display_name: 'Rozi',
@@ -45,6 +51,13 @@ const audit = [
     row_id: 's1', trip_id: 't1', expense_id: 'e1',
     old_row: { member_id: M[2], is_participating: true, split_amount: null }, new_row: null },
 ];
+const extras = {
+  deleted_expenses: [deletedExpense(), deletedExpense({ id: 'd2', title: LONG + '的晚餐', twd_amount: 12345678 }),
+    { ...deletedExpense({ id: 'd3', trip_id: 't2', title: '' }), deleted_by: null }],
+  cards: [{ id: 'card1', nickname: '小美的副卡', last4: '0000' }],
+  reports: [reportRow(), reportRow({ id: 'r2', trip_id: null, screen: '設定', message: LONG + LONG }),
+    reportRow({ id: 'r3', message: '已經好了的那件', handled_at: '2026-12-24T01:00:00Z' })],
+};
 const errors = [
   { id: 1, at: new Date(now - 30e3).toISOString(), occurred_at: new Date(now - 600e3).toISOString(),
     user_id: 'u2', trip_id: 't1', screen: '記帳頁', path: '/trips/t1', kind: 'save',
@@ -55,27 +68,45 @@ const errors = [
 ];
 const snapshot = { audit_started_at: new Date(now - 86400e3).toISOString(), trips, expenses, settlements: [], users };
 
+const params = new URLSearchParams(location.search);
+const none = params.get('data') === 'none', view = params.get('view');
 const ok = (data: unknown) => Promise.resolve({ data, error: null });
 (window as unknown as { __SUPABASE_STUB__: unknown }).__SUPABASE_STUB__ = {
-  rpc: (fn: string) => fn === 'admin_check' ? ok(true) : fn === 'admin_snapshot' ? ok(snapshot)
-    : fn === 'admin_audit' ? ok(audit) : fn === 'admin_errors' ? ok(errors) : ok(null),
+  rpc: (fn: string) => {
+    if (fn === 'admin_check') return ok(true);
+    if (fn === 'admin_snapshot') return ok(none ? { ...snapshot, trips: [], expenses: [], users: users.slice(0, 1) } : snapshot);
+    if (none) return ok(fn === 'admin_extras' ? {} : []);
+    if (fn === 'admin_audit') return ok(audit);
+    if (fn === 'admin_errors') return ok(errors);
+    if (fn === 'admin_extras') return ok(extras);
+    if (fn === 'admin_guest_errors') return ok([guestRow()]);
+    if (fn === 'admin_restore_expense' || fn.startsWith('admin_set_')) return ok(1);
+    return ok(null);
+  },
   from: () => { throw new Error('後台不應該直接查資料表'); },
   auth: { getSession: () => ok({ session: { user: { id: 'u1' } } }),
           onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
 };
 
 const { default: AdminPage } = await import('@/pages/admin/AdminPage');
-const route = new URLSearchParams(location.search).get('route') ?? '/admin';
+const { default: ErrorBoundary } = await import('@/components/ErrorBoundary');
+const { default: ReportSheet } = await import('@/components/ReportSheet');
+const { default: ReadError } = await import('@/components/shared/ReadError');
+const Boom = () => { throw new Error('量測用：故意壞掉'); };
+const front = view === 'crash' ? <ErrorBoundary><Boom /></ErrorBoundary>
+  : view === 'report' ? <ReportSheet onClose={() => {}} />
+  : view === 'readfail' ? <ReadError title="讀不到這趟行程" onRetry={() => {}} /> : null;
+const route = params.get('route') ?? '/admin';
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={qc}>
     <ToastProvider>
-      <MemoryRouter initialEntries={[route]}>
+      {front ? <div data-admin-front>{front}</div> : <MemoryRouter initialEntries={[route]}>
         <Routes>
           <Route path="/admin/*" element={<AdminPage />} />
           <Route path="/" element={<div>行程列表</div>} />
         </Routes>
-      </MemoryRouter>
+      </MemoryRouter>}
     </ToastProvider>
   </QueryClientProvider>,
 );

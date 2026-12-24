@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Outlet, useLocation } from 'react-router-
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { logClientError } from '@/lib/errorLog';
 import { ToastProvider } from '@/contexts/ToastContext';
+import ErrorBoundary from '@/components/ErrorBoundary';
 import AuthLayout from '@/components/AuthLayout';
 import PrivacyPage from '@/pages/PrivacyPage';
 import TermsPage from '@/pages/TermsPage';
@@ -54,6 +55,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
+        <ErrorBoundary>
         <BrowserRouter basename={import.meta.env.BASE_URL}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
@@ -88,6 +90,7 @@ export default function App() {
             </Route>
           </Routes>
         </BrowserRouter>
+        </ErrorBoundary>
       </ToastProvider>
     </QueryClientProvider>
   );

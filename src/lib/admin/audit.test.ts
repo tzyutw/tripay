@@ -1,6 +1,6 @@
 /* 後台-C　操作紀錄：誰、什麼時間、改了什麼、改前改後。 */
 import { describe, it, expect } from 'vitest';
-import { describeAudit, namesFromAudit, type AuditRow } from './audit';
+import { auditVerb, describeAudit, namesFromAudit, type AuditRow } from './audit';
 
 const ctx = {
   memberName: (id: string) => ({ m0: 'Rozi', m1: '小美', m2: '阿明' } as Record<string, string>)[id] ?? '（已刪除的成員）',
@@ -88,5 +88,29 @@ describe('操作紀錄翻譯', () => {
     const { member } = namesFromAudit([row({ table_name: 'trip_members', row_id: 'm9', op: 'DELETE',
       old_row: { name: '阿姨' } as never })]);
     expect(member.get('m9')).toBe('阿姨');
+  });
+});
+
+describe('行程與結算', () => {
+  const t = (o: Partial<AuditRow>) => row({ table_name: 'trips', op: 'UPDATE', row_id: 't1', trip_id: 't1', expense_id: null, ...o });
+  it('救回：接在「刪掉」之後看得懂', () => {
+    const [e] = describeAudit([row({ op: 'UPDATE', old_row: exp({ deleted_at: '2026-01-01' }) as never, new_row: exp() as never })], ctx);
+    expect(auditVerb(e)).toBe('救回');
+  });
+  it('一次儲存分兩次更新：合成一則，改前改後取頭尾', () => {
+    const out = describeAudit([
+      t({ id: 1, at: '2026-11-05T01:00:00Z', old_row: { name: 'A', settlement_mode: 'direct', hub_member_id: null }, new_row: { name: 'B', settlement_mode: 'hub', hub_member_id: null } }),
+      t({ id: 2, at: '2026-11-05T01:00:01Z', old_row: { name: 'B', settlement_mode: 'hub', hub_member_id: null }, new_row: { name: 'B', settlement_mode: 'hub', hub_member_id: 'm1' } }),
+    ], ctx);
+    expect(out).toHaveLength(1);
+    expect(out[0].changes.map(c => c.field)).toEqual(['名稱', '怎麼結算', '都轉給誰']);
+  });
+  it('建立行程最後補上「哪位是自己」：不算改行程', () => {
+    expect(describeAudit([t({ old_row: { name: 'A', owner_member_id: null }, new_row: { name: 'A', owner_member_id: 'm1' } })], ctx)).toEqual([]);
+  });
+  it('重新開啟由伺服器代寫、沒有身分：算行程建立者', () => {
+    const [e] = describeAudit([t({ actor: null, old_row: { name: 'A', status: 'settled', owner_id: 'u1' }, new_row: { name: 'A', status: 'active', owner_id: 'u1' } })], ctx);
+    expect(e.actor).toBe('u1');
+    expect(e.changes).toEqual([{ field: '狀態', before: '已結算', after: '旅途中' }]);
   });
 });

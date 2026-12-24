@@ -257,3 +257,9 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 /* ── 對話框 ──
    白底上的白對話框一定要有遮罩才看得出邊界。 */
 .scrim { position: fixed; inset: 0; z-index: 69; padding: 0 }
+
+/* ── 回報問題的輸入框 ── */
+.reporttext { display: block; width: 100%; min-height: 104px; padding: 10px 14px; border: 1.5px solid var(--fl); border-radius: var(--r-base);
+  background: #fff; color: var(--ink); font-size: var(--fs-input); line-height: 1.5; resize: none; outline: none }
+.reporttext:focus { border-color: var(--w) }
+.reporttext::placeholder { color: var(--ph); opacity: 1 }

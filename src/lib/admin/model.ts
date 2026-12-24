@@ -12,6 +12,12 @@ export interface ModelUser {
   last_sign_in_at: string | null;
 }
 
+/** 這本帳是旅遊、副卡帳單還是家用。
+ *  **不認得的種類一律不當成旅遊**——之後新增種類（家用）時，才不會混進行程列表。 */
+export type BookKind = 'trip' | 'card' | 'home';
+export const bookKind = (kind: string | null | undefined): BookKind =>
+  kind == null || kind === 'trip' ? 'trip' : kind === 'statement' ? 'card' : 'home';
+
 export interface ModelTrip<T extends TripWithMembers = TripWithMembers> {
   trip: T & { last_activity_at?: string | null; recent_error_count?: number; deleted_expense_count?: number };
   status: DisplayStatus;
