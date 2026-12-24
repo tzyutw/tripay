@@ -8,13 +8,16 @@ import { supabase } from '@/lib/supabaseClient';
 export interface MyRow { date: string; title: string; amt: number; owe: number }
 /** 別人的卡刷、分給自己的一筆。只有自己那一份，沒有整筆金額 */
 export interface MyShare { date: string; title: string; owe: number }
-export interface MyMonth { ym: string; paid: boolean; rows: MyRow[]; share: MyShare[] }
+/** done＝這個月已經還掉的（同一個人有兩張主卡底下的副卡、只還清其中一張時才會跟 paid 不同步） */
+export interface MyMonth { ym: string; paid: boolean; done?: number; rows: MyRow[]; share: MyShare[] }
 export interface MyBook { person_id: string; name: string; emoji: string; owner: string; cards: { nickname: string; last4: string | null }[]; months: MyMonth[] }
 
 const add = (a: number[]) => a.reduce((x, y) => x + y, 0);
 export const used = (m: MyMonth) => add(m.rows.map(r => r.amt));
 export const shared = (m: MyMonth) => add(m.share.map(r => r.owe));
 export const owes = (m: MyMonth) => add(m.rows.map(r => r.owe)) + shared(m);
+/** 還沒還的部分 */
+export const left = (m: MyMonth) => m.paid ? 0 : owes(m) - (m.done ?? 0);
 export const yearsOf = (b: MyBook) => [...new Set(b.months.map(m => m.ym.slice(0, 4)))].sort().reverse();
 
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
