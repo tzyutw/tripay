@@ -116,7 +116,13 @@ const DEFAULTS: Record<string, Row> = {
   cards: { last4: null, is_primary: false, parent_card_id: null, holder_person_id: null, sort_order: 0, statement_day: 31, card_issuer: null },
   trip_members: { emoji: '', sort_order: 0, person_id: null, user_id: null, linked_profile_id: null, role: null },
 };
-const STATEMENT_DEFAULTS: Row = { owner_member_id: null, collab_enabled: false, cover_path: null, settlement_mode: 'direct',
+const EXPENSE_DEFAULTS: Row = { foreign_amount: null, twd_amount: null, exchange_rate: null, foreign_pending: false,
+  twd_pending: false, expense_type: 'shared', card_id: null, deleted_at: null, settled_on_spot: false,
+  is_sponsor: false, split_fill_currency: 'TWD', individual_member_id: null, payment_label: null, category_emoji_manual: false,
+  updated_by: null, twd_from_rate: false, note: null, category_emoji: '➕' };
+DEFAULTS.expenses = EXPENSE_DEFAULTS;
+DEFAULTS.expense_splits = { is_participating: true, split_amount: null, split_amount_foreign: null, split_pending: false };
+const STATEMENT_DEFAULTS: Row = { emoji: '✈️', currency: 'TWD', status: 'planned', owner_member_id: null, collab_enabled: false, cover_path: null, settlement_mode: 'direct',
   hub_member_id: null, payment_methods: null, cash_rate_twd: null, cash_rate_foreign: null, tone_seq: null };
 
 /** 整張表照新內容檢查一次；有錯就回資料庫會回的那個錯 */
@@ -197,6 +203,7 @@ function chain(table: string) {
   let liveOnly = false;
   const embed = (x: Row): Row => {
     const o = { ...x };
+    if (table === 'expenses' && !/\bexpense_splits\b/.test(cols)) delete o.expense_splits;
     if (table !== 'trips' || x.kind !== 'statement') return o;
     if (/\btrip_members\b/.test(cols)) o.trip_members = all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m }));
     if (/\bexpenses\(/.test(cols)) o.expenses = all('expenses').filter(e => e.trip_id === x.id && (!liveOnly || e.deleted_at == null))
@@ -282,7 +289,7 @@ function chain(table: string) {
       const arr = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[];
       const added: Record<string, unknown>[] = arr.map(r => ({
         id: `x${++seqId}`, created_at: new Date().toISOString(), ...(DEFAULTS[table] ?? {}),
-        ...(table === 'trips' ? { kind: 'trip', card_id: null, ...(r.kind === 'statement' ? STATEMENT_DEFAULTS : {}) } : {}), ...r }));
+        ...(table === 'trips' ? { kind: 'trip', card_id: null, ...(r.kind === 'statement' ? { ...STATEMENT_DEFAULTS, share_token: crypto.randomUUID() } : {}) } : {}), ...r }));
       dbError = violates(table, [...list(), ...added]);
       if (dbError) return [];
       list().push(...added);
@@ -314,6 +321,9 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const arr = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[];
+      dbError = violates(table, [...list().map(x => ({ ...x, ...arr.find(r => r.id === x.id) })),
+        ...arr.filter(r => !list().some(x => x.id === r.id))]);
+      if (dbError) return [];
       return arr.map(r => {
         const cur = list().find(x => x.id === r.id);
         if (cur) { Object.assign(cur, r); return cur; }
