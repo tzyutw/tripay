@@ -981,7 +981,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         {/* S-04-19／20 */}
         <div className="fld">
           <span className="lbl">這筆是</span>
-          {f.refund ? <p className="hint">退款，會從他要還的金額裡扣掉</p> : <div className="chips">
+          {f.refund ? <p className="hint">退款，會從要還的金額裡扣掉</p> : <div className="chips">
             <button className={`chip${f.sponsor ? ' on' : ''}`}
               onClick={() => setF(s => ({ ...(book ? pickCard(s, trip, book, s.cardId ?? null) : s), sponsor: !s.sponsor }))}>{book ? '不用還' : '贊助／回饋'}</button>
           </div>}

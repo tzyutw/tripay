@@ -34,6 +34,9 @@ import TermsPage from '@/pages/TermsPage';
 import PeoplePage from '@/pages/cards/PeoplePage';
 import CardsPage from '@/pages/cards/CardsPage';
 import BillsPage from '@/pages/cards/BillsPage';
+import MyCardsPage from '@/pages/cards/MyCardsPage';
+import InvitePage from '@/pages/cards/InvitePage';
+import PersonAccountPage from '@/pages/cards/PersonAccountPage';
 import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
@@ -72,6 +75,7 @@ interface ScreenDef {
 }
 const P2_ROUTES = [
   { path: '/settings', el: <SettingsPage /> }, { path: '/people', el: <PeoplePage /> },
+  { path: '/people/:id/account', el: <PersonAccountPage /> }, { path: '/my-cards', el: <MyCardsPage /> }, { path: '/card-invite/:code', el: <InvitePage /> },
   { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> }, { path: '/bills/import', el: <ImportPage /> },
   ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
 ];
@@ -114,6 +118,9 @@ const SCREENS: Record<string, ScreenDef> = {
   cards:  { route: '/cards',  routes: P2_ROUTES },
   bills:  { route: '/bills',  routes: P2_ROUTES },
   import: { route: '/bills/import', routes: P2_ROUTES },
+  mine:    { route: '/my-cards', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
+  account: { route: '/people/p-mei/account', routes: P2_ROUTES },
+  invite:  { route: '/card-invite/demo', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? 'st-c-main-2026-09'}`, routes: P2_ROUTES },
   /* 實作-L-4　「⋯」改成獨立頁面之後要能單獨量它 */
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },

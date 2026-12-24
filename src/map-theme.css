@@ -283,6 +283,14 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .stmtid .pd { flex: none; font-size: var(--fs-sub); color: var(--gr); font-variant-numeric: tabular-nums }
 
 /* S-12 匯入帳單 */
+/* 我的副卡、邀請 */
+.perrow .nm small { display: block; font-size: var(--fs-sub); font-weight: 400; color: var(--gr) }
+.inviteurl { margin: 6px 0 0; font-size: var(--fs-sub); overflow-wrap: anywhere; user-select: all }
+.mymonth { padding-bottom: 28px }
+.mymonth .sec { display: flex; justify-content: space-between }
+.mymonth .sec .money { color: inherit }
+.fld > .rowb > .mid, .gap .rowb > .mid { flex: 1; min-width: 0 }
+
 /* S-04 帳單版：哪張卡 */
 .cardchip .l4 { margin-left: 4px }
 

@@ -1,11 +1,14 @@
 /* 實作-C-3　量測靶的 supabase 樁：量版面不連網路，回傳形狀與真實查詢一致。
    這個檔要在任何畫面模組 evaluate 之前跑完，所以獨立成一個 import。 */
+import { myRpc } from './myCardsRows';
 import { settleTrip } from '@/lib/summary';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
 
 /* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
+const MY_RPC = ['my_card_books', 'person_link_state', 'create_person_invite', 'unlink_person', 'accept_person_invite', 'peek_person_invite'];
+const linkState = { linked: new URLSearchParams(location.search).get('linked') === '1' };
 const P2 = p2Rows(new URLSearchParams(location.search).get('p2'), !membersHaveEmoji);
 
 /* `?state=settled`：讓 S-05 走到「已結算、逐筆標記付清」那一態，
@@ -399,7 +402,7 @@ const stub = {
      原本斷言讀的是 `__HARNESS_FIXTURE__.trip`（＝`rows.trips[0]`，一律套用過
      `?state=`），所以 rpc 回原始 `trip` 的時候它照樣是 settled——
      那條斷言在量「別人」，不是在量分享頁拿到什麼。 */
-  rpc: (_fn: string, args?: { p_token?: string }) => isHang() ? hangForever() : isFailRead()
+  rpc: (fn: string, args?: { p_token?: string }) => MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : isFailRead()
     ? Promise.resolve(failResult('讀取') as unknown as { data: unknown; error: null })
     : Promise.resolve(recordRpc({
     /* 分享頁的 RPC 查不到 token 時回 null（get_shared_trip 的實際行為） */
@@ -420,7 +423,7 @@ const stub = {
     getUser: () => Promise.resolve({ data: { user: {
       id: 'u1', email: 'msziyu@gmail.com', user_metadata: { full_name: 'Rozi' },
     } }, error: null }),
-    getSession: () => Promise.resolve({ data: { session: { user: { id: 'u1' } } }, error: null }),
+    getSession: () => Promise.resolve({ data: { session: new URLSearchParams(location.search).get('inv') === 'anon' ? null : { user: { id: 'u1', email: 'mei@example.com' } } }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
     signOut: () => Promise.resolve({ error: null }),
     signInWithOAuth: () => Promise.resolve({ error: null }),
