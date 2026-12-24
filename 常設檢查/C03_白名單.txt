@@ -32,3 +32,4 @@ src/lib/cards*
 src/pages/cards/*
 src/test/harness/*
 src/types/database.ts
+常設檢查/lib/*
