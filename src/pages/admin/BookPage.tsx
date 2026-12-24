@@ -45,7 +45,8 @@ export function TripLine({ model, b }: { model: Model; b: Book }) {
 }
 
 export function TripsPage({ model }: { model: Model }) {
-  const list = sortForOverview(model.byKind.trip);
+  /* 只照看得到的「幾個問題」排；近期出錯幾次這裡不顯示，就不拿來排 */
+  const list = sortForOverview(model.byKind.trip.map(b => ({ ...b, anomalyCount: b.problemCount })));
   if (!list.length) return <None title="還沒有任何行程" />;
   return <><Sec title={`全部 ${list.length} 趟`} />{list.map(b => <TripLine key={b.trip.id} model={model} b={b} />)}</>;
 }
@@ -143,6 +144,11 @@ function RestoreDialog({ model, b, e, onClose }: { model: Model; b: Book; e: Del
         <div className="dlg" role="dialog" aria-modal="true" aria-label="救回來" style={{ overflowWrap: 'anywhere', width: 'min(394px, calc(100% - 36px))' }}>
           <p className="dlgt">救回「{e.title || '沒有品項名稱的那筆'}」？</p>
           <p className="dlgs">{amountOf(e, b).twd} 會回到{model.userName(b.trip.owner_id)}的「{b.trip.name}」。</p>
+          {!!e.lost_members?.length && (
+            <p className="dlgs" style={{ color: 'var(--out)' }}>
+              {e.lost_members.join('、')}後來被移出這一趟，救回來不會有{e.lost_members.length > 1 ? '他們' : '這個人'}的份，金額可能對不起來。
+            </p>
+          )}
           {settled && <p className="dlgs" style={{ color: 'var(--out)' }}>這趟已經結算過，救回來之後誰給誰多少會變，記得跟大家說一聲。</p>}
           <div className="dlgrow">
             <button className="btn qt" onClick={onClose}>取消</button>

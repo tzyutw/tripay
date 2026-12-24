@@ -124,6 +124,26 @@ create policy "client_error_log: self insert" on public.client_error_log
   for insert to authenticated
   with check (user_id = (select auth.uid()) and handled_at is null and handled_by is null);
 
+-- 還沒處理的不受筆數限制，不會被新的（已處理的）擠掉
+create or replace function public.admin_errors(
+  p_trip uuid default null, p_user uuid default null, p_limit int default 200)
+returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if not public.is_admin() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return coalesce((
+    with hit as (
+      select c.* from public.client_error_log c
+      where (p_trip is null or c.trip_id = p_trip)
+        and (p_user is null or c.user_id = p_user))
+    select jsonb_agg(to_jsonb(x) order by x.at desc, x.id desc) from (
+      (select * from hit order by at desc, id desc limit least(greatest(coalesce(p_limit, 200), 1), 1000))
+      union
+      (select * from hit where handled_at is null order by at desc, id desc limit 1000)
+    ) x), '[]'::jsonb);
+end $$;
+
 -- ── 4. 後台讀取：刪掉的帳、卡片、回報 ───────────────────────────────────────
 -- 另開一支、不改 admin_snapshot：舊版後台照樣能用。
 create or replace function public.admin_extras()
@@ -142,7 +162,17 @@ begin
                        where a.trip_id = e.trip_id and a.table_name = 'expenses' and a.row_id = e.id
                          and a.op = 'UPDATE' and a.old_row->>'deleted_at' is null
                          and a.new_row->>'deleted_at' is not null
-                       order by a.at desc, a.id desc limit 1))
+                       order by a.at desc, a.id desc limit 1),
+        -- 刪掉之後才被移出行程的人：分帳列跟著成員一起沒了，救回來也不會有他的份
+        'lost_members', (select jsonb_agg(distinct coalesce(
+                          (select m.old_row->>'name' from public.audit_log m
+                           where m.table_name = 'trip_members' and m.op = 'DELETE' and m.trip_id = e.trip_id
+                             and m.old_row->>'id' = a.old_row->>'member_id' limit 1), '有人'))
+                         from public.audit_log a
+                         where a.table_name = 'expense_splits' and a.op = 'DELETE' and a.expense_id = e.id
+                           and a.at >= e.deleted_at - interval '5 minutes'
+                           and not exists (select 1 from public.trip_members tm
+                                           where tm.id::text = a.old_row->>'member_id')))
       order by e.deleted_at desc)
       from public.expenses e where e.deleted_at is not null), '[]'::jsonb),
     'cards', coalesce((
@@ -150,7 +180,9 @@ begin
       from public.cards c), '[]'::jsonb),
     'reports', coalesce((
       select jsonb_agg(to_jsonb(r) order by r.at desc) from (
-        select * from public.user_reports order by at desc limit 500) r), '[]'::jsonb)
+        (select * from public.user_reports where handled_at is null order by at desc limit 500)
+        union
+        (select * from public.user_reports order by at desc limit 500)) r), '[]'::jsonb)
   );
 end $$;
 
@@ -208,4 +240,4 @@ notify pgrst, 'reload schema';
 --   drop table if exists public.user_reports;            -- 會刪掉已收到的回報，先匯出
 --   alter table public.client_error_log drop column if exists handled_at, drop column if exists handled_by;
 --     （drop column 會連帶拿掉上面那條政策，要重建 018 的 "client_error_log: self insert"）
---   admin_audit、audit_row_change 重跑 018 裡的定義即可。
+--   admin_audit、admin_errors、audit_row_change 重跑 018 裡的定義即可。

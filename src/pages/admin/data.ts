@@ -52,7 +52,11 @@ export interface ErrorRow {
   handled_at?: string | null;
 }
 
-export type DeletedExpense = ExpenseWithSplits & { deleted_by: string | null };
+export type DeletedExpense = ExpenseWithSplits & {
+  deleted_by: string | null;
+  /** 刪掉之後才被移出行程的人：他們的份已經不在了，救回來也不會有 */
+  lost_members?: string[] | null;
+};
 
 export interface ReportRow {
   id: string;
