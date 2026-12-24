@@ -281,3 +281,30 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .stmtid { display: flex; align-items: center; gap: 8px; margin: 0 14px; padding: 6px 0 10px }
 .stmtid .nm { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 600 }
 .stmtid .pd { flex: none; font-size: var(--fs-sub); color: var(--gr); font-variant-numeric: tabular-nums }
+
+/* S-12 匯入帳單 */
+.impmain { flex: 1 0 auto; padding-bottom: 14px }
+.impmain .txtitle { margin: 0; padding-top: 16px }
+.impmain .txsub { margin: 0; line-height: 1.55 }
+.impmain .mid { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.impmain .rowb .t { display: block; font-size: var(--fs-body) }
+.impmain .err.pad { padding: 0 14px }
+.impmain .warn { color: var(--out) }
+.impmain .exprow.dup .t, .impmain .exprow.dup .money, .impmain .stmtrow.off .t { color: var(--gr) }
+.impmain .cmp.ok { color: var(--btnfg) }
+.impmain .stmtrow .clearbtn { position: relative }
+.impmain .stmtrow .clearbtn::after { content: ''; position: absolute; inset: -9px -6px }
+.impmain .fieldrow select { flex: 1; min-width: 0; border: 0; background: none; height: 44px; font: inherit; font-size: var(--fs-input); color: inherit; text-align: right; text-align-last: right }
+.impmain .pastebox { width: 100%; min-height: 220px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: var(--r-base); background: var(--card, #fff); font: inherit; font-size: var(--fs-input); resize: vertical }
+.impmain .secret:not(:placeholder-shown) { -webkit-text-security: disc }
+.impmain .newp { display: flex; gap: 10px; align-items: center; margin-top: 10px }
+.impmain .newp .fieldrow { flex: 1; min-width: 0 }
+.impmain .newp .btn { flex: none; width: auto; padding-left: 14px; padding-right: 14px }
+.impmain .impedit, .impmain .twin { padding-bottom: 14px }
+.impmain .two { display: flex; gap: 8px; margin-top: 12px }
+.impmain .track { height: 4px; margin: 14px; border-radius: 4px; background: var(--ln); overflow: hidden }
+.impmain .track i { display: block; height: 100%; width: 0; background: var(--line); transition: width .25s }
+.filebtn { position: relative; cursor: pointer }
+.filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
+.filebtn:focus-within { outline: 2px solid var(--in); outline-offset: 2px }
+@media (prefers-reduced-motion: reduce) { .impmain .track i { transition: none } }

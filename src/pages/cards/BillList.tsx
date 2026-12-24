@@ -27,6 +27,7 @@ export default function BillList({ noMoney }: { noMoney?: boolean }) {
   );
   return (
     <div style={{ paddingBottom: 24 }}>
+      <div className="fld"><button className="addrow" onClick={() => navigate('/bills/import')}><Icon name="add" size={16} /> 匯入信用卡帳單</button></div>
       {!sts.length && <div className="empty"><p>{MSG_NO_BILL_T}</p><p>{MSG_NO_BILL_B}</p></div>}
       {ps.map(p => {
         const mine = sts.filter(s => s.card_id === p.id);

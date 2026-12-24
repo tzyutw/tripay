@@ -47,7 +47,7 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
     badges.push(<span className="pill gr" key="own">自己的</span>);
   }
   if (e.onSpot) badges.push(<span className="pill gr" key="spot">當場就清了</span>);
-  if (e.sponsor) badges.push(<span className="pill ind" key="spon">{t.bill ? '不用還' : '贊助回饋'}</span>);
+  if (e.sponsor) badges.push(<span className="pill ind" key="spon">{!t.bill ? '贊助回饋' : c.twdTotal < 0 ? '退款' : '不用還'}</span>);
 
   /* §5.4：整筆未定 → 橘紅左邊框＋「還沒填」，不再有「待補填」badge */
   const pend = c.twdPending;

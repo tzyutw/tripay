@@ -34,6 +34,7 @@ import TermsPage from '@/pages/TermsPage';
 import PeoplePage from '@/pages/cards/PeoplePage';
 import CardsPage from '@/pages/cards/CardsPage';
 import BillsPage from '@/pages/cards/BillsPage';
+import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
    先前是 `retry:false, gcTime:0`——快取等於不存在，
@@ -71,7 +72,7 @@ interface ScreenDef {
 }
 const P2_ROUTES = [
   { path: '/settings', el: <SettingsPage /> }, { path: '/people', el: <PeoplePage /> },
-  { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> },
+  { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> }, { path: '/bills/import', el: <ImportPage /> },
   ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
 ];
 const Q0 = new URLSearchParams(location.search);
@@ -112,6 +113,7 @@ const SCREENS: Record<string, ScreenDef> = {
   people: { route: '/people', routes: P2_ROUTES },
   cards:  { route: '/cards',  routes: P2_ROUTES },
   bills:  { route: '/bills',  routes: P2_ROUTES },
+  import: { route: '/bills/import', routes: P2_ROUTES },
   bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? 'st-c-main-2026-09'}`, routes: P2_ROUTES },
   /* 實作-L-4　「⋯」改成獨立頁面之後要能單獨量它 */
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },
