@@ -2,7 +2,7 @@
    表單本身與旅遊共用 ExpenseFormSheet，這裡只放帳單不一樣的部分。 */
 import type { FormState } from '@/components/ExpenseFormSheet';
 import type { Card, ExpenseWithSplits, Person, Trip, TripMember, TripWithMembers } from '@/types/database';
-import { ensureMembers, openStatement, primaryOf, subCardsOf, ymOf } from './cards';
+import { BILLED, ensureMembers, isBilled, openStatement, primaryOf, subCardsOf, ymOf } from './cards';
 import { periodFor } from './statement';
 
 export interface CardBook { cards: Card[]; people: Person[] }
@@ -13,10 +13,11 @@ export const noBill = (): TripWithMembers => ({ id: NO_BILL, kind: 'statement', 
 
 export const cardOf = (b: CardBook, id: string | null | undefined) => b.cards.find(c => c.id === id) ?? null;
 
-/** 這張卡的帳可以算在誰身上：主卡人＋所有副卡持卡人。那份帳單裡還沒有的人，先用通訊錄的編號，存檔時才補進去 */
+/** 這張卡的帳可以算在誰身上：主卡人＋所有副卡持卡人。表單裡一律用通訊錄的編號，
+ *  存檔時才換成那份帳單的成員：同一個人在每份帳單的編號不同，存到一半斷線、重開草稿都不能認錯人 */
 export function membersFor(trip: TripWithMembers, b: CardBook, cardId: string | null | undefined): TripMember[] {
   const c = cardOf(b, cardId), primary = c ? primaryOf(b.cards, c) : cardOf(b, trip.card_id);
-  const have = !primary || primary.id === trip.card_id ? [...trip.trip_members].sort((x, y) => x.sort_order - y.sort_order) : [];
+  const have = !primary || primary.id === trip.card_id ? [...trip.trip_members].sort((x, y) => x.sort_order - y.sort_order).map(m => ({ ...m, id: m.person_id ?? m.id })) : [];
   const ids = primary ? [primary, ...subCardsOf(b.cards, primary.id)].map(x => x.holder_person_id) : [];
   const add = [...new Set(ids)].filter(id => id && !have.some(m => m.person_id === id)).flatMap((id, i) => {
     const p = b.people.find(x => x.id === id);
@@ -36,6 +37,12 @@ export function pickCard(f: FormState, trip: TripWithMembers, b: CardBook, cardI
     single: c && memberOf(ms, c.holder_person_id), parts: ms.map(m => m.id), indiv: {}, partsOpen: false, onSpot: false };
 }
 
+/** 存好的一筆，把帳單的成員編號換成通訊錄的編號 */
+export function asPeople(e: ExpenseWithSplits, trip: TripWithMembers): ExpenseWithSplits {
+  const p = (id: string) => trip.trip_members.find(m => m.id === id)?.person_id ?? id;
+  return { ...e, payer_member_id: p(e.payer_member_id), individual_member_id: e.individual_member_id && p(e.individual_member_id), expense_splits: e.expense_splits.map(s => ({ ...s, member_id: p(s.member_id) })) };
+}
+
 /** 打開既有的一筆。退款在資料庫是負數，畫面上用正數加一句「這是退款」 */
 export function fromCardExpense(f: FormState, e: ExpenseWithSplits, trip: TripWithMembers, b: CardBook): FormState {
   const refund = e.is_sponsor && Number(e.twd_amount) < 0, free = e.is_sponsor && !refund;
@@ -48,26 +55,26 @@ export function fromCardExpense(f: FormState, e: ExpenseWithSplits, trip: TripWi
 }
 
 /** 記進哪個月。改既有的一筆時，日期和主卡都沒動就留在原本那份；
- *  匯入的帳照銀行帳單的月份放，消費日本來就可能不在那一期，改日期也不搬走 */
+ *  跟銀行帳單對過的照帳單的月份放，改日期也不搬走 */
 export function billFor(f: FormState, trip: TripWithMembers, b: CardBook, old: ExpenseWithSplits | null): { primary: Card; ym: string; stay: boolean } | null {
   const c = cardOf(b, f.cardId);
   if (!c || !f.date) return null;
   const primary = primaryOf(b.cards, c), here = trip.id !== NO_BILL && trip.card_id === primary.id ? ymOf(trip) : null;
   const ymOfDay = (d: string) => periodFor(primary.statement_day, d).ym;
-  if (here && old && (old.expense_date === f.date || ymOfDay(old.expense_date) !== here)) return { primary, ym: here, stay: true };
+  if (here && old && (old.expense_date === f.date || isBilled(old) || ymOfDay(old.expense_date) !== here)) return { primary, ym: here, stay: true };
   const ym = ymOfDay(f.date);
   return { primary, ym, stay: ym === here };
 }
 
 /** buildRows() 的結果改成帳單的存法 */
-export function toCardRows<R extends { row: Record<string, unknown>; splitRows: Record<string, unknown>[] }>(f: FormState, r: R): R {
+export function toCardRows<R extends { row: Record<string, unknown>; splitRows: Record<string, unknown>[] }>(f: FormState, r: R, old: ExpenseWithSplits | null): R {
   const free = f.sponsor && !f.refund, extra = free || Boolean(f.refund), twd = r.row.twd_amount as number | null;
   return {
     ...r,
     row: {
       ...r.row, card_id: f.cardId, foreign_amount: null, foreign_pending: true, exchange_rate: null, twd_from_rate: false,
       twd_amount: twd === null ? null : f.refund ? -Math.abs(twd) : Math.abs(twd),
-      payment_method: 'credit_card', payment_label: null, settled_on_spot: false, is_sponsor: extra, split_fill_currency: 'TWD',
+      payment_method: 'credit_card', payment_label: old && isBilled(old) ? BILLED : null, settled_on_spot: false, is_sponsor: extra, split_fill_currency: 'TWD',
       ...(extra ? { expense_type: 'shared', individual_member_id: null } : {}),
     },
     splitRows: free ? [{ member_id: f.payer, is_participating: true, split_amount: null, split_amount_foreign: null, split_pending: false }] : r.splitRows,
@@ -92,7 +99,7 @@ export async function placeRows<R extends { row: Record<string, unknown>; splitR
   };
   return {
     ...r,
-    row: { ...r.row, trip_id: st.id, payer_member_id: mid(r.row.payer_member_id), individual_member_id: mid(r.row.individual_member_id) },
+    row: { ...r.row, ...(to.stay ? {} : { payment_label: null }), trip_id: st.id, payer_member_id: mid(r.row.payer_member_id), individual_member_id: mid(r.row.individual_member_id) },
     splitRows: r.splitRows.map(s => ({ ...s, member_id: mid(s.member_id) })),
   };
 }

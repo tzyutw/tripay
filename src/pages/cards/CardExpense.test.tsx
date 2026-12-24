@@ -111,6 +111,25 @@ describe('新的一筆', () => {
   });
 });
 
+describe('存到一半斷線又關掉', () => {
+  it('新加的持卡人已經補進帳單、帳還沒寫進去：重開之後還是只算他', async () => {
+    await go(`/trips/${SEP}`, () => {
+      rows().people.push({ ...rows().people[0], id: 'p-new', name: '阿新', emoji: '' });
+      rows().cards.push({ ...rows().cards.find(c => c.id === 'c-mei')!, id: 'c-new', last4: '7777', nickname: '阿新的副卡', holder_person_id: 'p-new' });
+    });
+    const before = await owes('2026-09');
+    await add(/7777/, '2026-09-10', '900');
+    const db = stub() as unknown as { from: (t: string) => Record<string, unknown> }, from = db.from;
+    db.from = t => { const c = from(t); if (t === 'expenses') c.insert = () => { throw new Error('Failed to fetch'); }; return c; };
+    press('記下來'); await waitFor(() => expect(rows().trip_members.some(m => m.trip_id === SEP && m.person_id === 'p-new')).toBe(true));
+    await waitFor(() => expect(btn('記下來')).toBeEnabled()); db.from = from;
+    press('關閉'); await saved(); press(/^記一筆$/); await form();
+    expect(btn(/^阿?\s*阿新$/)).toHaveClass('on');
+    press('記下來'); await saved();
+    expect(await owes('2026-09')).toEqual({ ...before, 阿新: 900 });
+  });
+});
+
 describe('改既有的一筆', () => {
   const COLS = ['trip_id', 'card_id', 'payer_member_id', 'individual_member_id', 'twd_amount', 'twd_pending', 'expense_type', 'is_sponsor', 'expense_date', 'settled_on_spot', 'title'];
   const pic = (id: string) => ({ e: COLS.map(k => (rows().expenses.find(e => e.id === id) as unknown as Record<string, unknown>)[k]), s: rows().expense_splits.filter(s => s.expense_id === id).map(s => [s.member_id, s.split_amount, s.is_participating]) });
@@ -144,6 +163,12 @@ describe('改既有的一筆', () => {
     await waitFor(() => expect(screen.getByLabelText('花費')).toHaveValue('星巴克'));
     type('花費', '改過'); press('記下來'); await saved();
     expect(live().find(e => e.title === '改過')!.trip_id).toBe(SEP);
+  });
+  it('匯入的帳改日期：留在銀行那一期', async () => {
+    await go(`/trips/${SEP}?expense=e-sb`, () => imported({ payment_label: '帳單' })); await form();
+    await waitFor(() => expect(screen.getByLabelText('花費')).toHaveValue('星巴克'));
+    type('記在', '2026-08-10'); expect(text()).toContain('記在9月帳單'); press('記下來'); await saved();
+    expect(live().find(x => x.id === 'e-sb')).toMatchObject({ trip_id: SEP, payment_label: '帳單', expense_date: '2026-08-10' });
   });
   it('手動記的改了日期，搬到對的月份，人也跟著換', async () => {
     await go(`/trips/${SEP}?expense=e-sb`); await form();

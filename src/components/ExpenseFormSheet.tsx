@@ -51,7 +51,7 @@ import { useInlineEdit } from '@/components/shared/useInlineEdit';
 import Avatar from '@/components/shared/Avatar';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
 import { fetchCards, fetchPeople, isClosed, primaryCards, refreshCards, subCardsOf, useStatements, ymOf } from '@/lib/cards';
-import { billFor, everyone, fromCardExpense, membersFor, NO_BILL, noBill, pickCard, placeRows, toCardRows, type CardBook } from '@/lib/cardExpense';
+import { asPeople, billFor, everyone, fromCardExpense, membersFor, NO_BILL, noBill, pickCard, placeRows, toCardRows, type CardBook } from '@/lib/cardExpense';
 import { billName, periodFor } from '@/lib/statement';
 import type {
   TripWithMembers, ExpenseWithSplits, ExpenseType, PaymentMethod, SplitFillCurrency,
@@ -532,8 +532,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
   useEffect(() => {
     if (!loaded) return;
-    const g = fromExpense(loaded, base);
-    setF(book ? fromCardExpense(g, loaded, trip, book) : g);
+    setF(book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members), loaded, trip, book) : fromExpense(loaded, base));
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const latest = useRef(f);
@@ -608,7 +607,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error('未登入');
         const r = buildRows(f, trip, members, { tripId, userId: user.id });
-        return book ? placeRows(toCardRows(f, r), f, trip, book, loaded ?? null) : r;
+        return book ? placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null) : r;
       };
       const sent = snapshot(f);
       if (!isEdit) {
@@ -955,6 +954,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           {f.kind === 'single' && (
             <div style={{ marginTop: 10 }}>
               <span className="lbl">算誰的？</span>
+              {book && errors.parts && !f.single && <p className="err">先選這筆算誰的</p>}
               <div className="chips">
                 {members.map(m => (
                   <button key={m.id} className={`chip${f.single === m.id ? ' on' : ''}`}

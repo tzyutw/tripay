@@ -1,5 +1,5 @@
 /* 讀出來的明細要怎麼記：哪一段是誰的、哪些記過了、哪些旅遊已經算過。全部是純計算，寫入在 write.ts。 */
-import { primaryOf, ymOf, isClosed, type Statement } from '@/lib/cards';
+import { isBilled, primaryOf, ymOf, isClosed, type Statement } from '@/lib/cards';
 import type { Card, Expense, Person, Trip, TripMember } from '@/types/database';
 import { fullDate, toSections, type BillMonth, type Ev, type RowEv, type Section } from './engine';
 
@@ -76,28 +76,24 @@ export function cardFor(s: Pick<ImportSection, 'who'>, last4: string, cards: Car
   return subs.find(c => c.holder_person_id === s.who) ?? null;
 }
 
-/** 匯入記的帳，id 是第 8 版的 uuid（一般手動記的是第 4 版），之後才分得出是帳單上來的還是手動記的 */
-export const importId = () => { const u = crypto.randomUUID(); return `${u.slice(0, 14)}8${u.slice(15)}`; };
-export const isImported = (id: string) => /^.{14}8/.test(id) && id.length === 36;
-
-export type Mark = { kind: 'dup'; ym: string } | { kind: 'move'; expenseId: string };
+export type Mark = { kind: 'dup'; ym: string; expenseId: string } | { kind: 'move'; expenseId: string };
 /** 記過的：同一張卡（或同一個人的別張卡，手動記的人常選錯卡、沒填末四碼）、同一天、同金額算同一筆，一筆只抵一筆。
  *  記在別的月份的（手動記的照消費日放）要搬過來；那個月結算過就不動它，當成記過。
- *  別的月份的帳單匯入進來的不算：那是另一期帳單上的另一筆，搬走會讓那個月少一筆。 */
+ *  別的月份已經跟帳單對過的不算：那是另一期帳單上的另一筆（例如分期每期都印原本的消費日），搬走會讓那個月少一筆。 */
 export function markRows(secs: ImportSection[], ym: string, cards: Card[], primaryId: string, sts: Statement[]): Map<number, Mark> {
   const pool = sts.filter(s => s.card_id === primaryId)
     .sort((a, b) => Number(ymOf(b) === ym) - Number(ymOf(a) === ym))   // 先抵同一個月的
     .flatMap(s => s.expenses.map(e => ({ e, here: ymOf(s) === ym, closed: isClosed(s), ym: ymOf(s) })))
-    .filter(p => p.here || !isImported(p.e.id));
+    .filter(p => p.here || !isBilled(p.e));
   const out = new Map<number, Mark>();
-  const holder = (id: string | null) => cards.find(c => c.id === id)?.holder_person_id;
+  const holder = (id: string | null) => cards.find(c => c.id === id)?.holder_person_id, last4 = (id: string | null) => cards.find(c => c.id === id)?.last4;
   for (const exact of [true, false]) for (const s of secs) if (s.on) for (const r of s.rows) {
     if (out.has(r.id)) continue;
     const c = cardFor(s, r.last4, cards, primaryId), date = fullDate(r.date, bmOf(ym));
-    const i = pool.findIndex(p => (exact ? p.e.card_id === c?.id : p.e.card_id !== primaryId && holder(p.e.card_id) === s.who) && p.e.expense_date === date && Number(p.e.twd_amount) === r.amt);
+    const i = pool.findIndex(p => (exact ? p.e.card_id === c?.id : p.e.card_id !== primaryId && holder(p.e.card_id) === s.who && (!isBilled(p.e) || !r.last4 || !last4(p.e.card_id))) && p.e.expense_date === date && Number(p.e.twd_amount) === r.amt);
     if (i < 0) continue;
     const [p] = pool.splice(i, 1);
-    out.set(r.id, p.here || p.closed ? { kind: 'dup', ym: p.ym } : { kind: 'move', expenseId: p.e.id });
+    out.set(r.id, p.here || p.closed ? { kind: 'dup', ym: p.ym, expenseId: p.e.id } : { kind: 'move', expenseId: p.e.id });
   }
   return out;
 }
@@ -107,7 +103,7 @@ export function importedElsewhere(secs: ImportSection[], ym: string, cards: Card
   const rows = secs.flatMap(s => s.on ? s.rows.map(r => `${s.who}|${fullDate(r.date, bmOf(ym))}|${r.amt}`) : []);
   const best = sts.filter(s => s.card_id === primaryId && ymOf(s) !== ym).map(s => {
     const left = rows.slice();
-    const n = s.expenses.filter(e => { if (!isImported(e.id)) return false; const i = left.indexOf(`${cards.find(c => c.id === e.card_id)?.holder_person_id}|${e.expense_date}|${Number(e.twd_amount)}`); if (i < 0) return false; left.splice(i, 1); return true; }).length;
+    const n = s.expenses.filter(e => { if (!isBilled(e)) return false; const i = left.indexOf(`${cards.find(c => c.id === e.card_id)?.holder_person_id}|${e.expense_date}|${Number(e.twd_amount)}`); if (i < 0) return false; left.splice(i, 1); return true; }).length;
     return { ym: ymOf(s), n };
   }).sort((a, b) => b.n - a.n)[0];
   return best?.n ? best : null;

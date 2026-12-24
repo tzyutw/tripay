@@ -2,13 +2,13 @@
    每一步都先看資料庫現在有什麼，已經有的不再加。 */
 import { supabase } from '@/lib/supabaseClient';
 import {
-  ensureMembers, fetchCards, fetchPeople, fetchStatements, isClosed, moveExpenses, openStatement, primaryOf, ymOf,
+  BILLED, ensureMembers, fetchCards, isBilled, fetchPeople, fetchStatements, isClosed, moveExpenses, openStatement, primaryOf, ymOf,
 } from '@/lib/cards';
 import { splitId } from '@/lib/expenseDraft';
 import { emojiForTitle } from '@/lib/titleEmoji';
 import type { Person } from '@/types/database';
 import { fullDate } from './engine';
-import { bmOf, cardFor, importId, markRows, NEW, type ImportSection } from './plan';
+import { bmOf, cardFor, markRows, NEW, type ImportSection } from './plan';
 
 export interface ImportInput {
   secs: ImportSection[];
@@ -79,7 +79,7 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
   for (const s of real) for (const r of s.rows) {
     const m = marks.get(r.id);
     if (m) { if (m.kind === 'dup') dup++; continue; }
-    const id = importId(), who = mem.get(s.who) as string, amt = r.amt as number, trip = counted.get(r.id);
+    const id = crypto.randomUUID(), who = mem.get(s.who) as string, amt = r.amt as number, trip = counted.get(r.id);
     /* 結算只收「共同項」的負數，所以退款跟贊助用同一種記法：負的、只算在持卡人身上，他要還的就少那麼多 */
     const refund = amt < 0, title = r.name || '沒讀到店名';
     add.push({
@@ -87,7 +87,7 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
         id, trip_id: st.id, card_id: (cardFor(s, r.last4, cards, primaryId))!.id, created_by: user.id,
         payer_member_id: payer, title, category_emoji: emojiForTitle(title), category_emoji_manual: false,
         expense_date: fullDate(r.date, bmOf(ym)), foreign_amount: null, twd_amount: amt, foreign_pending: true, twd_pending: false,
-        twd_from_rate: false, exchange_rate: null, payment_method: 'credit_card', payment_label: null, expense_type: 'shared',
+        twd_from_rate: false, exchange_rate: null, payment_method: 'credit_card', payment_label: BILLED, expense_type: 'shared',
         deleted_at: new Date().toISOString(), individual_member_id: trip || refund ? null : who, split_fill_currency: 'TWD', settled_on_spot: false, is_sponsor: Boolean(trip) || refund,
         note: trip ? `旅遊「${trip}」算過了`.slice(0, 200) : null,
       },
@@ -106,5 +106,10 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
   const ids = new Set([...marks.values()].flatMap(m => m.kind === 'move' ? [m.expenseId] : []));
   const list = sts.flatMap(s => s.expenses.filter(e => ids.has(e.id)));
   if (list.length) await moveExpenses(list, st, new Map(sts.flatMap(s => s.trip_members.map(m => [m.id, m.person_id] as [string, string | null]))), people);
+
+  // 6. 手動記過、這次對上的，記下「對過了」，之後匯入別期就不會再搬它
+  const here = new Set([...marks.values()].flatMap(m => m.kind === 'move' || m.ym === ym ? [m.expenseId] : []));
+  const done = sts.flatMap(s => s.expenses.filter(e => here.has(e.id) && !isBilled(e)).map(e => e.id));
+  if (done.length) rowsOf(await supabase.from('expenses').update({ payment_label: BILLED }).in('id', done).select(), done.length, '記下對過的帳');
   return { tripId: st.id, added: add.length, dup, moved: list.length };
 }

@@ -11,7 +11,7 @@ import { deriveDisplayStatus } from './deriveStatus';
 import { settlementView } from './settlementView';
 import { settleTrip, tripSummary } from './summary';
 import { billName, periodFor, periodOfYm, ymOfStatementEnd } from './statement';
-import type { Card, ExpenseWithSplits, Person, SettlementItem, Trip, TripMember } from '@/types/database';
+import type { Expense, Card, ExpenseWithSplits, Person, SettlementItem, Trip, TripMember } from '@/types/database';
 
 type BillSettlement = { status: string; created_at: string; settlement_items: SettlementItem[] };
 export type Statement = Trip & { trip_members: TripMember[]; expenses: ExpenseWithSplits[]; settlements?: BillSettlement[] };
@@ -88,6 +88,10 @@ export const subCardsOf = (cards: Card[], id: string) => cards.filter(c => c.par
 export const primaryOf = (cards: Card[], c: Card): Card => cards.find(x => x.id === c.parent_card_id) ?? c;
 /** 結算過（含封存）的月份，錢可能已經收了，不自動改它 */
 export const isClosed = (s: Pick<Trip, 'status'>) => s.status === 'settled' || s.status === 'archived';
+/** 跟銀行帳單對過的帳（匯入的，或手動記過、匯入時對上的）。它留在那一期帳單，不再依消費日搬動。
+ *  記在 payment_label：帳單的帳不選支付方式，這欄本來就空著 */
+export const BILLED = '帳單';
+export const isBilled = (e: Pick<Expense, 'payment_label'>) => e.payment_label === BILLED;
 export const ymOf = (s: Pick<Trip, 'end_date'>) => ymOfStatementEnd(s.end_date);
 
 /** 帳單列表的一列：這個月總共多少、誰還要還多少。
