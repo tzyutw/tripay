@@ -3127,7 +3127,7 @@ function expenseRow(e, c, S, opts) {
   const parts0 = e.parts || [];
   const cantSplit = !pend && parts0.length > 0 && parts0.every(id => c.shares[id] == null);
   const rowHtml = `<${tag} class="exprow${pend || cantSplit ? ' pend' : ''}"${attr}>
-    <span class="ic">${e.emoji}</span>
+    <span class="ic">${e.emoji === '➕' ? ic('add',20) : e.emoji}</span>
     <span class="mid"><span class="t">${esc(e.title)}</span>
       <span class="s">${payer ? `<span class="mtag">${avatarHTML(payer, t.members.indexOf(payer), 20)}<span class="trunc">${esc(payer.name)}</span></span>` : ''} ${badges.join(' ')}</span></span>
     <span class="a">${amt}</span></${tag}>`;
@@ -3143,18 +3143,14 @@ function renderS03() {
      `.hero` 本身高度固定（iOS 網址列伸縮時才不會跳）。漸層畫在 wrapper 上，
      一路蓋滿安全區，所以沒有接縫。 */
   /* Phase 2 A：帳單不套旅遊封面色調，頂列改用純色列（.bar ＋ .ic2）。 */
-  let h = t.kind === 'statement' ? stmtHeader(t) : `<div class="stickbar"><div class="stickin"><button class="ic2" aria-label="返回">${ic('back',20)}</button>
-    <span class="navttl" aria-hidden="true">${esc(t.name)}</span><button class="ic2 s03more" aria-label="更多">${ic('more',20)}</button></div></div>` + b('S-03-1', `<div class="herowrap">
-    <div class="hero ${placeOf(t) ? 'mapped' : 'plain'}">
-    ${placeOf(t) ? `<div class="mapbg">${tripMap(t, 146, { cx:250, cy:104, zoom:1.6, pb:8, avoid:[[0,0,390,66]] })}</div>` : ''}
-    <div class="${placeOf(t) ? 'over' : ''}">
-    <div class="navrow">
+  let h = t.kind === 'statement' ? stmtHeader(t) : `<div class="covbar pinned">
       ${b('S-03-2', `<button class="ic2" aria-label="返回">${ic('back',20)}</button>`)}
-      <div class="plate">${b('S-03-7', `<div class="tt">${esc(t.name)}</div>`)}
+      <div class="covttl">${b('S-03-7', `<div class="tt">${esc(t.name)}</div>`)}
     ${b('S-03-8', `<div class="dt tnum">${dateRange(t.start, t.end)}</div>`)}</div>
       ${b('S-03-31', `<button class="ic2" id="s03morebtn" aria-label="更多">${ic('more',20)}</button>`)}
-    </div>
-    </div>
+    </div>` + b('S-03-1', `<div class="herowrap">
+    <div class="hero ${placeOf(t) ? 'mapped' : 'plain'}">
+    ${placeOf(t) ? tripMap(t, 88, { cx:250, cy:50, zoom:1.6, refs:false }) : ''}
     </div>
   </div>`);
 
@@ -3168,7 +3164,7 @@ function renderS03() {
     h += `<div id="s03settlepane"></div>`;
     if (t.kind !== 'statement') h += s03MoreSheet(st);
     h += `<div id="s03toast"></div>`;
-    $('#scr-s03').innerHTML = h; watchStick();
+    $('#scr-s03').innerHTML = h;
     renderS05(); syncSettlePane();
     document.querySelectorAll('#s03rig button').forEach(x => x.classList.toggle('on', x.dataset.st === st));
     return;
@@ -3247,7 +3243,7 @@ function renderS03() {
   else if (st !== 'settled')
     h += b('S-03-22', `<div class="btnrow sticky"><button class="btn" id="s03add">${ic('add',16)} 記一筆</button></div>`);
   h += `<div id="s03toast"></div>`;
-  $('#scr-s03').innerHTML = h; watchStick();
+  $('#scr-s03').innerHTML = h;
   renderS03More();
   document.querySelectorAll('#s03rig button').forEach(x => x.classList.toggle('on', x.dataset.st === st));
 }
@@ -3280,15 +3276,6 @@ function s03MoreSheet(st) {
     <div style="padding:6px 14px 0">${body}</div>`);
 }
 /** S-03-31／32 的獨立畫面。與 S-03 同一份 s03MoreSheet()，只是畫在自己的容器裡。 */
-/* 捲過封皮的標題牌之後，上緣淡入「返回・行程名・更多」。封皮不變形，內容才不會跳（Rozi 2026-12-24） */
-let stickIO = null;
-function watchStick() {
-  if (stickIO) stickIO.disconnect();
-  const pl = document.querySelector('#scr-s03 .plate'), bar = document.querySelector('#scr-s03 .stickin');
-  if (!pl || !bar || typeof IntersectionObserver === 'undefined') return;
-  stickIO = new IntersectionObserver(([e]) => bar.classList.toggle('on', !e.isIntersecting && e.boundingClientRect.bottom < 0));
-  stickIO.observe(pl);
-}
 function renderS03More() {
   const el = $('#scr-s03more');
   if (el) el.innerHTML = s03MoreSheet(statusOf(tripOf(store.s03Trip)));
@@ -3900,7 +3887,7 @@ function nmText(t, id) { const m = t.members.find(x => x.id === id) || {}; retur
 /* ═══ 批二的編號清單 ═══ */
 Object.assign(INDEX, {
   s03: [
-    ['S-03-1','封皮','st','<b>改（2026-12-23／24）</b>：目的地地圖＋標題牌＋每天一站的路線。往下捲過標題牌後，上緣另外淡入「返回・行程名・更多」，封皮不變形、內容不跳'],
+    ['S-03-1','封皮','st','<b>改（2026-12-24）</b>：標題列自己一條白底，不疊在地圖上；下面是目的地地圖＋每天一站的路線。往下捲時標題列留在上緣，不切換成另一條'],
     ['S-03-2','返回','st','回首頁。<b>改（#28-4）</b>：拿掉「返回」二字只留 icon——返回永遠在左上角、永遠是同一顆，第一次點過就記住；文字在深色 hero 上還會跟行程標題爭視線。<code>aria-label="返回"</code> 保留，可點區維持 ≥44×44'],
     ['S-03-3','編輯行程','op','開 S-02b。<b>改（#28-6b）</b>：從 hero 右上的 icon 排<b>移進 ⋯ 選單</b>，編號不變。封存態不出現（封存＝預設只讀）'],
     ['S-03-4','複製行程','op','以這趟為範本開新行程。<b>改（#28-6b）</b>：<b>移進 ⋯ 選單</b>，文案改「複製成新的一趟」——它產出的是一趟新行程，屬於首頁層級，不該跟這趟的動作並排'],
@@ -4332,13 +4319,12 @@ function renderS06() {
 
   /* Phase 2 A：帳單不套旅遊封面色調，改純色 */
 const pm6 = placeOf(t);
-  let h = b('S-06-1', `<div class="hero ${pm6 ? 'mapped' : 'plain'}"${t.kind === 'statement' ? ' style="background:var(--tint)!important"' : ''}>
-    ${pm6 ? `<div class="mapbg">${tripMap(t, 146, { cx:250, cy:104, zoom:1.6, pb:8, avoid:[[0,0,390,66]] })}</div>` : ''}
-    <div class="${pm6 ? 'over' : ''}">
-    ${b('S-06-2', `<span style="position:absolute;top:12px;right:14px"><span class="stamp">朋友檢視</span></span>`)}
-    ${b('S-06-3', `<div class="plate"><div class="tt">${esc(t.name)}</div>
-      <div class="dt">${dateRange(t.start, t.end)}</div></div>`)}
-    </div>
+  let h = `<div class="covbar">
+      <div class="covttl">${b('S-06-3', `<div class="tt">${esc(t.name)}</div>
+      <div class="dt">${dateRange(t.start, t.end)}</div>`)}</div>
+      ${b('S-06-2', `<span class="stamp">朋友檢視</span>`)}
+    </div>` + b('S-06-1', `<div class="hero ${pm6 ? 'mapped' : 'plain'}"${t.kind === 'statement' ? ' style="background:var(--tint)!important"' : ''}>
+    ${pm6 ? tripMap(t, 88, { cx:250, cy:50, zoom:1.6, refs:false }) : ''}
   </div>`);
 
   // #29-10 與 S-03-9／S-03-27 共用 statCard()。人均取消——每人分擔列已經取代它，
@@ -4923,7 +4909,7 @@ const fmt$ = v => (v < 0 ? '−' : '') + '$ ' + Math.abs(v).toLocaleString();
 function importRowHTML(r) {
   const c = cardOf(r.cardId);
   const pills = [r.dupOf ? '<span class="pill gr">已經記過</span>' : '', r.amount < 0 ? '<span class="pill gr">退款</span>' : ''].join(' ');
-  return `<div class="exprow"><span class="ic">${emojiForTitle(r.title)}</span>
+  return `<div class="exprow"><span class="ic">${emojiForTitle(r.title) === '➕' ? ic('add',20) : emojiForTitle(r.title)}</span>
     <span class="mid"><span class="t">${esc(r.title)}</span>
       <span class="s"><span class="mtag">${personAvatar(c.holderId, 20)}<span class="trunc">${md(r.date)} · ${esc(c.nickname)}</span></span> ${pills}</span></span>
     <span class="a"><span class="money">${fmt$(r.amount)}</span></span></div>`;
@@ -5149,15 +5135,12 @@ html.dev,html.dev body{background:#fff!important}
 /* 行程頁、分享頁封皮 */
 .ui .herowrap,.ui .hero{background:var(--sea)!important}
 .ui .hero.mapped{padding:0;overflow:hidden}
-.ui .hero.mapped .mapbg{position:absolute;left:0;right:0;top:0;height:146px}
-.ui .hero.mapped .over{position:relative;height:146px;padding:12px 14px 0;box-sizing:border-box;pointer-events:none}
-.ui .hero.mapped .over button{pointer-events:auto}
 .ui .hero.mapped .ic2{background:rgba(255,255,255,.82)}
 .ui .plate{display:inline-block;max-width:calc(100% - 28px);background:#fff;border-radius:var(--r-base);padding:7px 14px 9px;box-sizing:border-box}
 .ui .plate .tt{font-size:var(--fs-title)!important;line-height:1.3;overflow-wrap:anywhere;color:var(--ink2)}
 .ui .plate .dt{margin-top:1px;font-size:var(--fs-sub);color:var(--gr)!important}
 .ui .hero.mapped .pv-strip,.ui .hero.plain .pv-strip{margin:0;padding:14px 14px 8px;background:var(--tint)}
-.ui .hero.mapped .mapsvg{height:146px}
+.ui .hero.mapped .mapsvg{height:88px}
 .ui .hero.plain{padding:12px 0 0}.ui .hero.plain .navrow,.ui .hero.plain .plate{margin-left:14px;margin-right:14px}.ui .hero.plain .plate{margin-bottom:14px}
 .pv-strip .lb{font-size:12px}
 .pv-strip .lb b{color:var(--wi)}
@@ -5265,10 +5248,8 @@ html.dev,html.dev body{background:#fff!important}
 .ui .hero .navrow>.plate{flex:0 1 auto;margin:0 auto 0 0;max-width:none;min-width:0;padding:4px 12px 5px}
 .ui .hero.plain .navrow{padding-bottom:12px}
 .ui .plate .tt{font-size:17px!important;line-height:1.35}
-.ui .hero.mapped .over{padding-top:10px}
 .ui .hero.mapped .pv-strip,.ui .hero.plain .pv-strip{padding:11px 14px 5px}
 .ui .hero .pv-strip .lb{margin-top:3px;line-height:16px}
-.ui .hero.mapped .over>.b>.plate{max-width:calc(100% - 84px)}
 .ui .formmap>.b{top:20px}
 .ui .dprow button{height:54px}.ui .dprow i{margin:12px 0 7px}.ui .dprow button.on i{margin:9px 0 4px}.ui .dprow button::before{top:17px}
 .ui .statcard .tot{padding:10px 14px 0}
@@ -5334,7 +5315,7 @@ html[data-pal="m"] .ui{--sea:#E1F4F6;--grid:#E1F4F6;--coast:#8CC6CD;--tint:#fff;
 html[data-pal="s"] .ui{--sea:#E6F4FD;--grid:#E6F4FD;--coast:#A9D6F0;--tint:#fff;--w:#1870A6;--wi:#1870A6;--ink2:#22323D;--gr:#5E707C;--md:#4B5D69;--ln:#E9F0F5;--fl:#CDDEE9;--pl:#E1EDF5;--pin:#F2A31B;--now:#F2A31B;--halo:rgba(242,163,27,.2);--line:#84C3E8;--btn:#D0EBFC;--btnfg:#0C4F78;--out:#C2453A;--in:#1F7D55;}
 /* 變輕：字重降一級、線變細變淡、實心深色塊改淡底深字、地圖往下淡出 */
 html.lite .ui *{font-weight:400!important}
-html.lite .ui :is(.nm,.tt,h1,h2,h3,.btn,.ttl,.navttl,.s00logo,.famt,.clearbtn,.fnode,.gbtn,.unsettled,.unsettled *),html.lite .ui .seg button.on,html.lite .ui .exprow .t,html.lite .ui .exprow .a,html.lite .ui .exprow .a *,html.lite .ui .tot b,html.lite .ui .tot b *,html.lite .ui .tot>span:first-child,html.lite .ui .famt *,html.lite .ui .perrow .am *,html.lite .ui .chip.on,html.lite .ui .chip.on *,html.lite .ui .btn *,html.lite .ui .sec.rt-stn,html.lite .ui svg.mapsvg text,html.lite .ui .dprow button.on,html.lite .ui .dprow button.on *,html.lite .ui .plate p:first-child,html.lite .ui .hint button,html.lite .ui .hint a{font-weight:500!important}
+html.lite .ui :is(.nm,.tt,h1,h2,h3,.btn,.ttl,.s00logo,.famt,.clearbtn,.fnode,.gbtn,.unsettled,.unsettled *),html.lite .ui .seg button.on,html.lite .ui .exprow .t,html.lite .ui .exprow .a,html.lite .ui .exprow .a *,html.lite .ui .tot b,html.lite .ui .tot b *,html.lite .ui .tot>span:first-child,html.lite .ui .famt *,html.lite .ui .perrow .am *,html.lite .ui .chip.on,html.lite .ui .chip.on *,html.lite .ui .btn *,html.lite .ui .sec.rt-stn,html.lite .ui svg.mapsvg text,html.lite .ui .dprow button.on,html.lite .ui .dprow button.on *,html.lite .ui .plate p:first-child,html.lite .ui .hint button,html.lite .ui .hint a{font-weight:500!important}
 L{color:var(--ink2)!important}
 html.lite .ui .statcard .tot b{font-size:var(--fs-money-lg);letter-spacing:-.01em}
 html.lite .ui .btn:not(.gh):not(.qt):not(.dg){background:var(--btn)!important;color:var(--btnfg)!important}
@@ -5351,7 +5332,7 @@ html.lite .ui .mapsvg{background:none}
 html.lite .ui .homemap,html.lite .ui .herowrap,html.lite .ui .hero,html.lite .ui .placemap,html.lite .ui .formmap,html.lite .ui .donemap,html.lite .ui .s00wrap{background:#fff!important}
 html.lite .ui .mapsvg{background:var(--sea)}
 html.lite .ui .homemap .mapsvg{-webkit-mask-image:linear-gradient(#000 91%,transparent);mask-image:linear-gradient(#000 91%,transparent)}
-html.lite .ui .mapbg .mapsvg,html.lite .ui .placemap .mapsvg,html.lite .ui .formmap .mapsvg{-webkit-mask-image:linear-gradient(#000 84%,transparent);mask-image:linear-gradient(#000 84%,transparent)}
+html.lite .ui .hero.mapped .mapsvg,html.lite .ui .placemap .mapsvg,html.lite .ui .formmap .mapsvg{-webkit-mask-image:linear-gradient(#000 84%,transparent);mask-image:linear-gradient(#000 84%,transparent)}
 html.lite .ui .s00map .mapsvg{-webkit-mask-image:linear-gradient(transparent,#000 24%);mask-image:linear-gradient(transparent,#000 24%)}
 html.lite .ui .mapsvg path[stroke="var(--w)"],html.lite .ui .flow path{stroke:var(--line);stroke-width:1.75}
 html.lite .ui .mapsvg circle[stroke]{stroke:var(--line);stroke-width:2.5}
@@ -5379,14 +5360,15 @@ html.lite .ui .chip.on,html.lite .ui .chip.on *,html.lite .ui .exprow .a,html.li
 html.lite .ui .clearbtn{border-color:var(--w)!important}
 html.lite .ui .curswitch .seg button:not(.on){color:var(--gr)!important;opacity:1}
 /* 手機試用後的三處修改（Rozi 2026-12-24） */
-.ui .stickbar{position:sticky;top:0;height:0;z-index:20}
-.ui .stickin{position:absolute;top:0;left:0;right:0;height:56px;padding:var(--sat) 14px 0;box-sizing:content-box;display:flex;align-items:center;justify-content:space-between;gap:10px;
-  background:#fff;border-bottom:1px solid var(--ln);opacity:0;visibility:hidden;transition:opacity .16s ease,visibility .16s;--ic2-bg:rgba(0,0,0,.05);--ic2-fg:var(--ink2)}
-.ui .stickin.on{opacity:1;visibility:visible}
-.ui .stickin .navttl{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-strong);font-weight:500}
+.ui .covbar{display:flex;align-items:center;gap:12px;padding:calc(6px + var(--sat)) 14px 7px;background:#fff;border-bottom:1px solid var(--ln);--ic2-bg:rgba(0,0,0,.05);--ic2-fg:var(--ink2)}
+.ui .covbar.pinned{position:sticky;top:0;z-index:20}
+.ui .covttl{flex:1;min-width:0}
+.ui .covttl .tt{font-size:var(--fs-strong);font-weight:500;line-height:1.35;overflow-wrap:anywhere;color:var(--ink2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ui .covttl .dt{margin-top:1px;font-size:var(--fs-sub);color:var(--gr)}
+.ui .covbar .stamp{flex:none;background:#fff;border:0;color:var(--wi);padding:4px 10px;box-shadow:0 0 0 1px var(--ln)}
+.ui .exprow .ic svg{display:inline-block;vertical-align:middle;color:var(--gr)}
 .ui .avatar.catico,.ui .avatar.catico input{border:0;background:none;color:var(--w)}
 .ui .btn.newtrip{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px 14px 10px;width:calc(100% - 28px)}
-@media (prefers-reduced-motion:reduce){.ui .stickin{transition:none}}
 </style>
 <script>
 (function(){
@@ -5417,7 +5399,7 @@ html.lite .ui .curswitch .seg button:not(.on){color:var(--gr)!important;opacity:
     obs.disconnect();
     document.querySelectorAll('.ui .hero').forEach(hero=>{
       if(hero.querySelector('.pv-strip')) return;
-      const nm=hero.querySelector('.tt'); if(!nm) return;
+      const nm=(hero.closest('.ui')||hero).querySelector('.covbar .tt'); if(!nm) return;
       const t=tripOf(store.s03Trip)||tripByName(nm.textContent.trim()); if(!t||t.kind==='statement') return;
       hero.insertAdjacentHTML('beforeend',strip(t));
       hero.dataset.pvtrip=t.id;

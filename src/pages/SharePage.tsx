@@ -147,10 +147,8 @@ export default function SharePage() {
     <div className="min-h-screen bg-bg flex flex-col">
 
       {/* S-06-1／2／3　封皮與 S-03 共用；這裡沒有返回與更多，右上標「朋友檢視」 */}
-      <div className="herowrap">
-        <TripCover trip={trip} status={deriveDisplayStatus(trip as never)}
-          right={<span className="stamp">朋友檢視</span>} />
-      </div>
+      <TripCover trip={trip} status={deriveDisplayStatus(trip as never)}
+        right={<span className="stamp">朋友檢視</span>} />
 
       {/* S-06-4／14／15　與 S-03-9／27／28 共用 statCard()。
           S-06-5 外幣格與 S-06-6 人均因此消失——每人分擔列已經取代它們。 */}

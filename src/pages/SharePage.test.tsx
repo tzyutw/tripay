@@ -125,7 +125,7 @@ describe('B-6　S-06 分享頁', () => {
 
   it('hero 拿掉成員 emoji，只留日期區間', async () => {
     await show();
-    const hero = document.querySelector('.hero') as HTMLElement;
+    const hero = document.querySelector('.covbar') as HTMLElement;
     expect(hero).not.toBeNull();
     expect(hero.textContent).toContain('3/14 – 3/18 · 2026');
     for (const e of ['🐵', '🐱', '🍋', '🐟'])

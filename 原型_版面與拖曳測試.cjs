@@ -108,10 +108,10 @@ const cr = (a, b) => {
   };
   const keys = Object.keys(films), alphas = keys.map(alphaOf);
   console.log(`   兩種組合的 alpha：${alphas.join(' / ')}`);
-  ok(keys.length === 3, `應只有三種組合（白底／收合列／地圖上），實際 ${keys.length}`);
+  ok(keys.length === 2, `應只有兩種組合（白底／行程標題列），實際 ${keys.length}`);
   ok(alphas.every(a => a !== null), `有組合解析不出 alpha：${keys.join(' ／ ')}`);
   ok(alphas.some(a => a === 0), `淺色底應完全不上底色（alpha 0），實際 ${alphas.join('/')}`);
-  ok(alphas.every(a => a === 0 || a === 0.05 || a === 0.9), `alpha 應是 0（白底）、0.05（收合列）、0.9（地圖上），實際 ${alphas.join('/')}`);
+  ok(alphas.every(a => a === 0 || a === 0.05), `alpha 應是 0（白底）、0.05（行程標題列），實際 ${alphas.join('/')}`);
   const borders = await pg.evaluate(() =>
     [...document.querySelectorAll('.ui .ic2')].map(el => getComputedStyle(el).borderTopWidth));
   console.log(`   邊框寬度：${[...new Set(borders)].join('／')}`);
