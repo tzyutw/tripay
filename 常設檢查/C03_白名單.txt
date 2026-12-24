@@ -89,3 +89,5 @@ src/test/harness/gmail*.ts
 過夜/Gmail_進度.md
 .env.example
 .github/workflows/deploy.yml
+決策符合性檢查表.md
+_驗收案例.md
