@@ -14,8 +14,9 @@ const boot = async (q: string) => {
 const get = async (q: PromiseLike<{ data: unknown; error: unknown }>) => {
   const r = await q; expect(r.error).toBeNull(); return r.data as Record<string, any>[];
 };
+const FULL = '*, trip_members!trip_members_trip_id_fkey(*), expenses(*, expense_splits(*))';
 const statement = async (end: string) =>
-  (await get(sb.from('trips').select('*').eq('kind', 'statement'))).find(s => s.end_date === end)!;
+  (await get(sb.from('trips').select(FULL).eq('kind', 'statement'))).find(s => s.end_date === end)!;
 
 describe('?p2=1 的假資料', () => {
   beforeEach(() => boot('screen=s01&p2=1'));
@@ -49,7 +50,7 @@ describe('?p2=1 的假資料', () => {
     expect(c.statement_day).toBe(31);
     const { data: t } = await sb.from('trips').insert({ kind: 'statement', card_id: c.id, start_date: '2026-10-01', end_date: '2026-10-31' }).select().single();
     await get(sb.from('trip_members').insert({ trip_id: t.id, name: 'ZZ', person_id: zz.id }).select());
-    expect((await get(sb.from('trips').select('*').eq('id', t.id)))[0].trip_members[0].person_id).toBe(zz.id);
+    expect((await get(sb.from('trips').select(FULL).eq('id', t.id)))[0].trip_members[0].person_id).toBe(zz.id);
   });
   it('同一張卡同一個月建第二份會被擋（唯一索引 23505），資料不會多一份', async () => {
     const before = (await get(sb.from('trips').select('*'))).length;
@@ -68,6 +69,54 @@ describe('?p2=1 的假資料', () => {
   it('只刪副卡：消費還在、卡被清空（資料庫真的是這樣，畫面要自己先刪消費）', async () => {
     await get(sb.from('cards').delete().eq('id', 'c-mei').select());
     expect((await get(sb.from('expenses').select('*').eq('id', 'e-px')))[0].card_id).toBeNull();
+  });
+});
+
+describe('樁要跟資料庫一樣嚴（不然後面的單會假通過）', () => {
+  beforeEach(() => boot('screen=s01&p2=1'));
+  const code = async (q: PromiseLike<{ error: { code: string } | null }>) => (await q).error?.code;
+
+  it('同名同圖示的人：新增、改名都擋（23505）', async () => {
+    expect(await code(sb.from('people').insert({ owner_id: 'u1', name: '小美', emoji: '🐱' }).select())).toBe('23505');
+    expect(await code(sb.from('people').update({ name: '小美', emoji: '🐱' }).eq('id', 'p-yu').select())).toBe('23505');
+    expect((await get(sb.from('people').select('*').eq('name', '小美')))).toHaveLength(1);
+  });
+  it('帳單改起始日撞到另一個月、一次新增兩份一樣的：都擋', async () => {
+    const aug = await statement('2026-08-15');
+    expect(await code(sb.from('trips').update({ start_date: '2026-08-16' }).eq('id', aug.id).select())).toBe('23505');
+    const row = { kind: 'statement', card_id: 'c-home', start_date: '2026-10-01', end_date: '2026-10-31' };
+    expect(await code(sb.from('trips').insert([row, row]).select())).toBe('23505');
+    expect((await statement('2026-08-15')).start_date).toBe('2026-07-16');
+  });
+  it('還有消費的成員刪不掉（23503）；沒有消費的刪得掉', async () => {
+    const m = (await statement('2026-09-15')).trip_members;
+    expect(await code(sb.from('trip_members').delete().eq('id', m[0].id).select())).toBe('23503');
+    const aug = (await statement('2026-08-15')).trip_members.find((x: any) => x.person_id === 'p-mei');
+    expect(await get(sb.from('trip_members').delete().eq('id', aug.id).select())).toHaveLength(1);
+  });
+  it('select 沒寫到的不給；刪掉的消費沒篩就會出現', async () => {
+    const [bare] = await get(sb.from('trips').select('*').eq('kind', 'statement'));
+    expect(bare.trip_members).toBeUndefined(); expect(bare.expenses).toBeUndefined();
+    await get(sb.from('expenses').update({ deleted_at: 'x' }).eq('id', 'e-px').select());
+    expect((await statement('2026-09-15')).expenses).toHaveLength(5);
+    const live = await get(sb.from('trips').select(FULL).eq('kind', 'statement').is('expenses.deleted_at', null));
+    expect(live.find(s => s.end_date === '2026-09-15')!.expenses).toHaveLength(4);
+  });
+  it('結帳日 40、沒有卡的帳單：擋（23514）', async () => {
+    expect(await code(sb.from('cards').update({ statement_day: 40 }).eq('id', 'c-main').select())).toBe('23514');
+    expect(await code(sb.from('trips').insert({ kind: 'statement', start_date: 'a' }).select())).toBe('23514');
+  });
+  it('刪人：卡片與成員上的連結清空；刪帳單：分帳不留孤兒', async () => {
+    await get(sb.from('people').delete().eq('id', 'p-mei').select());
+    expect((await get(sb.from('cards').select('*').eq('id', 'c-mei')))[0].holder_person_id).toBeNull();
+    await get(sb.from('cards').delete().eq('id', 'c-mei').select());
+    await get(sb.from('trips').delete().eq('end_date', '2026-09-15').select());
+    expect((await get(sb.from('expense_splits').select('*'))).map(x => x.expense_id).sort()).toEqual(['e-0815', 'e-costco']);
+  });
+  it('排序與排除是真的', async () => {
+    const ends = (await get(sb.from('trips').select('*').eq('kind', 'statement').order('end_date', { ascending: false }))).map(t => t.end_date);
+    expect(ends).toEqual([...ends].sort().reverse());
+    expect((await get(sb.from('trips').select('*').neq('kind', 'statement'))).map(t => t.id)).toEqual(['t1']);
   });
 });
 

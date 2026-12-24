@@ -102,37 +102,62 @@ function detachSplit(r: Record<string, unknown>) {
   if (i >= 0) arr.splice(i, 1);
 }
 
-/** 資料庫的欄位預設值——新增時前端沒給的，讀回來要有 */
-const DEFAULTS: Record<string, Record<string, unknown>> = {
-  people: { emoji: '🙂' },
-  cards: { last4: null, parent_card_id: null, holder_person_id: null, sort_order: 0, statement_day: 31, card_issuer: null },
-};
+type Row = Record<string, unknown>;
+type DbError = { code: string; message: string };
+const all = (t: string) => ((rows as unknown as Record<string, Row[]>)[t] ??= []);
 
-const all = (t: string) => ((rows as unknown as Record<string, Record<string, unknown>[]>)[t] ??= []);
-/** 帳單：成員與消費照外鍵即時接上去（真的資料庫就是這樣）。旅遊那一趟沿用 fixtures 自己帶的成員 */
-function embed(x: Record<string, unknown>): Record<string, unknown> {
-  if (x.kind !== 'statement') return { ...x };
-  return { ...x,
-    trip_members: all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m })),
-    expenses: all('expenses').filter(e => e.trip_id === x.id && e.deleted_at == null)
-      .map(e => ({ ...e, expense_splits: (e.expense_splits as object[]).map(s => ({ ...s })) })) };
-}
-/** 刪除的連帶。照 migration 的外鍵：刪主卡 → 副卡＋帳單；刪帳單 → 成員＋消費；刪副卡 → 消費留著、卡清空 */
-function cascade(table: string, r: Record<string, unknown>) {
-  const kill = (t: string, hit: (x: Record<string, unknown>) => boolean) => {
-    const a = all(t), gone = a.filter(hit);
-    for (const g of gone) { a.splice(a.indexOf(g), 1); cascade(t, g); }
+/* ── 副卡用到的那幾張表，樁要跟資料庫一樣嚴 ──────────────────────────────────
+   樁比資料庫寬，畫面的錯就會在這裡假通過、上線才炸。規則出自 supabase/migrations：
+   006（people）、007／019（cards、帳單）、001／012（消費與成員的外鍵）。 */
+
+/** 欄位預設值——新增時前端沒給的，讀回來要有 */
+const DEFAULTS: Record<string, Row> = {
+  people: { emoji: '🙂' },
+  cards: { last4: null, is_primary: false, parent_card_id: null, holder_person_id: null, sort_order: 0, statement_day: 31, card_issuer: null },
+  trip_members: { emoji: '', sort_order: 0, person_id: null, user_id: null, linked_profile_id: null, role: null },
+};
+const STATEMENT_DEFAULTS: Row = { owner_member_id: null, collab_enabled: false, cover_path: null, settlement_mode: 'direct',
+  hub_member_id: null, payment_methods: null, cash_rate_twd: null, cash_rate_foreign: null, tone_seq: null };
+
+/** 整張表照新內容檢查一次；有錯就回資料庫會回的那個錯 */
+function violates(table: string, next: Row[]): DbError | null {
+  const dup = (rs: Row[], keys: string[], name: string): DbError | null => {
+    const seen = new Set<string>();
+    for (const r of rs) {
+      const k = JSON.stringify(keys.map(x => r[x]));
+      if (seen.has(k)) return { code: '23505', message: `duplicate key value violates unique constraint "${name}"` };
+      seen.add(k);
+    }
+    return null;
   };
-  if (table === 'cards') {
-    kill('trips', x => x.card_id === r.id);
-    kill('cards', x => x.parent_card_id === r.id);
-    for (const e of all('expenses')) if (e.card_id === r.id) e.card_id = null;
+  const bad = (name: string): DbError => ({ code: '23514', message: `violates check constraint "${name}"` });
+  if (table === 'people') return dup(next, ['owner_id', 'name', 'emoji'], 'people_owner_name_emoji_uniq');
+  if (table === 'cards') return next.some(c => !(Number(c.statement_day) >= 1 && Number(c.statement_day) <= 31)) ? bad('cards_statement_day_chk') : null;
+  if (table === 'trips') {
+    if (next.some(t => (t.kind === 'statement') !== (t.card_id != null))) return bad('trips_kind_card_chk');
+    return dup(next.filter(t => t.kind === 'statement'), ['card_id', 'start_date'], 'trips_statement_card_start_uniq');
   }
-  if (table === 'expenses' && r.card_id) kill('expense_splits', x => x.expense_id === r.id);
-  if (table === 'trips' && r.kind === 'statement') {
-    kill('expenses', x => x.trip_id === r.id);
-    kill('trip_members', x => x.trip_id === r.id);
-  }
+  return null;
+}
+/** 還有消費指著他的成員刪不掉 */
+function blocksDelete(table: string, hit: Row[]): DbError | null {
+  if (table !== 'trip_members') return null;
+  const ids = new Set(hit.map(m => m.id));
+  return all('expenses').some(e => ids.has(e.payer_member_id) || ids.has(e.individual_member_id))
+    ? { code: '23503', message: 'update or delete on table "trip_members" violates foreign key constraint' } : null;
+}
+/** 刪除的連帶：刪主卡會帶走副卡與帳單；刪帳單會帶走成員、消費、結算；刪副卡只清掉消費上的卡 */
+function cascade(table: string, r: Row) {
+  const kill = (t: string, hit: (x: Row) => boolean) => {
+    const a = all(t);
+    for (const g of a.filter(hit)) { a.splice(a.indexOf(g), 1); if (t === 'expense_splits') detachSplit(g); cascade(t, g); }
+  };
+  const clear = (t: string, col: string) => { for (const x of all(t)) if (x[col] === r.id) x[col] = null; };
+  if (table === 'people') { clear('cards', 'holder_person_id'); clear('trip_members', 'person_id'); }
+  if (table === 'cards') { kill('trips', x => x.card_id === r.id); kill('cards', x => x.parent_card_id === r.id); clear('expenses', 'card_id'); }
+  if (table === 'trips') for (const t of ['expenses', 'trip_members', 'settlements']) kill(t, x => x.trip_id === r.id);
+  if (table === 'expenses') kill('expense_splits', x => x.expense_id === r.id);
+  if (table === 'trip_members') { kill('expense_splits', x => x.member_id === r.id); clear('trips', 'owner_member_id'); }
 }
 
 function chain(table: string) {
@@ -145,16 +170,40 @@ function chain(table: string) {
   /* `.eq()` 要真的過濾——不然「編輯第 N 筆」永遠拿到第一筆（U-1-b 差點驗在錯的資料上），
      而 `delete().eq('expense_id', …)` 會把整張表清掉。所以記下**每一個**條件，不只 id。 */
   const conds: [string, unknown][] = [];
-  /* `.in()`／`.is(欄, null)`。`表.欄` 那種（只篩巢狀資料）不影響外層有哪幾列，由 embed() 處理 */
+  /* `.in()`／`.neq()`／`.is(欄, null)` 也要真的過濾 */
   const tests: ((x: Record<string, unknown>) => boolean)[] = [];
-  const hits = () => list().filter(x =>
-    conds.every(([k, v]) => String(x[k]) === String(v)) && tests.every(t => t(x)));
+  const sorts: [string, boolean][] = [];
+  const hits = () => {
+    const a = list().filter(x =>
+      conds.every(([k, v]) => String(x[k]) === String(v)) && tests.every(t => t(x)));
+    return sorts.length ? a.sort((x, y) => {
+      for (const [k, up] of sorts) {
+        const p = x[k] as string | number, q = y[k] as string | number;
+        if (p == null || q == null || p === q) continue;
+        return (p < q ? -1 : 1) * (up ? 1 : -1);
+      }
+      return 0;
+    }) : a;
+  };
   const one = () => hits()[0] ?? null;
   /* 🔴 讀出去要**複製一份**。回傳同一個陣列／物件參考的話，
      react-query 的 structural sharing 會判定「沒變」→ 畫面不重繪，
      於是「改了資料但清單沒更新」看起來像快取沒清（V-1 的斷言就這樣卡住過）。
      真實的網路回應本來就是新物件。 */
   const copy = (a: Record<string, unknown>[]) => a.map(embed);
+  /* 帳單的成員與消費**有在 select 裡要才給**，刪掉的消費也**有篩才會少**——
+     跟真的查詢一樣，漏寫就會在這裡看出來。旅遊那一趟沿用 fixtures 自己帶的成員 */
+  let cols = '';
+  let liveOnly = false;
+  const embed = (x: Row): Row => {
+    const o = { ...x };
+    if (table !== 'trips' || x.kind !== 'statement') return o;
+    if (/\btrip_members\b/.test(cols)) o.trip_members = all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m }));
+    if (/\bexpenses\(/.test(cols)) o.expenses = all('expenses').filter(e => e.trip_id === x.id && (!liveOnly || e.deleted_at == null))
+      .map(e => { const { expense_splits: sp, ...rest } = e;
+        return /\bexpense_splits\b/.test(cols) ? { ...rest, expense_splits: (sp as Row[]).map(s => ({ ...s })) } : rest; });
+    return o;
+  };
   const res = () => {
     if (isFailRead()) return failResult('讀取') as unknown as { data: Record<string, unknown>[]; error: null; count: number };
     const d = copy(hits()); return { data: d, error: null, count: d.length };
@@ -165,8 +214,8 @@ function chain(table: string) {
   let pending: null | (() => Record<string, unknown>[]) = null;
   /** 這一條 chain 上有沒有寫入動作（有的話 `fail=write` 要擋） */
   let isWrite = false;
-  /** 資料庫自己擋下來的錯誤（唯一索引、外鍵） */
-  let dbError: { code: string; message: string } | null = null;
+  /** 資料庫自己擋下來的錯誤（唯一索引、檢查條件、外鍵） */
+  let dbError: DbError | null = null;
   const flush = () => {
     /* 失敗時**不要真的改資料**——不然「存不起來」卻已經寫進去了，
        比不擋更糟（使用者按第二次會變成兩筆）。 */
@@ -202,13 +251,17 @@ function chain(table: string) {
     single,
     maybeSingle: single,
   };
-  for (const m of ['select', 'neq', 'not', 'order', 'limit', 'range',
+  c.select = (q?: string) => { cols = q ?? ''; return c; };
+  c.order = (k: string, o?: { ascending?: boolean }) => { sorts.push([k, o?.ascending !== false]); return c; };
+  c.neq = (k: string, v: unknown) => { tests.push(x => x[k] != null && String(x[k]) !== String(v)); return c; };
+  for (const m of ['not', 'limit', 'range',
                    'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal'])
     c[m] = () => c;
   c.eq = (col: string, v: unknown) => { conds.push([col, v]); return c; };
   c.in = (col: string, vs: unknown[]) => { tests.push(x => vs.map(String).includes(String(x[col]))); return c; };
   c.is = (col: string, v: unknown) => {
-    if (v === null && !col.includes('.')) tests.push(x => x[col] == null);
+    if (col === 'expenses.deleted_at') liveOnly = v === null;
+    else if (v === null) tests.push(x => x[col] == null);
     return c;
   };
 
@@ -227,14 +280,11 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const arr = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[];
-      /* 019　同一張主卡、同一個起始日只能有一份帳單 */
-      if (table === 'trips' && arr.some(r => r.kind === 'statement'
-        && list().some(x => x.kind === 'statement' && x.card_id === r.card_id && x.start_date === r.start_date))) {
-        dbError = { code: '23505', message: 'duplicate key value violates unique constraint "trips_statement_card_start_uniq"' };
-        return [];
-      }
       const added: Record<string, unknown>[] = arr.map(r => ({
-        id: `x${++seqId}`, created_at: new Date().toISOString(), ...(DEFAULTS[table] ?? {}), ...r }));
+        id: `x${++seqId}`, created_at: new Date().toISOString(), ...(DEFAULTS[table] ?? {}),
+        ...(table === 'trips' ? { kind: 'trip', card_id: null, ...(r.kind === 'statement' ? STATEMENT_DEFAULTS : {}) } : {}), ...r }));
+      dbError = violates(table, [...list(), ...added]);
+      if (dbError) return [];
       list().push(...added);
       /* 🔴 H-1　真實的 PostgREST 對 `select('*, expense_splits(*)')` **一定回一個陣列**，
          空的就是 `[]`。新列少了這個欄位的話，`e.expense_splits.filter(...)` 會拿到
@@ -252,6 +302,8 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const hit = hits();
+      dbError = violates(table, list().map(r => (hit.includes(r) ? { ...r, ...(patch as Row) } : r)));
+      if (dbError) return [];
       for (const r of hit) Object.assign(r, patch as Record<string, unknown>);
       return hit;
     };
@@ -276,6 +328,8 @@ function chain(table: string) {
     pending = () => {
       const arr = list();
       const hit = hits();
+      dbError = blocksDelete(table, hit);
+      if (dbError) return [];
       for (const r of hit) arr.splice(arr.indexOf(r), 1);
       for (const r of hit) cascade(table, r);
       /* 巢狀的那一份也要清掉，不然「改分帳方式」會愈存愈多 */

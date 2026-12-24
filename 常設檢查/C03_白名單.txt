@@ -33,4 +33,7 @@ Tripay_原型.html
 原型_*.cjs
 # 換裝分支 8531d0f 合進來的檔案（等 Rozi 手機確認後才併 main）
 src/components/map/TripCover.tsx
-實作_*.cjs
+實作_圖示鈕IG式測試.cjs
+實作_安全區與開關測試.cjs
+實作_收合與開關瘦身測試.cjs
+實作_時間差與收合測試.cjs
