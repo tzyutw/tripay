@@ -294,6 +294,8 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .impmain .cmp.ok { color: var(--btnfg) }
 .impmain .stmtrow .clearbtn { position: relative }
 .impmain .stmtrow .clearbtn::after { content: ''; position: absolute; inset: -9px -6px }
+.impmain .fieldrow input { min-height: 42px }
+.impmain .impsub .lbl { width: auto; flex: none; margin-right: 12px }
 .impmain .fieldrow select { flex: 1; min-width: 0; border: 0; background: none; height: 44px; font: inherit; font-size: var(--fs-input); color: inherit; text-align: right; text-align-last: right }
 .impmain .pastebox { width: 100%; min-height: 220px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--ln); border-radius: var(--r-base); background: var(--card, #fff); font: inherit; font-size: var(--fs-input); resize: vertical }
 .impmain .secret:not(:placeholder-shown) { -webkit-text-security: disc }
