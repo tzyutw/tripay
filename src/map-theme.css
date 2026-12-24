@@ -99,32 +99,22 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .tcard.arch .pv-strip { filter: grayscale(1); opacity: .7 }
 
 /* ── S-03／S-06 封皮 ──
-   地圖 146 ＋ 路線 50，跟換裝前的封皮一樣高，省下來的都給記帳。 */
+   標題列 58 ＋ 地圖 88 ＋ 路線，跟換裝前的封皮一樣高。標題列不疊在地圖上。 */
+.covbar { display: flex; align-items: center; gap: 12px; padding: calc(6px + var(--sat)) 14px 7px; background: #fff; border-bottom: 1px solid var(--ln);
+  --ic2-bg: rgba(0, 0, 0, .05); --ic2-fg: var(--ink); --ic2-blur: none }
+.covbar.pinned { position: sticky; top: 0; z-index: 20 }
+.covttl { flex: 1; min-width: 0 }
+.covttl .tt { font-size: var(--fs-strong); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.covttl .dt { margin-top: 1px; font-size: var(--fs-sub); color: var(--gr) }
+.covbar .stamp { flex: none; background: #fff; border: 0; color: var(--wi); padding: 4px 10px; box-shadow: 0 0 0 1px var(--ln) }
 .herowrap { overflow: hidden; background: #fff; color: var(--ink) }
-.herowrap:has(.hero.mapped) { background: var(--sea) }
 .hero { padding: 0; color: var(--ink); transition: none }
 .hero { --ic2-bg: rgba(0, 0, 0, .05); --ic2-fg: var(--ink); --ic2-blur: none }
-.hero.mapped { --ic2-bg: rgba(255, 255, 255, .9) }
-.hero.mapped .mapbg { background: #fff; position: absolute; left: 0; right: 0; top: -64px }
-.hero .over { position: relative; padding: 10px 14px 0; box-sizing: border-box }
-.hero.mapped .over { height: 146px; pointer-events: none }
-.hero.mapped .over button { pointer-events: auto }
-.hero .navrow { gap: 10px; align-items: flex-start; margin-bottom: 0; transition: none }
-.plate { flex: 0 1 auto; min-width: 0; margin-right: auto; padding: 4px 12px 5px; background: #fff; border-radius: var(--r-base) }
-.hero.plain .plate { padding-left: 0; padding-bottom: 12px }
-.hero .plate .tt { font-size: var(--fs-strong); line-height: 1.35; letter-spacing: 0; overflow-wrap: anywhere; transition: none }
-.hero .plate .dt { margin-top: 1px; color: var(--gr); transition: none }
-.hero.mapped .plate, .hero.mapped .ic2, .formmap .fieldrow.datefield { box-shadow: 0 2px 10px rgba(40, 90, 110, .1) }
-.hero .stamp { background: #fff; border: 0; color: var(--wi); padding: 4px 10px; box-shadow: 0 0 0 1px var(--ln) }
 .hero .pv-strip { padding: 11px 14px 7px; background: #fff }
-/* 捲過封皮之後，上緣淡入的那一條：返回、行程名、更多。
-   外層高 0、內層絕對定位：疊在內容上面，不佔位子，所以不會推動任何東西。 */
-.stickbar { position: sticky; top: 0; height: 0; z-index: 20 }
-.stickin { position: absolute; top: 0; left: 0; right: 0; height: 56px; padding: var(--sat) 14px 0; box-sizing: content-box; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  background: #fff; border-bottom: 1px solid var(--ln); opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility .16s }
-.stickin.on { opacity: 1; visibility: visible }
-.stickin .navttl { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-strong); font-weight: 500 }
-.stickin { --ic2-bg: rgba(0, 0, 0, .05); --ic2-fg: var(--ink); --ic2-blur: none }
+.formmap .fieldrow.datefield { box-shadow: 0 2px 10px rgba(40, 90, 110, .1) }
+
+/* 清單上還沒認出類別的那幾筆：線條圖示，淡一階 */
+.exprow .ic svg { display: inline-block; vertical-align: middle; color: var(--gr) }
 
 /* ── S-03 總花費 ──
    一個主角：總花費，金額靠右，右緣跟底下每一筆的金額對齊。 */
@@ -154,7 +144,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .selfsum { border-top: 0 }
 
 /* ── 消費清單：左邊一條路線，一站一天 ── */
-.sec.rt-stn { position: relative; display: block; padding: 12px 14px 5px 44px; font-size: var(--fs-body); font-weight: 500; color: var(--ink); scroll-margin-top: calc(56px + var(--sat)) }
+.sec.rt-stn { position: relative; display: block; padding: 12px 14px 5px 44px; font-size: var(--fs-body); font-weight: 500; color: var(--ink); scroll-margin-top: calc(60px + var(--sat)) }
 .sec.rt-stn em { font-style: normal; font-weight: 400; margin-left: 8px; color: var(--w) }
 .sec.rt-stn::before { content: ''; position: absolute; left: 16px; top: 17px; width: 12px; height: 12px; box-sizing: border-box;
   border: 1.5px solid var(--line); border-radius: 50%; background: #fff; z-index: 1 }

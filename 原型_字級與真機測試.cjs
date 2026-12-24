@@ -43,6 +43,7 @@ const INKSCAN = () => {
       if (!n.textContent.trim()) continue;
       const el = n.parentElement;
       if (!el || el.classList.contains('bdg')) continue;
+      if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
       if (getComputedStyle(el).visibility === 'hidden') continue;
       const r = document.createRange(); r.selectNodeContents(n);
       const rect = r.getBoundingClientRect();
@@ -65,7 +66,7 @@ const FONTSCAN = () => {
       const txt = n.textContent.trim();
       if (!txt) continue;
       const el = n.parentElement;
-      if (!el || el.classList.contains('bdg') || el.closest('.bdg')) continue;
+      if (!el || el.closest('.bdg, .mapsvg, .fnode .avatar')) continue;   // 地圖上的地名、收款人的大識別圖是圖的一部分
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
       /* 金額＝帶數字、且在金額容器裡。日期也用 tabular-nums（.dt），
@@ -141,7 +142,7 @@ const rgbLum = rgb => {
   ok(dr.txt && dr.txt.includes('記在'), '應含「記在」');
   ok(dr.txt && !dr.txt.includes('日期'), '不該再用「日期」當標籤——那是欄位的講法');
   ok(dr.covered && dr.covered.every(Boolean), `整條要可點，實際 ${JSON.stringify(dr.covered)}`);
-  ok(dr.h === 40, `#35-2 之後這一列就是一個欄位（40px），實際 ${dr.h}`);
+  ok(dr.h === 44, `這一列就是一個欄位（44px，--h-field），實際 ${dr.h}`);
   ok(dr.hasDate, '應沿用原生日期選擇，不新造第三種');
 
   /* 3／4　「可留空」與 placeholder */
@@ -206,8 +207,9 @@ const rgbLum = rgb => {
   Object.entries(tiers).forEach(([k, v]) => console.log(`   ${k}: ${v}`));
   const hex2rgb = h => { const m = h.replace('#', '').match(/../g).map(x => parseInt(x, 16)); return `rgb(${m.join(', ')})`; };
   ok(tiers.placeholder === hex2rgb(tiers.gr), `placeholder 應等於 --gr，實際 ${tiers.placeholder}`);
-  ok(tiers.seg === tiers.chip, `seg 未選 ${tiers.seg} 應與 chip 未選 ${tiers.chip} 同色`);
-  ok(tiers.seg === hex2rgb(tiers.md), 'seg 未選應是二階 --md');
+  // 換裝定案（2026-12-24 上線）：分頁改成底線式，未選的字用次級色；chip 未選維持中階色
+  ok(tiers.seg === hex2rgb(tiers.gr), `seg 未選應是 --gr，實際 ${tiers.seg}`);
+  ok(tiers.chip === hex2rgb(tiers.md), `chip 未選應是 --md，實際 ${tiers.chip}`);
   const L = { content: rgbLum(tiers.content), tier2: rgbLum(tiers.chip), tier3: rgbLum(tiers.hint) };
   console.log(`   亮度 內容 ${L.content.toFixed(3)} < 二階 ${L.tier2.toFixed(3)} < 三階 ${L.tier3.toFixed(3)}`);
   ok(L.content < L.tier2 && L.tier2 < L.tier3, '三階層級不成立（提示比選項深）');
@@ -221,17 +223,17 @@ const rgbLum = rgb => {
       .map(k => [k, cs.getPropertyValue(k).trim()]));
   });
   console.log('   ' + JSON.stringify(cols));
-  ok(cols['--gr'] === '#6A7980', `--gr 應為 #6A7980，實際 ${cols['--gr']}`);
+  ok(cols['--gr'] === '#43575E', `--gr 應為 #43575E，實際 ${cols['--gr']}`);
   const cr = ratio('#FFFFFF', cols['--gr']);
   console.log(`   白底對 --gr 的對比度 ${cr.toFixed(2)}:1`);
   ok(cr >= 4.5, `--gr 對比度只有 ${cr.toFixed(2)}，未達 4.5`);
-  ok(cols['--md'] === '#4C5B64' && cols['--dg'] === '#9B1B14'
-     && cols['--out'] === '#B03A22' && cols['--w'] === '#1276C4', '其他色碼被動到了');
+  ok(cols['--md'] === '#374A51' && cols['--dg'] === '#A3342A'
+     && cols['--out'] === '#B0362C' && cols['--w'] === '#0F6A50', '其他色碼被動到了');
 
   /* 10～13　字級 */
   console.log('\n=== 10～13　字級階梯 ===');
   const ALLOWED = [12, 13, 15, 16, 17, 20];
-  const MONEY = [16, 20, 26];
+  const MONEY = [16, 20, 30];
   for (const w of [320, 375, 414]) {
     await page.setViewport({ width: w, height: 900 });
     const list = await page.evaluate((exp, scan) => {
@@ -245,7 +247,7 @@ const rgbLum = rgb => {
     console.log(`   ${w}px：${list.length} 個文字節點`);
     console.log('     <12px:', tooSmall.length ? tooSmall.slice(0, 4).map(x => `${x.px}「${x.txt}」`).join('、') : '（無）');
     console.log('     非階梯值:', odd.length ? odd.slice(0, 4).map(x => `${x.px}「${x.txt}」`).join('、') : '（無）');
-    console.log('     金額非 {16,20,26}:', oddMoney.length ? oddMoney.slice(0, 4).map(x => `${x.px}「${x.txt}」`).join('、') : '（無）');
+    console.log('     金額非 {16,20,30}:', oddMoney.length ? oddMoney.slice(0, 4).map(x => `${x.px}「${x.txt}」`).join('、') : '（無）');
     ok(tooSmall.length === 0, `${w}px 有 ${tooSmall.length} 處文字 <12px`);
     ok(odd.length === 0, `${w}px 有 ${odd.length} 處字級不在階梯上`);
     ok(oddMoney.length === 0, `${w}px 有 ${oddMoney.length} 處金額字級不對`);
@@ -364,7 +366,8 @@ const rgbLum = rgb => {
      這條測試改成守「全站只有一套、選中格一律白色 pill」。 */
   ok(ctl.tabsCls === 'seg' && ctl.segCls === 'seg', '兩種切換器都應是同一個 class');
   ok(ctl.tabsOn === ctl.segOn, '合併之後兩者的選中樣式必須相同');
-  ok(ctl.tabsOn === 'rgb(255, 255, 255)', `選中格應是白色 pill，實際 ${ctl.tabsOn}`);
+  // 換裝定案（2026-12-24 上線）：選中格改成底線，不再有白色 pill
+  ok(ctl.tabsOn === 'rgba(0, 0, 0, 0)', `選中格應透明（底線式），實際 ${ctl.tabsOn}`);
   ok(ctl.segOn !== hex2rgb(ctl.w), '不該再有實心主色的切換器');
 
   /* 17　⋯ 選單配 icon */

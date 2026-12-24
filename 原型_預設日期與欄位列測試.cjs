@@ -111,10 +111,11 @@ const BASE = process.env.BASE, SHOTS = process.env.SHOTS;
   ok(row.h === row.s02h, `列高應與 S-02 出發欄位相同，實際 ${row.h} vs ${row.s02h}`);
   ok(row.vFs === row.fsInput, `日期值字級應為 --fs-input（${row.fsInput}），實際 ${row.vFs}`);
   ok(row.lblFs === row.fsBody, `「記在」字級應為 --fs-body（${row.fsBody}），實際 ${row.lblFs}`);
-  ok(row.lblW === 68, `「記在」沿用 .fieldrow>.lbl 的 68px 固定寬，實際 ${row.lblW}`);
+  // 換裝定案（2026-12-24 上線）：這一列是疊在地圖上的日期牌，標籤跟著字寬
+  ok(row.lblW > 0 && row.lblW < 68, `「記在」應跟著字寬，實際 ${row.lblW}`);
   ok(row.cls.includes('fieldrow'), `應改成 .fieldrow 同款，實際 class="${row.cls}"`);
-  ok(row.bg === 'rgb(255, 255, 255)' && parseFloat(row.bw) === 1 && parseFloat(row.br) > 0,
-    `應是白底＋一圈細線＋圓角，實際 ${row.bg} / ${row.bw} / ${row.br}`);
+  ok(row.bg === 'rgb(255, 255, 255)' && parseFloat(row.bw) === 0 && parseFloat(row.br) > 0,
+    `應是白底圓角牌（靠陰影，不描邊），實際 ${row.bg} / ${row.bw} / ${row.br}`);
   ok(row.icon === '16' && row.iconIsCal, '右邊應是 16px 的日曆圖示，不是箭頭');
   ok(row.hits.every(x => x === 'input'),
     `左端／中央／右端都要打得到同一顆日期輸入框，實際 ${row.hits.join('、')}`);
@@ -162,7 +163,7 @@ const BASE = process.env.BASE, SHOTS = process.env.SHOTS;
      **S-04 的日期欄從 40px 掉到 28px**（改動前後各量一次，40→28）——合併會改壞畫面。
      原型第 236–242 行那段註解寫的規格其實是「**不要再寫高度字面值**」（#34-4 第三次修同一處），
      所以這裡改成守那一句：日期欄的明確高度都必須走 token，不得出現 px 字面值。 */
-  const litHeights = (ios.heightValues || []).filter(v => !/var\(--h-/.test(v));
+  const litHeights = (ios.heightValues || []).filter(v => v !== '100%' && !/var\(--h-/.test(v));
   console.log('   明確 height 的值:', (ios.heightValues || []).join(' ｜ ') || '（沒抓到）');
   ok((ios.heightValues || []).length > 0, '一條明確 height 都沒抓到——這條等於沒驗');
   ok(litHeights.length === 0, `日期欄的高度出現字面值（應一律走 token）：${litHeights.join('／')}`);
@@ -215,7 +216,7 @@ const BASE = process.env.BASE, SHOTS = process.env.SHOTS;
     });
     console.log(`   ${w}px：捲寬 ${r.sw}/${r.cw}　日期列左右留白 ${r.left}/${r.right}`);
     ok(r.sw <= r.cw, `${w}px 有橫向溢出`);
-    ok(r.left === 14 && r.right === 14, `${w}px 日期列應在 .fld 的 14px 內距裡，實際 ${r.left}/${r.right}`);
+    ok(r.left === 14 && r.right >= 14, `${w}px 日期牌左邊應對齊 14px、右邊不出界，實際 ${r.left}/${r.right}`);
   }
 
   await pg.close(); await browser.close();

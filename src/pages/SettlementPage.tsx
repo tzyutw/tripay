@@ -3,6 +3,7 @@
  * **hub 模式的兩段式呈現（S-05-26）留到實作-C**，本節只做 direct——
  * 不過 `settleTrip()` 與 `TransferView` 兩邊本來就都含 hub 分支，
  * 硬把它們拆一半反而會製造第二份路徑。這裡照原型整套搬，C-2 負責驗與接引導。 */
+import CatEmoji from '@/components/shared/CatEmoji';
 import { useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -527,7 +528,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
             {S.unsettledList.map(({ e, c }) => (
               <button key={e.id} className="rowb"
                 onClick={() => navigate(`/trips/${tripId}?expense=${e.id}`)}>
-                <span className="text-title">{e.emoji}</span>
+                <span className="text-title"><CatEmoji emoji={e.emoji} /></span>
                 <span className="flex-1 text-left">{e.title}</span>
                 <span className="text-sub text-gr">
                   {c.twdPending ? '金額還沒填' : `${c.blanks.length} 人還沒填`}

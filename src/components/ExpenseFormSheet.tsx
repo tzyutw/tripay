@@ -8,6 +8,7 @@
  *    pending 旗標。分開做的中間狀態是 `twd_amount = null` 且 `twd_pending = false`，
  *    結算整趟會回 422。
  */
+import CatEmoji from '@/components/shared/CatEmoji';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
@@ -690,8 +691,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
                 {/* 實作-T-3　`f.emoji` 是空字串時原本是一個**空圓圈**，沒有任何提示，
                     看不出那裡可以點。放一個淡色的 Feather 圖示（**不要用文字字元**）。 */}
                 {!f.emoji ? <Icon name="edit" size={14} />
-                  /* ➕ 是「還沒認出類別」的佔位，不是內容：用線條圖示畫，存的值不變 */
-                  : f.emoji === '➕' ? <Icon name="add" size={20} /> : f.emoji}
+                  : <CatEmoji emoji={f.emoji} />}
               </button>
             )}
             <span className="lbl" style={{ width: 46 }}>花費</span>

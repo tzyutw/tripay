@@ -179,6 +179,8 @@ const EXPAND = () => {
   /* ── 8／9／10　摺紙動畫（#25-2）───────────────────────────── */
   console.log('\n=== 8／9／10　結算完成動畫只播一次，且留下最終畫面 ===');
   const anim = await page.evaluate(() => {
+    /* 認得出目的地時完成頁放地圖；摺紙動畫留給認不出目的地的行程 */
+    const t0 = tripOf(store.s03Trip); t0.name = '畢業旅行'; t0.currency = 'XXX';
     store.s05 = 'done'; renderS05();
     const g = s => { const el = document.querySelector('.anim.fold ' + s); if (!el) return null;
       const c = getComputedStyle(el); return { it: c.animationIterationCount, fm: c.animationFillMode, nm: c.animationName }; };
