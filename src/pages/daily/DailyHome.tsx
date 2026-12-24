@@ -2,11 +2,11 @@
 import { Fragment } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
-import { localToday } from '@/lib/tripDays';
 import type { Household } from '@/lib/household/types';
 import { monthList, monthSum, netWith, openWith, spaced, ymOf } from '@/lib/household/ledger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
+import { useToday } from '@/lib/household/hooks';
 import EntryRow from '@/components/household/EntryRow';
 import MonthTrail from '@/components/household/MonthTrail';
 import { day, Face, memberOf, twd } from '@/components/household/bits';
@@ -29,7 +29,7 @@ function owe(H: Household): string | null {
 }
 
 export default function DailyHome({ H }: { H: Household }) {
-  const navigate = useNavigate(), [q, setQ] = useSearchParams(), today = localToday();
+  const navigate = useNavigate(), [q, setQ] = useSearchParams(), today = useToday();
   const ym = YM.test(q.get('m') ?? '') ? q.get('m')! : ymOf(today), n = +ym.slice(5);
   const M = monthSum(H.entries, H.me, ym), oweText = owe(H), other = useElsewhere(ym);
   const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(H.entries, H.me, k).paid })) : [];
@@ -40,7 +40,7 @@ export default function DailyHome({ H }: { H: Household }) {
   return (
     <div className="hh hhpage">
       <HomeTop />
-      {months.length > 0 && <MonthTrail months={months} value={ym} onPick={k => setQ({ m: k }, { replace: true })} />}
+      {months.length > 0 && <MonthTrail months={months} value={ym} onPick={k => setQ(k === ymOf(today) ? {} : { m: k }, { replace: true })} />}
       <div className="statcard">
         <div className="tot"><span>{n} 月實際付了</span><span className="totright"><b className="money">{twd(M.paid)}</b></span></div>
         {M.out.length > 0 && (
@@ -76,7 +76,7 @@ export default function DailyHome({ H }: { H: Household }) {
         );
       })}
       {/* 還款也列成一列，每列加起來才會等於上面的大數字 */}
-      {back.length > 0 && <div className="sec rt-stn">家人的還款</div>}
+      {back.length > 0 && <div className="sec rt-stn">跟家人的還款</div>}
       {back.map(([id, v]) => {
         const name = spaced(memberOf(H, id).name);
         return (
@@ -99,7 +99,7 @@ export default function DailyHome({ H }: { H: Household }) {
         </div>
       ))}
       <div className="grow" />
-      <div className="btnrow sticky"><button className="btn" onClick={() => navigate(`/daily/new?m=${ym}`)}><Icon name="add" size={16} /> 記一筆</button></div>
+      <div className="btnrow sticky"><button className="btn" onClick={() => navigate(ym === ymOf(today) ? '/daily/new' : `/daily/new?m=${ym}`)}><Icon name="add" size={16} /> 記一筆</button></div>
     </div>
   );
 }

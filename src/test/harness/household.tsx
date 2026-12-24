@@ -1,5 +1,6 @@
 /* 日常記帳的量測靶（只在 harness 模式的開發伺服器用，不進正式建置）。資料全是編的。
  *   ?route=/daily/family   從哪一頁開始
+ *   ?direct=1              從連結直接開到那一頁，沒有上一頁
  *   ?data=empty            一筆都沒有　　?data=long　塞爆版面的名字和金額
  *   ?as=mei                換成小美的角度
  *   ?fail=read|write|slow|changed|nearby   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到
@@ -82,13 +83,14 @@ function save(p: P) {
   if (p.id && (!old || !seen(old))) return no('42501');
   if (p.id && fail === 'changed') { fail = ''; old!.updated_at = new Date().toISOString(); return no('HH001'); }
   if (p.id && p.updated_at !== old!.updated_at) return no('HH001');
+  if (old && p.payer_member_id !== old.payer_member_id && old.payer_member_id !== as && old.created_by !== uid) return no('HH004');
   if (old?.household_shares.some(s => (s.repaid || s.waived) && (p.payer_member_id !== old.payer_member_id || !has(s.member_id)))) return no('HH002');
   const { shares, scope, id: _i, new_id: _n, updated_at: _u, ...rest } = p, now = new Date().toISOString();
   const next: HEntry = { ...rest, id, created_by: old?.created_by ?? uid, created_at: old?.created_at ?? now, updated_at: now,
     household_shares: shares.map(s => { const o = old?.household_shares.find(x => x.member_id === s.member_id);
       return { ...s, repaid: o?.repaid ?? 0, waived: o?.waived ?? 0, scope: o && s.member_id !== as ? o.scope : scope }; }) };
   entries = [...entries.filter(e => e.id !== id), next];
-  return ok(id);
+  return ok({ id, updated_at: now });
 }
 const RPC: Record<string, (a: never) => { data: unknown; error: unknown }> = {
   ensure_household: () => ok('h'),
@@ -100,7 +102,7 @@ const RPC: Record<string, (a: never) => { data: unknown; error: unknown }> = {
   save_household_entry: ({ p }: { p: P }) => save(p),
   delete_household_entry: ({ p_entry }: { p_entry: string }) => {
     const e = entries.find(x => x.id === p_entry); if (!e || !seen(e)) return no('42501');
-    if (e.household_shares.some(s => s.repaid || s.waived)) return no('HH002'); e.deleted = true; return ok(null); },
+    if (e.household_shares.some(s => s.repaid || s.waived)) return no('HH002'); if (e.payer_member_id !== as && e.created_by !== uid) return no('HH004'); e.deleted = true; return ok(null); },
   settle_household: ({ p_other, p_amount, p_on, p_items, p_new_id }: { p_other: string; p_amount: number; p_on: string; p_new_id: string; p_items: { entry_id: string; left: number; repaid: number; waived: number }[] }) => {
     if (settlements.some(s => s.id === p_new_id)) return ok(p_new_id);
     const L = p_items.map(i => { const e = entries.find(x => x.id === i.entry_id)!, debtor = e.payer_member_id === as ? p_other : as; return { i, debtor, s: e.household_shares.find(x => x.member_id === debtor) }; });
@@ -160,7 +162,7 @@ function Where() { const l = useLocation(); (window as unknown as { __AT__: stri
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider>
-      <MemoryRouter initialEntries={Q.get('route') ? ['/daily', Q.get('route')!] : ['/daily']}>
+      <MemoryRouter initialEntries={Q.get('route') ? [...(Q.has('direct') ? [] : ['/daily']), Q.get('route')!] : ['/daily']}>
         <Where />
         <Routes><Route path="/daily/*" element={<DailyPage />} /><Route path="*" element={<div>別的頁面</div>} /></Routes>
       </MemoryRouter>

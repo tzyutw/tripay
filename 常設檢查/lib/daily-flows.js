@@ -97,14 +97,17 @@
       await click('好了'); await click('記下來'); await home(); eq(total(), before, '還沒給之前不算進大數字'); ok(owe() !== o, '還沒結的帳有變：' + owe()); sums('家人先付之後');
     } },
     '結清': { q: 'route=/daily/family/mei', async run() {
-      await until(() => $('.exprow.bill'), '明細'); const net = total(), n = $$('.exprow.bill').length; await audit('跟小美的帳');
+      await until(() => $('.exprow.bill:not(.past)'), '明細'); const net = total(), n = $$('.exprow.bill:not(.past)').length; await audit('跟小美的帳');
       await click('先不算'); ok(total() !== net, '先不算就換一個數字'); await click('加回來'); eq(total(), net, '加回來就還原');
       await click('複製明細'); ok($('.billtx').textContent.split('\n').length === n + 2, '明細一行一筆，頭尾各一行'); ok($('.billtx').textContent.includes('扣 '), '反方向寫扣'); await audit('明細'); await click('好了');
       await click('結清'); await audit('結清'); await type('實際轉帳金額', String(net - 5)); ok(has('比算出來的少 $ 5') && $('.gapbox .on').textContent === '不用補了', '差 5 元預設不用補'); await audit('結清差 5 元');
-      await click('結清', $('.hhsheet')); await until(() => has('都結清了'), '結清完成'); ok(has('結清了') && !$('.exprow.bill'), '全部結清'); ok(has('$ 5 不用補'), '紀錄寫著不用補');
-      await click('改回還沒'); await audit('改回還沒的詢問'); await click('改回還沒', $('.hhdlg')); await until(() => $$('.exprow.bill').length === n, '改回來'); eq(total(), net, '改回來跟原本一樣');
+      await click('結清', $('.hhsheet')); await until(() => has('都結清了'), '結清完成'); ok(has('結清了') && !$('.exprow.bill:not(.past)'), '全部結清'); ok(has('$ 5 不用補'), '紀錄寫著不用補'); await click('.exprow.past .bm'); ok(norm($('.billtx').textContent).includes('零頭$5不用補') && $('.billtx').textContent.includes('房租'), '結過的點開看得到是哪幾筆'); await audit('結過的明細'); await click('好了');
+      await click('改回還沒'); await audit('改回還沒的詢問'); await click('改回還沒', $('.hhdlg')); await until(() => $$('.exprow.bill:not(.past)').length === n, '改回來'); eq(total(), net, '改回來跟原本一樣');
       await click('結清'); await type('實際轉帳金額', '3000'); ok($('.gapbox .on').textContent === '留到下次算', '差很多預設留到下次'); await click('結清', $('.hhsheet'));
-      await until(() => total() === net - 3000, '還一部分'); ok(has('已經還'), '看得到已經還多少'); await click('回上一頁'); await home(); sums('還了一部分之後');
+      await until(() => total() === net - 3000, '還一部分'); ok(has('已經還'), '看得到已經還多少');
+      await click('複製明細'); { const t = $('.billtx').textContent.split('\n').find(l => l.includes('還剩')) || '', m = t.match(/＝ \$([\d,]+)，已經還 \$([\d,]+)，還剩 \$([\d,]+)/); ok(m && num(m[1]) - num(m[2]) === num(m[3]), '貼到 LINE 的算式對得起來：' + t); } await click('好了');
+      const left = total(); await click('先不算'); const less = total(); await click('結清'); await click('結清', $('.hhsheet')); await until(() => total() === left - less && $$('.exprow.bill:not(.past)').length === 1, '只剩先不算的那一筆');
+      await click('.exprow.bill:not(.past) .bm'); await until(() => $('.keys'), '修改'); await click('關閉'); await until(() => $('.exprow.bill:not(.past)'), '回來'); eq(total(), left - less, '結清後先不算不會自己跑回來'); await click('回上一頁'); await home(); sums('還了一部分之後');
     } },
     '打到一半': { q: '', async run() {
       await openNew(); await keys('345'); await type('名稱', '雨傘'); await click('關閉'); await openNew();
@@ -113,12 +116,37 @@
       await keys('99'); await click('記下來'); await home(); await openNew(); ok(!has('上次打到一半'), '存好之後不會再出現');
     } },
     '訊號慢': { q: 'fail=slow', async run() {
-      await openNew(); await keys('777'); await click('記下來'); await until(() => has('現在連不上網路'), '提示'); ok($('.keys') && has('$ 777'), '內容還在'); await keys('1');
+      await openNew(); await keys('777'); await click('記下來'); await until(() => has('不確定有沒有存到'), '提示'); ok($('.keys') && has('$ 777'), '內容還在'); await keys('1');
       await click('記下來'); await home(); const p = calls('save_household_entry').map(c => c.args.p.new_id); ok(p.length === 2 && p[0] === p[1], '兩次用同一個 id');
       eq($$('.rt-row .money').filter(e => [777, 7771].includes(num(e.textContent))).map(e => num(e.textContent)), [7771], '只有一筆，而且是後來改的金額');
     } },
+    '其實存進去了': { q: 'fail=slow', async run() {
+      await openNew(); await keys('246'); await click('記下來'); await until(() => has('不確定有沒有存到'), '提示'); await sleep(200); await click('關閉'); await openNew();
+      ok(!has('上次打到一半') && !has('$ 246'), '已經存好的不會變成草稿'); await keys('88'); await click('記下來'); await home();
+      const v = $$('.rt-row .money').map(e => num(e.textContent)); ok(v.includes(246) && v.includes(88), '兩筆都在，後一筆沒有蓋掉前一筆');
+    } },
+    '結清沒等到回應': { q: 'fail=slow&route=/daily/family/mei', async run() {
+      await until(() => $('.exprow.bill:not(.past)'), '明細'); const net = total(); await click('結清'); await type('實際轉帳金額', '3000'); await click('結清', $('.hhsheet'));
+      await until(() => !$('.hhsheet'), '面板收起來'); ok(has('其實記好了'), '說剛剛那次記好了'); eq(total(), net - 3000, '只扣一次'); eq(calls('settle_household').length, 1, '只送一次');
+    } },
+    '從連結打開': { q: 'direct=1&route=/daily/family/mei', async run() {
+      await until(() => $('.exprow.bill:not(.past)'), '明細'); await click('回上一頁'); await until(() => at() === '/daily/family', '回到跟家人的帳'); ok(true, '沒有上一頁也回得去');
+    } },
+    '從連結打開類別': { q: 'direct=1&route=/daily/categories', async run() { await until(() => $('.scsec'), '類別'); await click('回上一頁'); await home(); ok(at() === '/daily', '回到首頁'); } },
+    '上個月補記': { q: '', async run() {
+      await home(); await click('.months button', document); await openNew(); const d = $('input[type=date]').value, m = new URLSearchParams(at().split('?')[1]).get('m');
+      const n = new Date(Date.parse(d) + 864e5).toISOString().slice(8, 10); ok(d.startsWith(m) && n === '01', '預設那個月最後一天：' + d); await click('關閉'); await home();
+      await click('.months button:last-child', document); ok(at() === '/daily', '點回這個月就跟著今天走');
+    } },
+    '小美不能亂改': { q: 'as=mei', async run() {
+      await home(); await click('冬至吃湯圓'); await until(() => $('.keys'), '修改'); ok(!$$('button').some(b => b.textContent === '刪除這筆'), '別人付的不能刪');
+      await click('.meta .wh'); await click('小美', $$('.hhsheet .chips')[0]); await click('一起分'); await click('Rozi', $$('.hhsheet .chips')[1]).catch(() => 0); await click('好了');
+      if ($('.hhsheet')) { await click('Rozi', $$('.hhsheet .chips')[1]); await click('好了'); }
+      await click('記下來'); await until(() => has('要請付錢或記帳的人來改'), '提示'); ok(true, '不能改成自己付的'); await click('關閉'); await home();
+      await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill:not(.past)'), '明細'); await click('結清'); await type('實際轉帳金額', '3000'); ok(!has('不用補了') && has('留到下次算'), '欠錢的人不能自己說不用補');
+    } },
     '存不了': { q: 'fail=write', async run() {
-      await home(); const before = total(); await openNew(); await keys('66'); await click('記下來'); await until(() => has('現在連不上網路'), '提示'); ok($('.keys') && has('$ 66'), '留在表單，內容還在');
+      await home(); const before = total(); await openNew(); await keys('66'); await click('記下來'); await until(() => has('不確定有沒有存到'), '提示'); ok($('.keys') && has('$ 66'), '留在表單，內容還在');
       await click('關閉'); await home(); eq(total(), before, '沒存成功就不會出現在清單');
     } },
     '讀不到': { q: 'fail=read', async run() {
@@ -151,12 +179,12 @@
     '空的': { q: 'data=empty', async run() { await until(() => $('.empty'), '空的'); ok(has('付了就記一筆') && !$('.months') && !$('.owerow'), '空的首頁'); await audit('空的首頁'); await openNew(); await keys('100'); await click('記下來'); await home(); eq(total(), 100, '第一筆'); } },
     '空的家人帳': { q: 'data=empty&route=/daily/family', async run() { await until(() => $('.empty'), '空的'); ok(has('還沒有跟家人分的帳'), '空的家人帳'); await audit('空的家人帳'); } },
     '長名字': { q: 'data=long', async run() { await home(); sums('長名字'); await audit('長名字首頁'); await openNew(); await keys('123456789'); await click('.meta .wh'); await click('一起分'); for (const b of $$('.chip', $$('.hhsheet .chips')[1]).slice(0, 4)) { b.click(); await sleep(30); } await click('不是平分'); await audit('長名字分帳'); } },
-    '長名字結清': { q: 'data=long&route=/daily/family/ama', async run() { await until(() => $('.exprow.bill'), '明細'); await audit('長名字的帳'); await click('結清'); await audit('長名字結清'); } },
+    '長名字結清': { q: 'data=long&route=/daily/family/ama', async run() { await until(() => $('.exprow.bill:not(.past)'), '明細'); await audit('長名字的帳'); await click('結清'); await audit('長名字結清'); } },
     '小美的畫面': { q: 'as=mei', async run() {
       await home(); ok(!has('薪水') && !has('收入') && !has('排骨便當') && !has('貓砂'), '看不到別人的收入和個人花費'); sums('小美'); ok(owe().includes('你要給'), '方向相反：' + owe()); await audit('小美首頁');
-      await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 21750, '跟 Rozi 那邊同一個數字'); ok(has('你要給 Rozi'), '說法');
+      await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill:not(.past)'), '明細'); eq(total(), 21750, '跟 Rozi 那邊同一個數字'); ok(has('你要給 Rozi'), '說法');
     } },
-    '跟家人的帳': { q: 'route=/daily/family', async run() { await until(() => $('.exprow'), '清單'); await audit('跟家人的帳'); await click('小美'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 21750, 'Rozi 這邊的數字'); } },
+    '跟家人的帳': { q: 'route=/daily/family', async run() { await until(() => $('.exprow'), '清單'); await audit('跟家人的帳'); await click('小美'); await until(() => $('.exprow.bill:not(.past)'), '明細'); eq(total(), 21750, 'Rozi 這邊的數字'); } },
   };
   window.__DAILY__ = { names: Object.keys(F), q: n => F[n].q, async run(n) { out.length = 0; try { await F[n].run(); } catch (e) { ok(false, `走到一半停住：${e.message}（${at()}）`); } return out.slice(); } };
 })();

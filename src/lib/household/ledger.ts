@@ -111,7 +111,10 @@ export const netWith = (L: HEntry[], me: string, other: string) => sum(L.map(e =
 
 /** 差幾塊錢多半是去零頭，差很多多半是先還一部分 */
 export type Rest = 'off' | 'keep';
-export const defaultRest = (gap: number): Rest => (Math.abs(gap) <= 10 ? 'off' : 'keep');
+export const defaultRest = (gap: number): Rest => (Math.abs(gap) <= SMALL ? 'off' : 'keep');
+export const SMALL = 10;
+/** 差很多時，只有吃虧的那一位能說不用補（或不用找）。net 正＝對方要還我；gap 正＝轉的比較少。資料庫也這樣擋 */
+export const canWaive = (net: number, gap: number) => Math.abs(gap) <= SMALL || net > 0 === gap > 0;
 
 export interface SettlePlan {
   /** 正＝對方要還我 */
@@ -165,13 +168,28 @@ export function settlementsWith(L: HSettlement[], me: string, other: string): Se
 export function billText(L: HEntry[], me: HMember, other: HMember, today: string): string {
   const net = netWith(L, me.id, other.id), dir = net < 0 ? -1 : 1, n = (v: number) => Math.abs(v).toLocaleString('en-US');
   const lines = [...L].sort(byNewest).reverse().map(e => {
-    const v = leftWith(e, me.id, other.id) * dir, h = howSplit(e);
-    return `${v < 0 ? '扣 ' : ''}${shortDate(e.entry_date)} ${e.title} ${h ? `${h} ＝ ` : ''}$${n(v)}`;
+    const v = leftWith(e, me.id, other.id) * dir, h = howSplit(e), { s } = between(e, me.id, other.id)!;
+    /* 還過一部分的，要寫出原本多少、還了多少，不然算式跟最後的數字對不起來 */
+    const done = s.repaid || s.waived ? `${s.repaid ? `，已經還 $${n(s.repaid)}` : ''}${s.waived > 0 ? `，$${n(s.waived)} 不用補` : ''}，${s.amount - s.repaid - s.waived < 0 ? '多還' : '還剩'} $${n(v)}` : '';
+    return `${v < 0 ? '扣 ' : ''}${shortDate(e.entry_date)} ${e.title} ${h ? `${h} ＝ ` : ''}$${n(done ? s.amount : v)}${done}`;
   });
   const [from, to] = net > 0 ? [other, me] : [me, other];
   return [
     `${spaced(other.name)}和${spaced(me.name)}的帳（到 ${shortDate(today)}）`.trimStart(), ...lines,
     net ? `${spaced(from.name)}要給${spaced(to.name).trimEnd()} $${n(net)}`.trimStart() : '互相抵掉，不用轉',
+  ].join('\n');
+}
+/** 結過的那一次是哪幾筆，家人事後問起時可以再貼一次 */
+export function settledText(s: HSettlement, H: { me: string; entries: HEntry[]; members: HMember[] }): string {
+  const n = (v: number) => Math.abs(v).toLocaleString('en-US'), name = (id: string) => spaced(H.members.find(m => m.id === id)?.name ?? '家人');
+  const L = s.household_settlement_items.map(i => ({ i, e: H.entries.find(e => e.id === i.entry_id) }))
+    .sort((a, b) => (a.e?.entry_date ?? '').localeCompare(b.e?.entry_date ?? ''));
+  const waived = sum(L.map(({ i }) => (i.member_id === s.from_member_id ? 1 : -1) * i.waived));
+  return [
+    `${shortDate(s.settled_on)} 結清`,
+    ...L.map(({ i, e }) => { const v = i.repaid + i.waived; return `${(i.member_id === s.from_member_id) === v > 0 ? '' : '扣 '}${e ? `${shortDate(e.entry_date)} ${e.title}` : '一筆帳'} $${n(v)}`; }),
+    ...(waived ? [`零頭 $${n(waived)} ${waived > 0 ? '不用補' : '不用找'}`] : []),
+    s.amount ? `${name(s.from_member_id)}轉給${name(s.to_member_id).trimEnd()} $${n(s.amount)}`.trimStart() : '互相抵掉，沒有轉帳',
   ].join('\n');
 }
 /** 這一筆在兩個人之間怎麼算的 */
@@ -219,7 +237,8 @@ export function draftShares(d: Draft, me: string, amount: number): { member_id: 
   if (d.kind === 'in' || d.mode === 'self') return [row(me, amount)];
   if (d.mode === 'lend') return d.payer === me ? [row(me, 0), row(d.who[0], amount)] : [row(d.payer, 0), row(me, amount)];
   const ids = partIds(d, me), v = splitAmounts(amount, d.payer, ids, d.fix);
-  return ids.map(i => row(i, v[i], d.fix[i] != null));
+  /* 沒分完的補給付錢的人之後，那一格就不是自己填的數字了，下次改金額才不會卡住 */
+  return ids.map(i => row(i, v[i], d.fix[i] != null && d.fix[i] === v[i]));
 }
 
 export function draftOf(e: HEntry, me: string): Draft {

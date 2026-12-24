@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { evaluate, press, pretty } from './calc';
 import { categoriesOf } from './categories';
 import {
-  billText, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, monthList, monthSum,
+  billText, canWaive, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, monthList, monthSum,
   needsWho, netWith, openWith, recentTitles, settlementsWith, settlePlan, spaced, splitAmounts, toggleWho, withMode, withPayer,
   type Draft,
 } from './ledger';
@@ -223,5 +223,22 @@ describe('月份、類別、可能記過了', () => {
     expect(findDuplicate(1001, '2026-12-20', c())).toBeFalsy();
     expect(findDuplicate(1050, '2026-12-20', c({ foreign: true }))).toBeTruthy();
     expect(findDuplicate(1100, '2026-12-20', c({ foreign: true }))).toBeFalsy();
+  });
+});
+
+describe('審查時找到的', () => {
+  const back = (repaid: number) => { const e = rent(); return { ...e, household_shares: e.household_shares.map(s => s.member_id === 'mei' ? { ...s, repaid } : s) }; };
+  it('還過一部分，貼到 LINE 的算式對得起來', () => {
+    expect(billText([back(3000)], M('me', 'Rozi'), M('mei', '小美'), '2026-12-23')).toContain('＝ $9,000，已經還 $3,000，還剩 $6,000');
+  });
+  it('多還了就寫多還，而且算在另一邊', () => {
+    expect(billText([back(9500)], M('me', 'Rozi'), M('mei', '小美'), '2026-12-23')).toMatch(/已經還 \$9,500，多還 \$500\nRozi 要給小美 \$500$/);
+  });
+  it('沒分完的帳，之後把金額改小不會卡住', () => {
+    const s = draftShares({ ...draftOf(rent(), 'me'), fix: { me: 100, mei: 300 } }, 'me', 5000);
+    expect(s).toEqual([{ member_id: 'me', amount: 4700, fixed: false }, { member_id: 'mei', amount: 300, fixed: true }]);
+  });
+  it('差很多時，只有吃虧的人能說不用補', () => {
+    expect([canWaive(9000, 500), canWaive(-9000, 500), canWaive(-9000, 10), canWaive(9000, -500), canWaive(-9000, -500)]).toEqual([true, false, true, false, true]);
   });
 });

@@ -2,17 +2,18 @@
 import { useNavigate } from 'react-router-dom';
 import type { Household } from '@/lib/household/types';
 import { netWith, openWith, settlementsWith } from '@/lib/household/ledger';
+import { useBack } from '@/lib/household/hooks';
 import { Face, TitleBar, twd } from '@/components/household/bits';
 
 export default function FamilyPage({ H }: { H: Household }) {
-  const navigate = useNavigate();
+  const navigate = useNavigate(), back = useBack('/daily');
   const rows = H.members.filter(m => m.id !== H.me).map(m => {
     const L = openWith(H.entries, H.me, m.id);
     return { m, open: L.length, net: netWith(L, H.me, m.id), done: settlementsWith(H.settlements, H.me, m.id).length };
   }).filter(r => r.open || r.done).sort((a, b) => b.open - a.open);
   return (
     <div className="hh hhpage">
-      <TitleBar title="跟家人的帳" onBack={() => navigate(-1)} />
+      <TitleBar title="跟家人的帳" onBack={back} />
       {rows.map(({ m, open, net }) => (
         <button className="exprow" key={m.id} onClick={() => navigate(`/daily/family/${m.id}`)}>
           <span className="ic"><Face H={H} id={m.id} /></span>
