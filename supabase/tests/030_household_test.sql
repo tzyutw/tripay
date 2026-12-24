@@ -210,11 +210,22 @@ select pg_temp.bad($$select public.save_household_entry(p) from _late$$, 'HH001'
 
 -- 甲（開家的人）刪帳號：甲只有自己看得到的帳消失，乙的帳和一起分的還在
 select pg_temp.act('b');
+insert into _k values ('part', public.settle_household(pg_temp.k('a'), -100, '2026-12-23', jsonb_build_array(
+  jsonb_build_object('entry_id', pg_temp.k('lend'), 'left', 1490, 'repaid', 100), jsonb_build_object('entry_id', '44444444-0000-0000-0000-000000000002', 'left', 50, 'repaid', 0))));
+select pg_temp.ok((select count(*) from household_settlement_items where settlement_id = pg_temp.k('part')) = 1, '9l 沒還到的那筆不算結清過');
+select public.undo_household_settlement(pg_temp.k('part'));
+-- 甲幫還沒有帳號的丁先付，還結清過一次
+select pg_temp.act('a');
+insert into _k values ('d', public.add_household_member('ZZ丁', ''));
+insert into _k values ('ford', pg_temp.entry(null, 'lend', 'a', 5555, '{"a":0,"d":5555}'));
+select public.settle_household(pg_temp.k('d'), 5000, '2026-12-23', jsonb_build_array(jsonb_build_object('entry_id', pg_temp.k('ford'), 'left', 5555, 'repaid', 5000)));
+select pg_temp.act('b');
 insert into _k values ('bown', pg_temp.entry(null, 'self', 'b', 77, '{"b":77}'));
 reset role;
 delete from public.profiles where id = 'aaaaaaaa-0000-0000-0000-00000000000a';
 set constraints all immediate; set constraints all deferred;
 select pg_temp.ok(not exists (select 1 from household_entries where title = 'ZZ薪水') and not exists (select 1 from household_audit where new_row->>'title' = 'ZZ薪水'), '10a 刪帳號，他的收入和紀錄都清掉');
+select pg_temp.ok((select count(*) from household_entries where id = pg_temp.k('ford')) + (select count(*) from household_audit where row_id = pg_temp.k('ford')) = 0, '10c 跟沒有帳號的人分的，沒人看得到了也清掉');
 set local role authenticated; select pg_temp.act('b');
 select pg_temp.ok(exists (select 1 from household_entries where id = pg_temp.k('bown')) and exists (select 1 from household_entries where id = pg_temp.k('rent')), '10b 其他家人的帳和一起分的還在');
 select public.settle_household(pg_temp.k('a'), -1490, '2026-12-23', jsonb_build_array(jsonb_build_object('entry_id', pg_temp.k('lend'), 'left', 1490, 'repaid', 1490)));

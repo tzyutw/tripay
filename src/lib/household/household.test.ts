@@ -241,4 +241,22 @@ describe('審查時找到的', () => {
   it('差很多時，只有吃虧的人能說不用補', () => {
     expect([canWaive(9000, 500), canWaive(-9000, 500), canWaive(-9000, 10), canWaive(9000, -500), canWaive(-9000, -500)]).toEqual([true, false, true, false, true]);
   });
+  it('存好、打開、再存，每個人的份都不變', () => {
+    const d = { ...draftOf(rent(), 'me'), who: ['mei', 'ming'] };
+    for (const fix of [{ me: 100 }, { me: 0 }, { mei: 300 }, { me: 100, mei: 300, ming: 5 }] as Record<string, number>[]) {
+      const once = draftShares({ ...d, fix }, 'me', 5001);
+      const saved = { ...rent(), amount: 5001, household_shares: once.map(s => ({ ...s, repaid: 0, waived: 0, scope: 'home' as const })) };
+      expect(draftShares(draftOf(saved, 'me'), 'me', 5001).map(s => s.amount)).toEqual(once.map(s => s.amount));
+    }
+  });
+  it('只還一部分時，沒還到的那筆不送', () => {
+    const small = { ...rent(), id: 'small', amount: 200, household_shares: rent().household_shares.map(s => ({ ...s, amount: 100 })) };
+    const items = settlePlan([rent(), small], 'me', 'mei', 50, 'keep').items;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every(i => i.repaid || i.waived)).toBe(true);
+  });
+  it('說好不用找的，算式也對得起來', () => {
+    const e = rent(), x = { ...e, amount: 20000, household_shares: e.household_shares.map(s => ({ ...s, amount: 10000, ...(s.member_id === 'mei' ? { repaid: 9005, waived: -5 } : {}) })) };
+    expect(billText([x], M('me', 'Rozi'), M('mei', '小美'), '2026-12-23')).toContain('＝ $10,000，已經還 $9,005，多的 $5 不用找，還剩 $1,000');
+  });
 });
