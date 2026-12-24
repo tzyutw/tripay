@@ -91,12 +91,18 @@ as(R, `insert into settlements(id,trip_id,created_by,status,settled_at) values('
  insert into settlement_items(id,settlement_id,from_member_id,to_member_id,amount) values('${item}','${st}','${mem(31, 2)}','${mem(31, 1)}',1610) returning id; update trips set status='settled' where id='${nov}'`);
 ok('結算了、還沒打勾＝還沒還', book()[0].months.map(m => m.paid), [false, false]);
 as(R, `update settlement_items set is_cleared=true where id='${item}'`);
-ok('打勾＝還清了', book()[0].months.map(m => [m.paid, m.done]), [[true, 1610], [false, 0]]);
+ok('打勾＝還清了', book()[0].months.map(m => [m.paid, m.total, m.left]), [[true, 1610, 0], [false, 250, 250]]);
 as(R, `insert into cards(id,owner_id,nickname,is_primary,holder_person_id) values('${cR2}','${R}','第二張主卡',true,'${pR}');
  insert into trips(id,owner_id,name,emoji,currency,start_date,end_date,status,share_token,kind,card_id) values('${nov2}','${R}','t','💳','TWD','2026-11-01','2026-11-30','planned',gen_random_uuid(),'statement','${cR2}') returning id;
  insert into trip_members(id,trip_id,name,emoji,sort_order,person_id) values('${mem(34, 1)}','${nov2}','Rozi','',0,'${pR}'),('${mem(34, 2)}','${nov2}','小美','',1,'${pM}')`);
 add(34, '第二張', 60, cR2, [1, 2]);
-{ const m = book()[0].months[0]; ok('兩張主卡同一個月，只還一張：剩 30', [m.paid, sum(m.rows, 'owe') + sum(m.share, 'owe') - m.done], [false, 30]); }
+{ const m = book()[0].months[0]; ok('兩張主卡同一個月，只還一張：剩 30', [m.paid, m.total, m.left], [false, 1640, 30]); }
+{ const late = add(31, '還清後補記', 200, cM, [2]); const m = book()[0].months[0]; ok('還清後補記：不會變成已還更多', [m.total, m.left], [1640, 30]);
+  as(R, `update expenses set deleted_at=now() where id='${late}'`);
+  sql(`insert into settlement_items(settlement_id,from_member_id,to_member_id,amount,is_cleared) values('${st}','${mem(31, 2)}','${mem(31, 3)}',300,false)`);
+  ok('拆成兩筆轉帳、只還了一筆：剩沒還的那筆', (x => [x.total, x.left])(book()[0].months[0]), [1940, 330]);
+  sql(`update settlement_items set from_member_id=to_member_id, to_member_id=from_member_id where settlement_id='${st}'; update settlement_items set is_cleared=false where id='${item}'; delete from settlement_items where settlement_id='${st}' and id<>'${item}'`);
+  ok('退款比刷的多：對方要還小美，沒打勾就不算還清', (x => [x.paid, x.left])(book()[0].months[0]), [false, -1580]); }
 
 console.log('\n第 19～21 條　換卡號、卡給別人、刪卡');
 as(R, `update cards set last4='4417' where id='${cM}'`);
