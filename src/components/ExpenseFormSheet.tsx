@@ -34,6 +34,9 @@ import {
 } from '@/lib/messages';
 import { useToast } from '@/contexts/ToastContext';
 import { Icon } from '@/components/Icon';
+import TripMap from '@/components/map/TripMap';
+import DayPick from '@/components/map/DayPick';
+import { placeOf } from '@/lib/map/places';
 import Seg from '@/components/shared/Seg';
 import { useInlineEdit } from '@/components/shared/useInlineEdit';
 import Avatar from '@/components/shared/Avatar';
@@ -124,6 +127,13 @@ export function saveToastFor(
 /** 類別 emoji 的識別圓圈尺寸。**未編輯與編輯中共用同一個**，否則切換時整列會跳。 */
 const EMOJI_BOX = { width: 28, height: 28 } as const;
 
+/** 一串金額有幾個字寬（em）。S-04 的大數字靠它自己縮小（`map-theme.css` 的 `.amtline input`）。
+ *  Onest 600 在瀏覽器量到數字最寬 0.662、逗號 0.288，各留一點餘裕。 */
+export function digitsEm(s: string): number {
+  const marks = (s.match(/[.,]/g) ?? []).length;
+  return Math.max(1, Math.round(((s.length - marks) * 0.68 + marks * 0.29) * 100) / 100);
+}
+
 /**
  * 實作-Q-2　帶千分位的金額輸入框。
  *
@@ -142,6 +152,7 @@ function AmountInput({ id, value, decimals, className, placeholder, onChange, ar
     <input
       id={id} type="text" inputMode="decimal" className={className}
       value={value} placeholder={placeholder} aria-label={ariaLabel}
+      style={{ '--em': digitsEm(value || placeholder || '') } as React.CSSProperties}
       onChange={e => {
         const el = e.target;
         const caret = el.selectionStart ?? el.value.length;
@@ -607,6 +618,17 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
 
   const n = parts.length;
 
+  const place = placeOf(trip);
+  const pickDate = (d: string) => { dateTouched.current = true; set('date', d); };
+  const DateField = (
+    <div className="fieldrow datefield">
+      <span className="lbl">記在</span>
+      <span className="v tnum">{md(f.date)}（{weekday(f.date)}）</span>
+      <Icon name="calendar" size={16} />
+      <input type="date" value={f.date} aria-label="記在" onChange={e => pickDate(e.target.value)} />
+    </div>
+  );
+
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
       <div className="absolute inset-0 bg-black/40 animate-fade-in"
@@ -635,28 +657,26 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         {/* S-04-10　日期。#29-1 不是「這一筆的屬性」，是「這一批帳的共同前提」——
             一天只設一次，卻擋在每筆都要填的「誰付的」前面，所以放在標題正下方，
             不排進欄位序列。#35-2 與「去哪？」同款的欄位列（標籤與值同一列）。 */}
-        <div className="fld">
-          <div className="fieldrow datefield">
-            <span className="lbl">記在</span>
-            <span className="v tnum">{md(f.date)}（{weekday(f.date)}）</span>
-            <Icon name="calendar" size={16} />
-            <input type="date" value={f.date} aria-label="記在"
-              onChange={e => { dateTouched.current = true; set('date', e.target.value); }} />
+        {place ? (
+          <div className="formmap">
+            <TripMap place={place} H={84} at={[0.73, 44]} zoom={2.1} avoid={[220, 84]} />
+            {DateField}
           </div>
-        </div>
+        ) : (
+          <div className="fld">{DateField}</div>
+        )}
+        <DayPick start={trip.start_date} end={trip.end_date} value={f.date} onPick={pickDate} />
 
         {/* S-04-2／S-04-3 */}
         <div className="fld">
           <div className="fieldrow">
-            {/* S-04-3　類別 emoji：**未編輯時也要有識別圓圈**（Rozi 2026-09-06 追加）。
-                先前是裸的 emoji，看不出可以點；成員識別（`<Avatar>`）一直都有框。
-                互動本來就共用 `useInlineEdit`，這一輪只補外觀。
+            {/* S-04-3　類別 emoji：不加圓圈與底色（Rozi 2026-12-24，推翻 2026-09-06 的識別圓圈）。
                 ⚠️ 兩種狀態**共用同一個尺寸**（`EMOJI_BOX`），
-                切換編輯時外框大小不變——變了整列會跳動。 */}
+                切換編輯時佔的位置不變——變了整列會跳動。 */}
             {inline.editing === 'exp' ? (
               /* 實作-T-3　擴張區掛在外層（`::after` 不能掛在 `<input>` 上），
                  點 44×44 範圍內任何一處都把焦點交還給裡面那個框。 */
-              <span className="avatar tap44" style={EMOJI_BOX}
+              <span className="avatar catico tap44" style={EMOJI_BOX}
                 onMouseDown={e => { e.preventDefault(); inline.inputRef.current?.focus(); }}>
                 <input ref={inline.inputRef} type="text" maxLength={4} defaultValue=""
                   aria-label="類別 emoji"
@@ -664,12 +684,14 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
                   onKeyDown={e => e.key === 'Enter' && inline.commit(e.currentTarget.value)} />
               </span>
             ) : (
-              /* tap44：28×28 的圓圈不變，可點區用透明 ::after 撐到 44×44 */
-              <button type="button" className="avatar tap44" style={EMOJI_BOX}
+              /* tap44：28×28 的位置不變，可點區用透明 ::after 撐到 44×44 */
+              <button type="button" className="avatar catico tap44" style={EMOJI_BOX}
                 aria-label="類別 emoji" onClick={() => inline.begin('exp')}>
                 {/* 實作-T-3　`f.emoji` 是空字串時原本是一個**空圓圈**，沒有任何提示，
                     看不出那裡可以點。放一個淡色的 Feather 圖示（**不要用文字字元**）。 */}
-                {f.emoji || <Icon name="edit" size={14} />}
+                {!f.emoji ? <Icon name="edit" size={14} />
+                  /* ➕ 是「還沒認出類別」的佔位，不是內容：用線條圖示畫，存的值不變 */
+                  : f.emoji === '➕' ? <Icon name="add" size={20} /> : f.emoji}
               </button>
             )}
             <span className="lbl" style={{ width: 46 }}>花費</span>
@@ -780,7 +802,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
             <div style={{ marginTop: 10 }}>
               <div className="sharedhead">
                 <div className="shareline">
-                  <span className="text-body font-semibold">{n} 人均分</span>
+                  <span className="text-body">{n} 人均分</span>
                   <span className="sep" aria-hidden="true">·</span>
                   <span className="money">
                     {c.twdPending || n === 0 ? '每人 —' : `每人 $ ${Math.round(c.twdTotal / n).toLocaleString()}`}
@@ -1016,7 +1038,7 @@ function PartsList({ members, parts, onToggle }: {
         return (
           <button key={m.id} className={`rowb${on ? ' on' : ''}`} onClick={() => onToggle(m.id)}>
             <Avatar emoji={m.emoji} name={m.name} index={members.indexOf(m)} />
-            <span className="flex-1 font-semibold">{m.name}</span>
+            <span className="flex-1">{m.name}</span>
             <span className={`chkchip ${on ? 'on' : ''}`} aria-hidden="true" />
           </button>
         );

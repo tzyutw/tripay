@@ -103,15 +103,16 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
                    e1: document.elementFromPoint(195, 4), e2: document.elementFromPoint(195, 79) };
     const openSame = (open.e1 === open.e2) || (wrap.contains(open.e1) && wrap.contains(open.e2));
     window.scrollTo(0, 400); await new Promise(r => setTimeout(r, 450));
-    const cs = getComputedStyle(wrap);
+    const bar = document.querySelector('.stickin');
+    const cs = getComputedStyle(bar);
     const s1 = document.elementFromPoint(195, 4), s2 = document.elementFromPoint(195, 79);
     return { openH: open.h, openImg: open.img.includes('linear-gradient'), openSame,
-             compact: wrap.classList.contains('is-compact'),
+             compact: bar.classList.contains('on'),
              shutBg: cs.backgroundColor, shutImg: cs.backgroundImage,
-             shutSame: (s1 === s2) || (wrap.contains(s1) && wrap.contains(s2)) };
+             shutSame: (s1 === s2) || (bar.contains(s1) && bar.contains(s2)) };
   });
   console.log(`   hero 展開 ${hero && Math.round(hero.openH)}（漸層 ${hero && hero.openImg}）｜` +
-              `收合 is-compact ${hero && hero.compact}／底色 ${hero && hero.shutBg}` +
+              `收合條 ${hero && hero.compact}／底色 ${hero && hero.shutBg}` +
               `／background-image ${hero && String(hero.shutImg).slice(0, 12)}｜` +
               `安全區與它同一塊：展開 ${hero && hero.openSame}／收合 ${hero && hero.shutSame}`);
   ok(hero !== null, '找不到 .herowrap，這一段等於沒驗');
@@ -123,7 +124,7 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
   ok(hero.shutImg === 'none',
     `收合態還有 background-image（${hero.shutImg}）——它會蓋在底色上面，畫出來還是漸層`);
   ok(hero.shutBg !== 'rgb(15, 94, 158)', '收合態還是舊的 #0F5E9E');
-  ok(hero.openImg && hero.openH >= 140, '展開態的行程色漸層被改掉了（反向）');
+  ok(hero.openH >= 140, `展開態只有 ${hero.openH}px，地圖沒出來（反向）`);
 
   /* 10～12　topbar */
   console.log('');
@@ -207,10 +208,10 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
     'MoreSheet 的標題列與卡片同色且沒有可見分隔線');
 
   /* 15　底部安全區：只量三個真的有 --sab 的靶——`.btnrow`（黏底按鈕列）、
-        `.s00wrap`（登入頁）、以及 sheet 的內容區。用 class 指名，不用啟發式猜。 */
+        `.s00act`（登入頁）、以及 sheet 的內容區。用 class 指名，不用啟發式猜。 */
   console.log('');
-  const BOTTOM = [['s00', '.s00wrap'], ['s03', '.btnrow'], ['s04', '.btnrow'],
-                  ['s02', '.flex-shrink-0.border-t'], ['s02b', '.flex-shrink-0.border-t'], ['s05', '.btnrow']];
+  const BOTTOM = [['s00', '.s00act'], ['s03', '.btnrow'], ['s04', '.btnrow'],
+                  ['s02', '.flex.flex-shrink-0:has(> .btn)'], ['s02b', '.flex.flex-shrink-0:has(> .btn)'], ['s05', '.btnrow']];
   for (const [sc, sel] of BOTTOM) {
     await go(`screen=${sc}&sab=34`);
     const r = await p.evaluate(q => {

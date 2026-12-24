@@ -84,16 +84,16 @@ function at(img, x, y) {
   await p.evaluate(() => window.scrollTo(0, 400));
   await new Promise(r => setTimeout(r, 500));
   const bar = await p.evaluate(() => {
-    const el = document.querySelector('.herowrap');
+    const el = document.querySelector('.stickin');
     const r = el.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height,
-             compact: el.classList.contains('is-compact'),
+             compact: el.classList.contains('on'),
              bgImg: getComputedStyle(el).backgroundImage,
              inline: el.getAttribute('style') || '' };
   });
   console.log(`   收合條 ${Math.round(bar.w)}×${Math.round(bar.h)}｜is-compact ${bar.compact}｜` +
               `background-image ${bar.bgImg.slice(0, 24)}｜inline「${bar.inline.slice(0, 40)}」`);
-  ok(bar.compact, '捲了 400px 還沒切成 is-compact——門檻切換沒生效，下面全部沒有意義');
+  ok(bar.compact, '捲了 400px 還沒出現收合條——門檻切換沒生效，下面全部沒有意義');
   /* ⚠️ `clip` 用的是**文件座標**，`getBoundingClientRect()` 給的是**視窗座標**——
      捲動之後兩者差一個 scrollY。sticky 元素的 rect.y 是 0，clip y=0 卻會拍到
      文件最上面（早就捲過去了），量到的是頁面底色。整張視窗拍下來再取點，
@@ -104,39 +104,40 @@ function at(img, x, y) {
      白字的抗鋸齒，不是底色。取樣改到 navrow 底下那幾列（底色一定露出來的地方），
      並且**另外量整條有多少比例是這個藍**，兩種一起看才分得出
      「底色錯了」與「剛好打到字」。 */
-  const TARGET = [18, 118, 196];
+  const TARGET = [255, 255, 255];   // 換裝後收合列是白底（2026-12-23）
   const near = c => c.every((v, k) => Math.abs(v - TARGET[k]) <= 6);
   const mid = Math.round(bar.y + bar.h - 4);
   const got = [0.25, 0.5, 0.75].map(f => at(img, img.w * f, mid));
-  console.log(`   收合條像素（左1/4・中・右1/4 @ y=${mid}）：${got.map(c => c.join(',')).join('　')}　目標 18,118,196`);
+  console.log(`   收合條像素（左1/4・中・右1/4 @ y=${mid}）：${got.map(c => c.join(',')).join('　')}　目標 255,255,255`);
   for (const [i, c] of got.entries())
-    ok(near(c), `第 ${i + 1} 個取樣點是 rgb(${c.join(',')})，離 #1276C4 太遠——漸層還蓋在上面`);
+    ok(near(c), `第 ${i + 1} 個取樣點是 rgb(${c.join(',')})，離白色太遠——地圖還蓋在上面`);
   /* 整條掃一遍，但**把控制項的矩形挖掉**（兩顆 .ic2 與行程名本來就不是底色）。
      挖掉之後剩下的每一個像素都必須是工作色——用固定百分比當門檻是猜的，
      控制項多一顆就會誤判。 */
   const boxes = await p.evaluate(() =>
-    [...document.querySelectorAll('.herowrap.is-compact .ic2, .herowrap.is-compact .navttl')]
+    [...document.querySelectorAll('.stickin.on .ic2, .stickin.on .navttl')]
       .map(el => { const r = el.getBoundingClientRect();
                    return [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2]; }));
   const inBox = (x, y) => boxes.some(([l, t, r2, b2]) => x >= l && x <= r2 && y >= t && y <= b2);
   let bad = 0, tot = 0, sample = null;
-  for (let y = Math.round(bar.y); y < Math.round(bar.y + bar.h); y += 2)
+  /* 最底下 2px 是分隔線，不算底色 */
+  for (let y = Math.round(bar.y); y < Math.round(bar.y + bar.h) - 2; y += 2)
     for (let x = 0; x < img.w; x += 2) {
       if (inBox(x, y)) continue;
       tot++;
       if (!near(at(img, x, y))) { bad++; if (!sample) sample = `(${x},${y})=rgb(${at(img, x, y).join(',')})`; }
     }
-  console.log(`   收合條扣掉 ${boxes.length} 個控制項之後，${tot} 個取樣點裡有 ${bad} 個不是 #1276C4` +
+  console.log(`   收合條扣掉 ${boxes.length} 個控制項之後，${tot} 個取樣點裡有 ${bad} 個不是白色` +
               (sample ? `（例：${sample}）` : ''));
   ok(boxes.length >= 3, `只找到 ${boxes.length} 個控制項——挖掉的範圍不對，這條可能在放水`);
   ok(tot > 500, `只掃到 ${tot} 個點，樣本太少`);
-  ok(bad === 0, `有 ${bad} 個像素不是工作色${sample ? '，例如 ' + sample : ''}`);
+  ok(bad === 0, `有 ${bad} 個像素不是白色${sample ? '，例如 ' + sample : ''}`);
 
   /* 2　Z-1 反向：展開態仍是漸層 */
   await go('screen=s03');
   const open = await p.evaluate(() => {
     const el = document.querySelector('.herowrap'); const r = el.getBoundingClientRect();
-    return { x: r.x, y: r.y, w: r.width, h: r.height, compact: el.classList.contains('is-compact') };
+    return { x: r.x, y: r.y, w: r.width, h: r.height, compact: document.querySelector('.stickin').classList.contains('on') };
   });
   const img0 = decodePng(await p.screenshot());
   const g0 = [0.25, 0.5, 0.75].map(f => at(img0, img0.w * f, open.y + open.h / 2));
@@ -145,6 +146,25 @@ function at(img, x, y) {
   ok(!open.compact, '沒捲動就已經是收合態');
   ok(!allSame, '展開態變成純色了——行程色漸層被改掉（這一節明文不准動）');
   ok(open.h >= 140, `展開態只有 ${Math.round(open.h)}px`);
+
+  /* 2b　Rozi 2026-12-24：標題列收起來時不准跳。
+     來回捲過門檻，每一步都量「清單標題在文件裡的位置」與「整頁高度」，一點都不能變 */
+  const jump = await p.evaluate(async () => {
+    const seen = new Set(), on = new Set();
+    for (const y of [0, 30, 50, 60, 70, 90, 120, 140, 150, 200, 300, 150, 140, 100, 70, 60, 40, 0]) {
+      window.scrollTo(0, y);
+      for (let i = 0; i < 4; i++) {
+        await new Promise(r => requestAnimationFrame(r));
+        const top = document.querySelector('.listhd').getBoundingClientRect().top + window.scrollY;
+        seen.add(`${Math.round(top * 10) / 10}/${document.documentElement.scrollHeight}`);
+        on.add(document.querySelector('.stickin').classList.contains('on'));
+      }
+    }
+    return { seen: [...seen], on: on.size };
+  });
+  console.log(`   來回捲動：清單位置／頁高 ${jump.seen.join('、')}`);
+  ok(jump.on === 2, '來回捲動沒有觸發收合條的出現與消失，這條等於沒驗');
+  ok(jump.seen.length === 1, `收合條出現時底下的內容跳了：${jump.seen.join('、')}`);
 
   /* 3　Z-2 收合後行程名看得到 */
   await go('screen=s03');
@@ -155,7 +175,7 @@ function at(img, x, y) {
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
     return { op: Number(getComputedStyle(el).opacity), w: r.width, h: r.height,
-             txt: el.textContent.trim(), self: !!hit && (hit === el || el.contains(hit)) };
+             txt: el.textContent.trim(), self: !!hit && (hit === el || el.contains(hit) || (getComputedStyle(el).pointerEvents === 'none' && hit.contains(el))) };
   });
   console.log(`   收合後行程名「${ttl && ttl.txt}」opacity ${ttl && ttl.op}｜` +
               `${ttl && Math.round(ttl.w)}×${Math.round(ttl.h)}｜中心命中自己 ${ttl && ttl.self}`);
@@ -172,7 +192,7 @@ function at(img, x, y) {
 
   /* 5　Z-2 高度不隨安全區變 */
   console.log('');
-  for (const [sc, sel] of [['s01', '.topbar'], ['s03', '.herowrap.is-compact .hero']]) {
+  for (const [sc, sel] of [['s01', '.topbar'], ['s03', '.stickin.on .navttl']]) {
     await go(`screen=${sc}&sat=59`);
     const hs = await p.evaluate(async q => {
       window.scrollTo(0, 300); await new Promise(r => setTimeout(r, 400));
@@ -261,14 +281,14 @@ function at(img, x, y) {
   });
   console.log(`   開啟時：色 ${on.color}｜底 ${on.bg}（alpha ${on.alpha}）`);
   ok(on.alpha <= 0.15, `開啟時整塊填色了（alpha ${on.alpha}）`);
-  ok(on.color === 'rgb(18, 118, 196)', `開啟時文字色是 ${on.color}，不是 #1276C4`);
-  ok(z3.color !== 'rgb(18, 118, 196)', `關閉時文字色也是工作色（${z3.color}）——看不出開沒開`);
+  ok(on.color === 'rgb(15, 106, 80)', `開啟時文字色是 ${on.color}，不是工作色 #0F6A50`);
+  ok(z3.color !== on.color, `關閉時文字色也是工作色（${z3.color}）——看不出開沒開`);
 
   /* 7 續　頁面因此變矮 60～70px：跟上一節的基準比 */
   const BASE_BEFORE = 1697;   // 實作-X 之後、Z 之前量到的 s03 scrollHeight
   console.log(`   s03 頁高 ${H_OFF}（Z 之前 ${BASE_BEFORE}，差 ${BASE_BEFORE - H_OFF}）`);
-  ok(BASE_BEFORE - H_OFF >= 55 && BASE_BEFORE - H_OFF <= 75,
-    `移除 .swrow 應該少 60～70px，實際少 ${BASE_BEFORE - H_OFF}`);
+  /* 換裝後整頁更矮（1519），這裡只守「開關沒有又長回一整列」 */
+  ok(BASE_BEFORE - H_OFF >= 55, `頁面比移除 .swrow 之後還高，少了 ${BASE_BEFORE - H_OFF}`);
 
   console.log(`\n   pageerror：${errs.length ? errs.join(' | ') : '無'}`);
   ok(errs.length === 0, `有 ${errs.length} 個 pageerror`);

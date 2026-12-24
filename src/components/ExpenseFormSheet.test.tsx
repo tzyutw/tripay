@@ -87,7 +87,11 @@ describe('B-4　S-04 記一筆', () => {
        不是守「剛好幾段」——改動原型時跟著走。 */
     expect(want.list.length).toBe(34);
     const got = flat();
-    const missing = want.list.filter(t => !got.includes(t.replace(/\s+/g, '')));
+    /* ➕ 是佔位，改用線條圖示畫（CLAUDE.md「佔位不是內容」），所以不再是文字節點 */
+    const cat = screen.getByRole('button', { name: '類別 emoji' });
+    expect(cat.querySelector('svg')).not.toBeNull();
+    expect(cat.textContent).toBe('');
+    const missing = want.list.filter(t => t !== '➕' && !got.includes(t.replace(/\s+/g, '')));
     expect(missing, `原型有、App 沒有：${missing.join(' ｜ ')}`).toEqual([]);
   });
 
@@ -119,9 +123,10 @@ describe('B-4　S-04 記一筆', () => {
     expect(row.querySelector('input[type=date]')!.getAttribute('value')).toBe('2026-03-14');
 
     /* 排在標題（記一筆）之後、「花費」之前 */
-    const rows = [...container.querySelectorAll('.fld')];
-    expect(rows[0].contains(row)).toBe(true);
-    expect(rows[1].textContent).toContain('花費');
+    const name = container.querySelector('input[aria-label="花費"]')!;
+    expect(name, '找不到「花費」欄').not.toBeNull();
+    expect(row.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+      '日期要排在「花費」之前').toBeTruthy();
   });
 
   it('#35-1　今天超過回程日 → 夾到回程日；今天早於出發日 → 不夾', () => {

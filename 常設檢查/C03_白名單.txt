@@ -1,5 +1,25 @@
 # 常設 C3 的白名單（一行一個 glob）。**每一節指令開工時換成那一節的範圍。**
-# 目前這份是「修-13 頁面最頂端手指一抖，點擊就被下拉重新整理吃掉」那一節的範圍。
-src/hooks/usePullToRefresh.ts
-src/hooks/usePullToRefresh.test.tsx
-常設檢查/C03_白名單.txt
+# 目前這份是「攤開地圖換裝（薄荷海）」那一節的範圍：只動畫面，不動結算、資料庫與後台。
+index.html
+tailwind.config.js
+vite.config.ts
+.github/workflows/deploy.yml
+public/404.html
+src/main.tsx
+src/index.css
+src/map-theme.css
+src/contexts/ToastContext.tsx
+src/components/*.tsx
+src/components/map/*
+src/components/shared/*
+src/lib/deriveStatus.ts
+src/lib/destinations.ts
+src/lib/tripDays*
+src/lib/map/*
+src/pages/*.tsx
+src/pages/admin/AdminPage.test.tsx
+src/test/harness/main.tsx
+實作_*.cjs
+常設檢查/*
+*.md
+Tripay_原型.html

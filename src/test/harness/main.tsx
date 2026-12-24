@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import '@/index.css';
+import '@/map-theme.css';
 
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements, CONFIRMED_ID, M, TRIP_ID } from './fixtures';
 

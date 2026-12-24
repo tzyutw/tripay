@@ -5,7 +5,7 @@
  *
  * 掃哪些畫面：SCAN 全部狀態，寬 390
  * 掃哪些元素（三種宣告來源）：
- *   ① `.avatar` 宣告 28×28，`.avatar.sm` 宣告 20×20（`Avatar.tsx` 的 size prop）
+ *   ① `.avatar` 宣告 28×28，`.avatar.sm` 宣告 20×20，`.avatar.lg` 宣告 40×40（`Avatar.tsx` 的 size prop）
  *   ② `.ic2` 宣告 40×40（index.css）
  *   ③ 帶 Tailwind 固定尺寸 class 的元素：`w-N`／`h-N`／`size-N`／`w-[Npx]`／`h-[Npx]`
  *      （N×0.25rem，以 html 的實際字級換算）
@@ -35,7 +35,7 @@ module.exports = {
           if (!r.width && !r.height) continue;
           const want = {};
           const cl = e.classList;
-          if (cl.contains('avatar')) want.w = want.h = cl.contains('sm') ? 20 : 28;
+          if (cl.contains('avatar')) want.w = want.h = cl.contains('sm') ? 20 : cl.contains('lg') ? 40 : 28;
           if (cl.contains('ic2')) want.w = want.h = 40;
           for (const c of cl) {
             let mm;

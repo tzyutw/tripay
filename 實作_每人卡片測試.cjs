@@ -199,7 +199,7 @@ const STALE_HINT = '這次結算之後帳有變動，數字跟現在的帳不一
   /* 12　已結算的「大家給」仍用凍結值（不得被改成即時） */
   await go('screen=s05&state=stale');
   const headTxt = await p.evaluate(() => {
-    const el = [...document.querySelectorAll('.txrow')].map(x => x.textContent.replace(/\s+/g, ' ').trim());
+    const el = [...document.querySelectorAll('.fpay')].map(x => x.textContent.replace(/\s+/g, ' ').trim());
     return el;
   });
   console.log(`   stale 的轉帳列：${headTxt.join('｜').slice(0, 90)}`);
