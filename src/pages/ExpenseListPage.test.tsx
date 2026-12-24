@@ -164,6 +164,14 @@ describe('B-3　S-03 行程頁', () => {
     expect(btns.every(b => b.className.includes('ic2'))).toBe(true);
   });
 
+  it('收合條沒捲動時是藏起來的，跟封皮用同一對按鈕', async () => {
+    await show();
+    const bar = document.querySelector('.stickin') as HTMLElement;
+    expect(bar.classList.contains('on')).toBe(false);
+    expect([...bar.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['返回', '更多']);
+    expect(bar.querySelector('.navttl')!.textContent).toBe('2026 濟州島四寶團');
+  });
+
   it('S-03-31／32　⋯ 選單：編輯／分享／複製／刪除都在裡面，刪除是唯一著色的一項', async () => {
     await show();
     fireEvent.click(document.querySelector('button[aria-label="更多"]')!);

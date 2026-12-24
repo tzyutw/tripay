@@ -25,8 +25,6 @@ export default function TripCover({ trip, status, left, right }: {
       <div className="over">
         <div className="navrow">
           {left}
-          {/* 收合之後標題牌會收掉，行程名改在這一列顯示——不然只剩兩顆鍵，不知道在哪一趟 */}
-          <span className="navttl" aria-hidden="true">{trip.name}</span>
           <div className="plate">
             <div className="tt">{trip.name}</div>
             <div className="dt tnum">{dateRange(trip.start_date, trip.end_date)}</div>

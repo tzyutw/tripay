@@ -430,19 +430,11 @@ input:focus { border-color:var(--w) }
 .topbar { background:#fff;padding-top:16px }
 .topbarwrap::before { content:'';position:absolute;left:0;right:0;top:-12px;height:12px; background:inherit;pointer-events:none }
 .herowrap { position:relative;padding-top:var(--sat) }
-.herowrap.is-compact { position:sticky;top:0;z-index:20; background-image:none !important;background-color:var(--w) }
 .hero { padding:30px 14px 13px;color:#fff;position:relative }
-.herowrap.is-compact .hero { padding-top:8px;padding-bottom:8px }
 .hero { transition:padding .18s ease }
-.hero .navttl { position:absolute;left:50%;transform:translateX(-50%); max-width:56%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; font-size:var(--fs-strong);font-weight:500;opacity:0 }
-.herowrap.is-compact .navttl { opacity:1 }
 .hero .tt { transition:font-size .18s ease,opacity .18s ease,max-height .18s ease }
 .hero .dt { overflow:hidden;transition:opacity .18s ease,max-height .18s ease,margin-top .18s ease }
 .hero .navrow { transition:margin-bottom .18s ease }
-.herowrap.is-compact .tt { font-size:0;opacity:0;max-height:0 }
-.herowrap.is-compact .dt { opacity:0;max-height:0;margin-top:0 }
-.herowrap.is-compact .navrow { margin-bottom:0 }
-.herowrap.is-compact .sc { display:none }
 .hero .sc { position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 34%,rgba(0,0,0,.5)) }
 .hero .navrow { position:relative;display:flex;align-items:center;justify-content:space-between;margin-bottom:14px }
 .hero .nb { font-size:var(--fs-body);font-weight:400;color:rgba(255,255,255,.92) }
@@ -626,8 +618,6 @@ input.auto { color:var(--gr) }
 .tcard .sc { position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 38%,rgba(0,0,0,.46)) }
 .tcard .nm { position:relative;color:#fff;font-size:var(--fs-strong);font-weight:500;letter-spacing:-.01em;margin-top:6px }
 .tcard .dt { position:relative;font-size:var(--fs-sub);color:rgba(255,255,255,.9);margin-top:3px; font-variant-numeric:tabular-nums }
-.ghost { margin:11px 14px 0;border:1px solid var(--ln);border-radius:var(--r-base);overflow:hidden;opacity:.78; display:block;width:calc(100% - 28px) }
-.ghost div { height:60px;display:flex;align-items:center;justify-content:center; background:linear-gradient(135deg,#DCDED6,#C9CDC3);font-size:var(--fs-body);color:var(--md) }
 .avatar { width:28px;height:28px;border-radius:var(--r-base);display:flex;align-items:center;justify-content:center; font-size:var(--fs-title);background:#fff;border:1px solid var(--ln);flex:none;overflow:hidden }
 .avatar.letter { color:#fff;font-size:var(--fs-body);font-weight:500;border-color:transparent }
 .avatar.sm { width:20px;height:20px;font-size:var(--fs-sub);display:inline-flex }
