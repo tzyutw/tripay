@@ -433,7 +433,7 @@ input:focus { border-color:var(--w) }
 .topbarwrap { position:sticky;top:0;z-index:30;background:#fff;padding-top:var(--sat) }
 .topbar { background:#fff;padding-top:16px }
 .topbarwrap::before { content:'';position:absolute;left:0;right:0;top:-12px;height:12px; background:inherit;pointer-events:none }
-.herowrap { position:relative;padding-top:var(--sat) }
+.herowrap { position:relative }
 .hero { padding:30px 14px 13px;color:#fff;position:relative }
 .hero { transition:padding .18s ease }
 .hero .tt { transition:font-size .18s ease,opacity .18s ease,max-height .18s ease }
