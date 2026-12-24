@@ -267,7 +267,7 @@ function chain(table: string) {
   c.order = (k: string, o?: { ascending?: boolean }) => { sorts.push([k, o?.ascending !== false]); return c; };
   c.neq = (k: string, v: unknown) => { tests.push(x => x[k] != null && String(x[k]) !== String(v)); return c; };
   for (const m of ['not', 'limit', 'range',
-                   'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal'])
+                   'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal', 'retry'])
     c[m] = () => c;
   c.eq = (col: string, v: unknown) => { conds.push([col, v]); return c; };
   c.in = (col: string, vs: unknown[]) => { tests.push(x => vs.map(String).includes(String(x[col]))); return c; };

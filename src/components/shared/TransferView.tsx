@@ -5,6 +5,7 @@
 import { Icon } from '@/components/Icon';
 import { MemberTag } from './Avatar';
 import Flow from './Flow';
+import { MSG_EVEN } from '@/lib/messages';
 import type { SharedTrip, Transfer, MoneyOpts } from './types';
 
 export interface TransferViewProps {
@@ -26,7 +27,7 @@ export default function TransferView({
   t, tx, approx, withClear, money: mo, clearedIds = [], onClear, variant = 'rows',
 }: TransferViewProps) {
   if (!tx.length) {
-    return <div className="txempty">{variant === 'arrows' ? (t.bill ? '這個月還沒結算。' : '這趟旅程還沒結算。') : '大家剛好打平'}</div>;
+    return <div className="txempty">{variant === 'arrows' ? (t.bill ? '這個月還沒結算。' : '這趟旅程還沒結算。') : MSG_EVEN}</div>;
   }
 
   const isPaid = (x: Transfer) => clearedIds.includes(key(x));

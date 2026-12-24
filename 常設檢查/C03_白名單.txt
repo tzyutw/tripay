@@ -44,3 +44,24 @@ src/components/map/TripCover.tsx
 src/lib/format.ts
 實作_讀帳單測試.cjs
 src/test/fixtures/bills/*
+# 修正式版 7 個問題（m03s8w 合進來的，還沒併 main）
+src/components/AuthLayout.tsx
+src/components/ExpenseFormSheet.tsx
+src/components/TripFormSheet*
+src/components/shared/TransferView.tsx
+src/lib/deriveStatus*
+src/lib/expenseDraft*
+src/lib/expenseWrite*
+src/lib/inAppBrowser.ts
+src/lib/settleText*
+src/lib/storedSession*
+src/lib/supabaseClient.ts
+src/pages/ExpenseListPage.tsx
+src/pages/LoginPage*.tsx
+src/pages/SettlementPage.tsx
+src/pages/SettingsPage.tsx
+src/pages/SharePage.tsx
+src/pages/TripListPage.tsx
+src/test/setup.ts
+src/test/utils.tsx
+實作_斷網與重送測試.cjs

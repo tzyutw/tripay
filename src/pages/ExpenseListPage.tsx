@@ -8,6 +8,8 @@ import { getCurrencySymbol } from '@/lib/currencies';
 import TripCover from '@/components/map/TripCover';
 import { money } from '@/lib/format';
 import { tripSummary, tripRate } from '@/lib/summary';
+import { settleText } from '@/lib/settleText';
+import type { FrozenItem } from '@/lib/settlementView';
 import { useToast } from '@/contexts/ToastContext';
 import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_ARCHIVED_TAP_BILL, MSG_DELETE_FAIL,
          MSG_READ_FAIL_EXP_T, guardedWrite,
@@ -33,9 +35,11 @@ import { StatCardTotal, StatCardPerList, StatCardFoot } from '@/components/share
 // ── Share action sheet ────────────────────────────────────────────────────────
 
 function ShareSheet({
-  trip, members, onClose, onToast,
+  trip, members, expenses, onClose, onToast,
 }: {
   trip: TripWithMembers;
+  /** 還沒讀到時是 undefined——不可以拿空的帳去算 */
+  expenses: ExpenseWithSplits[] | undefined;
   members: ReturnType<typeof trip.trip_members.sort>;
   onClose: () => void;
   onToast: (msg: string) => void;
@@ -43,7 +47,7 @@ function ShareSheet({
   const { data: settlement } = useQuery({
     queryKey: ['settlement', trip.id],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('settlements')
         .select('*, settlement_items(*)')
         .eq('trip_id', trip.id)
@@ -51,7 +55,8 @@ function ShareSheet({
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-      return data;
+      if (error) throw error;
+      return data as { settlement_items: FrozenItem[] } | null;
     },
     staleTime: 30_000,
   });
@@ -59,21 +64,15 @@ function ShareSheet({
   // BASE_URL 在 production 是 '/tripay/'、dev 是 '/'（結尾一定有斜線）。
   // 原本漏掉它，複製出去的連結變成 tzyutw.github.io/share/… 少了 /tripay，開起來是空白頁。
   const shareUrl = `${window.location.origin}${import.meta.env.BASE_URL}share/${trip.share_token}`;
-  const memberMap = Object.fromEntries(members.map(m => [m.id, m]));
-
-  function buildSummary(): string {
-    const items = (settlement as { settlement_items?: Array<{ from_member_id: string; to_member_id: string; amount: number }> } | null)
-      ?.settlement_items ?? [];
-    const lines = items.map(i => {
-      const from = memberMap[i.from_member_id];
-      const to   = memberMap[i.to_member_id];
-      return `${from?.emoji}${from?.name} 付給 ${to?.emoji}${to?.name}：$ ${i.amount.toLocaleString()}`;
-    });
-    return [`${trip.name} 結算`, ...lines].join('\n');
-  }
 
   function copySummary() {
-    navigator.clipboard.writeText(buildSummary()).then(() => {
+    /* 已結算卻拿不到那次結算，跟還沒讀到一樣：寧可不給，也不給錯的金額 */
+    if (!expenses || settlement === undefined || (trip.status === 'settled' && !settlement)) {
+      onToast(MSG_READ_FAIL_EXP_T);
+      return;
+    }
+    const text = settleText({ ...trip, trip_members: members }, expenses, settlement?.settlement_items);
+    navigator.clipboard.writeText(text).then(() => {
       onToast('已複製 ✓');
       onClose();
     });
@@ -174,7 +173,7 @@ export default function ExpenseListPage() {
 
   // ── Queries ──────────────────────────────────────────────────────────────────
   const { data: trip, isLoading: tripLoading,
-          isError: tripError, refetch: refetchTrip } = useQuery<TripWithMembers | null>({
+          isLoadingError: tripError, refetch: refetchTrip } = useQuery<TripWithMembers | null>({
     queryKey: ['trip', tripId],
     /* 🔴 修-7　`signal` 交給 PostgREST，下拉逾時中止時請求要真的斷掉 */
     queryFn: async ({ signal }) => {
@@ -193,8 +192,8 @@ export default function ExpenseListPage() {
     enabled: Boolean(tripId),
   });
 
-  const { data: expenses = [], isLoading: expLoading,
-          isError: expError, refetch: refetchExpenses } = useQuery<ExpenseWithSplits[]>({
+  const { data: expData, isLoading: expLoading,
+          isLoadingError: expError, refetch: refetchExpenses } = useQuery<ExpenseWithSplits[]>({
     queryKey: ['expenses', tripId],
     queryFn: async ({ signal }) => {
       if (!tripId) return [];
@@ -210,6 +209,8 @@ export default function ExpenseListPage() {
     },
     enabled: Boolean(tripId),
   });
+
+  const expenses = useMemo(() => expData ?? [], [expData]);
 
   // Archive (direct DB write — owner can update their own trip)
   // 刪除行程（Phase 1.5）。硬刪：trips 沒有 deleted_at 欄位，加欄屬 schema 變更；
@@ -732,6 +733,7 @@ export default function ExpenseListPage() {
         <ShareSheet
           trip={trip}
           members={trip.trip_members.sort((a, b) => a.sort_order - b.sort_order)}
+          expenses={expData}
           onClose={backToTrip}
           onToast={showToast}
         />
