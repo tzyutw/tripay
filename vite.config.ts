@@ -12,19 +12,25 @@ const BUILD_SHA = (() => {
 })();
 
 export default defineConfig(({ mode }) => {
-const BASE = mode === 'production' ? '/tripay/' : '/';
+/* 測試版由 deploy.yml 帶 TRIPAY_BASE=/tripay/beta/ 建置，與正式版同一個網域、不同資料夾 */
+const BASE = mode === 'production' ? (process.env.TRIPAY_BASE || '/tripay/') : '/';
+const BETA = BASE.endsWith('/beta/');
 return ({
   define: { __BUILD_SHA__: JSON.stringify(BUILD_SHA) },
 
   // '/tripay/' in production (GitHub Pages); '/' in development
-  base: mode === 'production' ? '/tripay/' : '/',
+  base: BASE,
 
   plugins: [
     react(),
     VitePWA({
+      /* 測試版不裝 service worker：不留快取，也不會跟正式版的搶 */
+      disable: BETA,
       registerType: 'autoUpdate',
 
       workbox: {
+        /* 正式版的 service worker 管得到 /tripay/ 底下全部，要把測試版讓出來 */
+        navigateFallbackDenylist: [/^\/tripay\/beta(\/|$)/],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
           {
@@ -55,8 +61,8 @@ return ({
         theme_color: '#1276C4',
         background_color: '#FEF9EE',
         display: 'standalone',
-        start_url: mode === 'production' ? '/tripay/' : '/',
-        scope: mode === 'production' ? '/tripay/' : '/',
+        start_url: BASE,
+        scope: BASE,
         /* 🔴 路徑必須帶 base。原本寫死 `/pwa-icon.svg`，但網站掛在 `/tripay/` 底下，
            所以 manifest 裡那兩個 icon **一直都是 404**（舊有的錯，不是換色造成的）。
            跟 start_url／scope 用同一個 base。 */
