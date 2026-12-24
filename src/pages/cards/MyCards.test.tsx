@@ -7,7 +7,7 @@ import { bootStub, stub } from '@/test/stubSupabase';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import TripListPage from '@/pages/TripListPage';
-import { inviteUrl, owes, pendingInvite, used } from '@/lib/myCards';
+import { inviteUrl, left, owes, pendingInvite, used } from '@/lib/myCards';
 import { myBooks } from '@/test/harness/myCardsRows';
 import InvitePage from './InvitePage';
 import MyCardsPage from './MyCardsPage';
@@ -40,6 +40,10 @@ describe('我的副卡', () => {
     const shown = [...document.querySelectorAll('.stmtrow > .money')].map(e => Number((e.textContent ?? '').replace(/\D/g, '')));
     expect(shown).toHaveLength(10);
     expect(shown.reduce((a, b) => a + b, 0)).toBe(39788);
+  });
+  it('兩張主卡只還清一張：只算還沒還的那一半', () => {
+    const m = { ym: '2026-11', paid: false, done: 1000, rows: [{ date: '2026-11-05', title: '超市', amt: 1000, owe: 1000 }], share: [{ date: '2026-11-05', title: '第二張', owe: 30 }] };
+    expect([owes(m), left(m), left({ ...m, paid: true })]).toEqual([1030, 30, 0]);
   });
   it('每個月點進去：明細加總對得上，沒有任何可以改帳的按鈕', async () => {
     for (const mm of myBooks('1')[0].months) {
