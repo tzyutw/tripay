@@ -143,7 +143,7 @@ export async function readShot<I>(io: ShotIo<I>): Promise<Ev[]> {
   const cL = hasCard ? med(cd.map(c => c.x0)) : 0, cR = hasCard ? med(cd.map(c => c.x1)) : 0;
   const D = await col(0, dateR + pad), A = await col(amL, hasCard ? (amR + cL) / 2 : Math.min(W, amR + pad * 2)), C = hasCard ? await col((amR + cL) / 2, Math.min(W, cR + pad)) : [];
   const near = (S: { y: number; t: string }[], y: number, h: number) => { const c = S.filter(s => Math.abs(s.y - y) < h).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0]; return c ? c.t : ''; };
-  const rh = med(rows.map(r => r.h)) * .75, out: Ev[] = [];
+  const rh = med(rows.map(r => r.h)) * .75, out: Ev[] = [], lone: RowEv[] = [];
   for (const l of L) {
     if (l.y < top) continue;
     const isSub = /(正卡|附卡|副卡)/.test(cjkJoin(l.text));
@@ -162,7 +162,10 @@ export async function readShot<I>(io: ShotIo<I>): Promise<Ev[]> {
     const neg = /^-|-$/.test(at0) || l.words.some((w, i) => w.x1 > amL && w.x0 < amR && (/^[-一~_—]\d/.test(w.t) || (/^[-一~_—]$/.test(w.t) && /^\d/.test(l.words[i + 1]?.t ?? ''))));
     const name = cjkJoin(l.words.filter(w => w.x0 > dateR - pad && w.x1 < amL + pad * 2).map(w => w.t).join(' ')).replace(/^[\s"'“”‘’「」|.,:\[\]]+|[\s"'“”‘’|]+$/g, '');
     out.push({ t: 'row', date: ds[0].key, post: (ds[1] || ds[0]).key, name, ...pickAmt(amt, l.words.filter(w => w.x1 > amL && w.x0 < amR && Math.abs(w.x1 - amR) < W * .03 && /^[-一~_—]?[\d,]+$/.test(w.t)).map(w => Math.abs(money(w.t)))[0], neg), last4: '', cand: hasCard ? [ct, ...l.words.filter(w => w.x0 > amR).map(w => w.t.replace(/\D/g, ''))].filter(x => /^\d{4}$/.test(x)) : [], badDate, unsure: badDate });
+    if (ds.length < 2) lone.push(out[out.length - 1] as RowEv);
   }
+  /* 這張圖每列都印兩個日期，只有少數幾列讀到一個：漏掉的可能是消費日，剩下的是入帳日，要請人看 */
+  if (lone.length * 2 < out.filter(isRow).length) for (const r of lone) r.badDate = r.unsure = true;
   if (hasCard) fixCards(out);
   return out;
 }

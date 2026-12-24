@@ -14,7 +14,7 @@ import { billName } from '@/lib/statement';
 import { MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_BILLS_T } from '@/lib/messages';
 import { billMonth, mergeShots, parseLine, parseText, type Ev } from '@/lib/billImport/engine';
 import {
-  bmOf, findTwins, gapOf, guessPrimary, markRows, needsLook, NEW, sumOf, toImport, ymText, type ImportRow, type ImportSection,
+  bmOf, findTwins, gapOf, guessPrimary, importedElsewhere, markRows, needsLook, NEW, sumOf, splitShared, toImport, ymText, type ImportRow, type ImportSection,
 } from '@/lib/billImport/plan';
 import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/write';
 
@@ -85,6 +85,7 @@ export default function ImportPage() {
   };
   const start = async (files: File[], add: boolean) => {
     if (!files.length) return;
+    if (files.length > 1 && files.some(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name))) { setErr('PDF 一次選一份就好。不同月份的帳單要分開記。'); return; }
     const my = ++run.current, old = add ? data : null, shots = old ? old.shots.slice() : [];
     const pdf: Ev[] = []; let name = '', sawPdf = false;
     setErr('');
@@ -154,7 +155,7 @@ export default function ImportPage() {
   const nameOf = (id: string) => id.startsWith(NEW) ? id.slice(NEW.length) : people.find(p => p.id === id)?.name ?? '';
   const nm = (s: ImportSection) => nameOf(s.who) || s.holder || '這張附卡';
   const face = (id: string, size: 28 | 20 = 28) => id.startsWith(NEW) ? <Avatar name={nameOf(id)} index={people.length} size={size} /> : <PersonAvatar id={id} people={people} size={size} />;
-  const up = (fn: (s: ImportSection[]) => void) => { const n = structuredClone(secs); fn(n); setErr(''); setData({ ...data, secs: n }); };
+  const up = (fn: (s: ImportSection[]) => void) => { const n = structuredClone(secs); fn(n); setErr(''); setData({ ...data, secs: splitShared(n, cards, primaryId) }); };
   const setSec = (i: number, p: Partial<ImportSection>) => { up(n => { n[i] = { ...n[i], ...p }; }); setAt(null); };
   const row = (r: ImportRow, sub: React.ReactNode, onClick?: () => void, cls = '') => {
     const T = onClick ? 'button' : 'div';
@@ -245,6 +246,7 @@ export default function ImportPage() {
   const counted = new Map(asks.filter(a => same[a.r.id]).map(a => [a.r.id, twins.ask.get(a.r.id)!.trip]));
   const free = asks.filter(a => same[a.r.id]).reduce((a, x) => a + (x.r.amt ?? 0), 0);
   const owe = on.filter(x => x.s.who !== me).reduce((a, x) => a + sumOf(x.s), 0) - free;
+  const shut = all.filter(r => { const m = marks.get(r.id); return m?.kind === 'dup' && m.ym !== ym; }).length, twice = importedElsewhere(secs, ym, cards, primaryId, sts);
   const others = all.filter(r => twins.other.has(r.id));
   return wrap(back, <>
     <div className="fld"><label className="fieldrow"><span className="lbl">記在哪個月</span>
@@ -256,7 +258,9 @@ export default function ImportPage() {
       {off.map(({ s, k }) => <div className="rowb stmtrow off" key={k}>{face(s.who)}<span className="mid"><span className="t">{s.kind === '正卡' ? '你自己的正卡' : nm(s)}</span>
         <span className="s">{s.rows.length} 筆，{money(sumOf(s))}，這次不記</span></span>{s.kind !== '正卡' && <button className="clearbtn" onClick={() => up(n => { n[k].on = true; })}>也要記</button>}</div>)}</div>
     {on.length > 0 && <div className="fld"><div className="cmp ok"><span>每個人的金額都和帳單一樣</span><span className="d"><Icon name="check" size={14} /></span></div>
-      {dup > 0 && <p className="hint">其中 {dup} 筆你之前記過，不會再記一次。</p>}
+      {dup - shut > 0 && <p className="hint">其中 {dup - shut} 筆你之前記過，不會再記一次。</p>}
+      {shut > 0 && <p className="hint">有 {shut} 筆你記在別的月份，那個月已經結算過，不會再記一次。</p>}
+      {twice && <p className="hint">有 {twice.n} 筆跟{billName(twice.ym)}的日期和金額一樣。如果是同一份帳單，就不用再記。</p>}
       {move > 0 && <p className="hint">有 {move} 筆你記在別的月份，會搬到{billName(ym)}。</p>}
       {free > 0 && <p className="hint">旅遊算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
       {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>「{t.trip}」記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下旅遊那筆。</p>; })}
