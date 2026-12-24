@@ -185,14 +185,16 @@ export async function openStatement(primary: Card, ym: string, cards: Card[], pe
   const find = async () => (check(await db().from('trips').select('*')
     .eq('kind', 'statement').eq('card_id', primary.id)) as Trip[]).find(s => ymOf(s) === ym);
   /* 帳單和裡面的人分兩次寫，上次可能只做到一半，所以找到現成的也要把人補齊 */
-  const fill = async (st: Trip) => {
-    if (st.owner_member_id) return;
+  const fill = async (st: Trip): Promise<Trip> => {
+    if (st.owner_member_id) return st;
     const m = await ensureMembers(st, [primary.holder_person_id, ...subCardsOf(cards, primary.id).map(c => c.holder_person_id)], people);
     const me = primary.holder_person_id && m.get(primary.holder_person_id);
-    if (me) check(await db().from('trips').update({ owner_member_id: me }).eq('id', st.id).select());
+    if (!me) return st;
+    expectRows(check(await db().from('trips').update({ owner_member_id: me }).eq('id', st.id).select()) as unknown[], 1, '記下主卡人');
+    return { ...st, owner_member_id: me };
   };
   const had = await find();
-  if (had) { await fill(had); return { st: had, made: false }; }
+  if (had) return { st: await fill(had), made: false };
   const per = periodOfYm(primary.statement_day, ym);
   const { data, error } = await db().from('trips').insert({
     owner_id: await userId(), name: billName(ym), emoji: '💳', currency: 'TWD',
@@ -201,12 +203,10 @@ export async function openStatement(primary: Card, ym: string, cards: Card[], pe
   }).select().single();
   if (error) {
     /* 另一支手機剛好也建了同一個月：資料庫擋下重複的，拿它那一份來用 */
-    if ((error as { code?: string }).code === '23505') { const other = await find(); if (other) { await fill(other); return { st: other, made: false }; } }
+    if ((error as { code?: string }).code === '23505') { const other = await find(); if (other) return { st: await fill(other), made: false }; }
     throw error;
   }
-  const st = data as Trip;
-  await fill(st);
-  return { st, made: true };
+  return { st: await fill(data as Trip), made: true };
 }
 
 /** 一批消費換到另一份帳單。成員 id 每份帳單都不同，靠人對過去 */
