@@ -283,6 +283,9 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .stmtid .pd { flex: none; font-size: var(--fs-sub); color: var(--gr); font-variant-numeric: tabular-nums }
 
 /* S-12 匯入帳單 */
+/* S-04 帳單版：哪張卡 */
+.cardchip .l4 { margin-left: 4px }
+
 .impmain { flex: 1 0 auto; padding-bottom: 14px }
 .impmain .txtitle { margin: 0; padding-top: 16px }
 .impmain .txsub { margin: 0; line-height: 1.55 }

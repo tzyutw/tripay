@@ -54,7 +54,7 @@ export async function fetchStatements(cardId?: string): Promise<Statement[]> {
 
 export const usePeople = () => useQuery({ queryKey: ['people'], queryFn: fetchPeople });
 export const useCards = () => useQuery({ queryKey: ['cards'], queryFn: fetchCards });
-export const useStatements = () => useQuery({ queryKey: ['statements'], queryFn: () => fetchStatements() });
+export const useStatements = (enabled = true) => useQuery({ queryKey: ['statements'], queryFn: () => fetchStatements(), enabled });
 /** 通訊錄副標「N 趟旅遊」用。只要人，不要帳 */
 export const useTripPeople = () => useQuery({
   queryKey: ['trip-people'],

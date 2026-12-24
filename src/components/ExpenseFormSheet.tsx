@@ -27,6 +27,7 @@ import { calc, tripRate } from '@/lib/summary';
 import type { ExpenseCalc } from '@/lib/summary';
 import {
   MSG_NO_RATE,
+  MSG_CARDS_UNREAD,
   MSG_TWD_PENDING,
   MSG_NO_PARTS, LABEL_TO_SINGLE,
   MSG_DRAFT_BACK, LABEL_DRAFT_CLEAR, MSG_SAVED_LATE,
@@ -48,6 +49,10 @@ import { placeOf } from '@/lib/map/places';
 import Seg from '@/components/shared/Seg';
 import { useInlineEdit } from '@/components/shared/useInlineEdit';
 import Avatar from '@/components/shared/Avatar';
+import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
+import { fetchCards, fetchPeople, isClosed, primaryCards, refreshCards, subCardsOf, useStatements, ymOf } from '@/lib/cards';
+import { billFor, everyone, fromCardExpense, membersFor, NO_BILL, noBill, pickCard, placeRows, toCardRows, type CardBook } from '@/lib/cardExpense';
+import { billName, periodFor } from '@/lib/statement';
 import type {
   TripWithMembers, ExpenseWithSplits, ExpenseType, PaymentMethod, SplitFillCurrency,
 } from '@/types/database';
@@ -203,6 +208,10 @@ export interface FormState {
   sponsor: boolean;
   /** S-04 的備註。**只有這裡看得到**——S-03／S-05／S-06 都不顯示。不參與任何計算 */
   note: string;
+  /** 只有帳單會用：哪張卡刷的 */
+  cardId?: string | null;
+  /** 只有帳單會用：這筆是退款（資料庫存負數，畫面填正數） */
+  refund?: boolean;
 }
 
 /** 這一筆有誰參與。`single`（只算一個人）就是那一位。 */
@@ -401,10 +410,38 @@ function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_member
   };
 }
 
-export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: Props) {
+export default function ExpenseFormSheet(props: Props) {
+  return props.trip.kind === 'statement' ? <CardForm {...props} /> : <Form {...props} />;
+}
+
+/** 從帳單列表記一筆：還不知道是哪一份帳單 */
+export function NewCardExpense({ onClose }: Pick<Props, 'onClose'>) {
+  const [trip] = useState(noBill);
+  return <CardForm tripId={NO_BILL} trip={trip} onClose={onClose} />;
+}
+
+/** 帳單的表單要先有卡片和通訊錄，不然認不出算誰的 */
+function CardForm(props: Props) {
+  const { toast } = useToast();
+  const cards = useQuery({ queryKey: ['cards'], queryFn: fetchCards }), people = useQuery({ queryKey: ['people'], queryFn: fetchPeople });
+  const failed = (cards.isError && !cards.data) || (people.isError && !people.data), { onClose } = props;
+  useEffect(() => { if (failed) { toast(MSG_CARDS_UNREAD); onClose(); } }, [failed]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const book = useMemo(() => cards.data && people.data ? { cards: cards.data, people: people.data } : null, [cards.data, people.data]);
+  return book && <Form {...props} book={book} />;
+}
+
+function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardBook }) {
   const isEdit  = Boolean(expenseId);
   const qc      = useQueryClient();
-  const members = [...trip.trip_members].sort((a, b) => a.sort_order - b.sort_order);
+  const base    = [...trip.trip_members].sort((a, b) => a.sort_order - b.sort_order);
+  /* 帳單：一打開就選好這份帳單的主卡（照原型），日期不能落到別的月份 */
+  const fresh = (recent?: Parameters<typeof blank>[2]): FormState => {
+    const b = blank(trip, base, recent);
+    if (!book) return b;
+    const own = book.cards.find(c => c.id === trip.card_id) ?? primaryCards(book.cards)[0];
+    const date = own && trip.end_date && periodFor(own.statement_day, b.date).end !== trip.end_date ? trip.end_date : b.date;
+    return pickCard({ ...b, date }, trip, book, own?.id ?? null);
+  };
   const cur     = trip.currency;
   const sym     = getCurrencySymbol(cur);
   const pays    = paymentsOf(trip);
@@ -448,13 +485,13 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         .order('created_at', { ascending: false }).limit(1);
       return (data ?? []) as { expense_date: string; created_at: string; deleted_at: string | null }[];
     },
-    enabled: !isEdit,
+    enabled: !isEdit && tripId !== NO_BILL,
     staleTime: 0,
   });
 
   /* 沒存就關掉的內容。只有新增才有；編輯既有消費不留 */
   const [draft, setDraft] = useState(() => isEdit ? null
-    : loadDraft(tripId, blank(trip, members), members.map(m => m.id),
+    : loadDraft(tripId, fresh(), book ? everyone(trip, book) : base.map(m => m.id),
         qc.getQueryData<ExpenseWithSplits[]>(['expenses', tripId]) ?? []));
   /* 這一筆將來在資料庫的編號。重按「記下來」帶同一個，才不會存成兩筆 */
   const idRef   = useRef<string>('');
@@ -470,7 +507,8 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
     idRef.current = newId(); sentRef.current = null; mayExist.current = false; mixedRef.current = false;
   };
 
-  const [f, setF] = useState<FormState>(() => draft?.f ?? blank(trip, members));
+  const [f, setF] = useState<FormState>(() => draft?.f ?? fresh());
+  const members = book ? membersFor(trip, book, f.cardId) : base;
   useEffect(() => {
     if (isEdit) return;
     if (worthKeeping(f)) saveDraft(tripId, { id: idRef.current, sent: sentRef.current, mixed: mixedRef.current, f });
@@ -481,8 +519,8 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   const dateTouched = useRef(Boolean(draft));
   useEffect(() => {
     if (isEdit || dateTouched.current || !recent.length) return;
-    setF(s2 => ({ ...s2, date: defaultExpDate(trip, recent) }));
-  }, [recent, isEdit, trip]);
+    setF(s2 => ({ ...s2, date: fresh(recent).date }));
+  }, [recent, isEdit, trip]);  // eslint-disable-line react-hooks/exhaustive-deps
   const [showDelete, setShowDelete] = useState(false);
   /* 付款人沒選時**不能靜默失敗**——按鈕看起來按得下去、按了什麼都不說，
      使用者只會覺得 App 壞了。用與其他欄位同一套 errors 機制。 */
@@ -493,7 +531,9 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   const [nudge, setNudge] = useState(0);
 
   useEffect(() => {
-    if (loaded) setF(fromExpense(loaded, members));
+    if (!loaded) return;
+    const g = fromExpense(loaded, base);
+    setF(book ? fromCardExpense(g, loaded, trip, book) : g);
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const latest = useRef(f);
@@ -508,7 +548,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   function clearAll() {
     clearDraft(tripId, idRef.current);
     newDraftId(); dateTouched.current = false;
-    setDraft(null); setErrors({}); setF(blank(trip, members, recent));
+    setDraft(null); setErrors({}); setF(fresh(recent));
   }
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF(s => ({ ...s, [k]: v }));
@@ -527,7 +567,8 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   function validate(): boolean {
     const errs: Record<string, string> = {};
     /* 「當場就清了」＝沒有人代墊，本來就不需要付款人 */
-    if (!f.onSpot && !f.payer) errs.payer = '先選這筆是誰付的';
+    if (book && !book.cards.some(c => c.id === f.cardId)) errs.payer = '先選是哪張卡刷的';
+    else if (!f.onSpot && !f.payer) errs.payer = '先選這筆是誰付的';
     /* R-10　0 人的帳存不進去（結算時錢算進付款人付出、卻沒有人分攤）。
        提示本身已經在參與者下方，這裡只負責擋住並把畫面帶過去。 */
     if (hasNoParts(f)) {
@@ -566,7 +607,8 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
       const rows = async () => {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error('未登入');
-        return buildRows(f, trip, members, { tripId, userId: user.id });
+        const r = buildRows(f, trip, members, { tripId, userId: user.id });
+        return book ? placeRows(toCardRows(f, r), f, trip, book, loaded ?? null) : r;
       };
       const sent = snapshot(f);
       if (!isEdit) {
@@ -588,6 +630,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         qc.invalidateQueries({ queryKey: ['expenses', tripId] });
         qc.invalidateQueries({ queryKey: ['expense', eid] });
         qc.invalidateQueries({ queryKey: ['trip-member-usage', tripId] });
+        if (book) refreshCards(qc);
       }
       return eid;
     }),
@@ -605,7 +648,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
       qc.invalidateQueries({ queryKey: ['expense', eid] });
       /* 事後補記的預設日期讀的是「最後建立的那一筆」，新增之後也要重取 */
       qc.invalidateQueries({ queryKey: ['expense-dates', tripId] });
-      toast(saveToastFor({
+      toast(bill && !bill.stay && !c.twdPending ? `記進 ${billName(bill.ym)}了` : saveToastFor({
         pending: c.twdPending,
         blanks: c.blanks.map(id => members.find(m => m.id === id)?.name ?? ''),
         noForTotal: c.noAutoReason === 'noForeignTotal', cur,
@@ -627,6 +670,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
       qc.invalidateQueries({ queryKey: ['expense', expenseId] });
       qc.invalidateQueries({ queryKey: ['trip-member-usage', tripId] });
       qc.invalidateQueries({ queryKey: ['expense-dates', tripId] });
+      if (book) refreshCards(qc);
       toast('刪掉了');
       /* 刪掉一筆與改掉一筆對結算的影響一樣——都會讓已結算的數字過期 */
       onClose(true);
@@ -643,7 +687,12 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
 
   const n = parts.length;
 
-  const place = placeOf(trip);
+  /* 帳單：這筆會記進哪個月。跟正在看的不是同一份、或那個月結算過了，都要先講 */
+  const sts = useStatements(Boolean(book)).data ?? [];
+  const bill = book ? billFor(f, trip, book, loaded ?? null) : null;
+  const shut = bill && sts.some(s => s.card_id === bill.primary.id && ymOf(s) === bill.ym && isClosed(s));
+
+  const place = book ? null : placeOf(trip);
   const pickDate = (d: string) => { dateTouched.current = true; set('date', d); };
   const DateField = (
     <div className="fieldrow datefield">
@@ -700,7 +749,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         ) : (
           <div className="fld">{DateField}</div>
         )}
-        <DayPick start={trip.start_date} end={trip.end_date} value={f.date} onPick={pickDate} />
+        {!book && <DayPick start={trip.start_date} end={trip.end_date} value={f.date} onPick={pickDate} />}
 
         {/* S-04-2／S-04-3 */}
         <div className="fld">
@@ -745,12 +794,12 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
             {/* 🔴 實作-U-7-a　紅框的觸發條件正是 `noAutoReason==='noForeignTotal'`
                 ——**系統知道卡在哪，只是嘴上不說**。這個狀態下要說卡在哪，
                 不是說「填一邊就好」（那句在這裡是誤導）。 */}
-            <span className="lblnote">
+            {!book && <span className="lblnote">
               {c.noAutoReason === 'noForeignTotal' ? msgNeedForTotal(cur) : MSG_FILL_ONE}
-            </span>
+            </span>}
           </div>
           <div className="amtstack">
-            <label htmlFor="e-for"
+            {!book && <label htmlFor="e-for"
               className={`amtline${c.noAutoReason === 'noForeignTotal' ? ' needfill' : ''}`}>
               <span className="cur">{sym} {cur}</span>
               {/* 實作-S-7　外幣欄用次階字色，一眼看得出「哪個金額在結算」。
@@ -761,7 +810,7 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
                 onChange={v => set('forAmt', v)} />
               {/* S-04-30 外幣總額自動補入時標「自動」，仍可覆寫 */}
               {c.forTotalAuto && <span className="autotag">自動</span>}
-            </label>
+            </label>}
             <label htmlFor="e-twd" className="amtline">
               <span className="cur">$ 台幣</span>
               <AmountInput id="e-twd" value={f.twdAmt} decimals={0}
@@ -784,6 +833,24 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         </div>
 
         {/* S-04-9　讀這趟的 payment_methods，順序跟著清單，預設第一項 */}
+        {book ? (
+          <div className="fld" ref={payerRowRef}>
+            <div className="lblrow">
+              <span className="lbl">哪張卡？</span>
+              {bill && <span className="lblnote">記在 {billName(bill.ym)}</span>}
+            </div>
+            <div className="chips tapgap">
+              {primaryCards(book.cards).flatMap(p => [p, ...subCardsOf(book.cards, p.id)]).map(x => (
+                <button key={x.id} className={`chip cardchip tapchip${f.cardId === x.id ? ' on' : ''}`} aria-pressed={f.cardId === x.id}
+                  onClick={() => { setF(s => pickCard(s, trip, book, x.id)); setErrors(e => ({ ...e, payer: '' })); }}>
+                  <PersonAvatar id={x.holder_person_id} people={book.people} size={20} /> <CardName card={x} />
+                </button>
+              ))}
+            </div>
+            {errors.payer && <p className="err">{errors.payer}</p>}
+            {shut && bill && <div className="note warn"><Icon name="warn" size={14} /> {billName(bill.ym)}已經結算過了。記下來之後，要重新計算才會算到這筆。</div>}
+          </div>
+        ) : <>
         <div className="fld">
           <span className="lbl">怎麼付的？</span>
           <div className="chips">
@@ -817,14 +884,15 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
           </div>
           {errors.payer && <p className="err">{errors.payer}</p>}
         </div>
+        </>}
 
         {/* S-04-11　分帳方式 */}
-        <div className="fld">
+        {!(book && f.sponsor) && <div className="fld">
           <span className="lbl">分帳方式</span>
           <Seg
             options={[
               { value: 'shared',     label: '一起分' },
-              { value: 'individual', label: '各付各的' },
+              ...(f.refund ? [] : [{ value: 'individual' as const, label: '各付各的' }]),
               { value: 'single',     label: '只算一個人' },
             ]}
             value={f.kind}
@@ -901,23 +969,23 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
           {/* 0 人時不畫金額區：沒有人可以填，底下的比對列會顯示「$0／$0 ✓」，跟紅字提示互相矛盾 */}
           {f.kind === 'individual' && n > 0 && (
             <EachAmounts
-              f={f} c={c} cur={cur} sym={sym} members={members} parts={parts}
+              f={f} c={c} cur={cur} sym={sym} twdOnly={Boolean(book)} members={members} parts={parts}
               onFillCur={v => setF(s => switchFillCur(s, v, decimalsFor(cur),
                 { forTotalEff: c.forTotalEff ?? null, noAuto: c.noAutoReason != null }))}
               /* 使用者動過任何一格 → 這一份整份標成**使用者的**，切幣別時不准被覆蓋 */
               onAmt={(id, v) => setF(s => ({ ...s, indiv: { ...s.indiv, [id]: v }, indivOwn: true }))}
             />
           )}
-        </div>
+        </div>}
 
         {/* S-04-19／20 */}
         <div className="fld">
           <span className="lbl">這筆是</span>
-          <div className="chips">
+          {f.refund ? <p className="hint">退款，會從他要還的金額裡扣掉</p> : <div className="chips">
             <button className={`chip${f.sponsor ? ' on' : ''}`}
-              onClick={() => set('sponsor', !f.sponsor)}>贊助／回饋</button>
-          </div>
-          {f.sponsor && (
+              onClick={() => setF(s => ({ ...(book ? pickCard(s, trip, book, s.cardId ?? null) : s), sponsor: !s.sponsor }))}>{book ? '不用還' : '贊助／回饋'}</button>
+          </div>}
+          {f.sponsor && !book && (
             <p className="hint">
               金額會記成負數，由 {n} 人均分扣抵。「誰付的」請選<b>實際代收這筆錢的人</b>
             </p>
@@ -1081,7 +1149,9 @@ function PartsList({ members, parts, onToggle }: {
   );
 }
 
-function EachAmounts({ f, c, cur, sym, members, parts, onFillCur, onAmt }: {
+function EachAmounts({ f, c, cur, sym, twdOnly, members, parts, onFillCur, onAmt }: {
+  /** 帳單只有台幣，不用選填哪一種 */
+  twdOnly?: boolean;
   f: FormState;
   c: ReturnType<typeof calc>;
   cur: string; sym: string;
@@ -1098,7 +1168,7 @@ function EachAmounts({ f, c, cur, sym, members, parts, onFillCur, onAmt }: {
       <span className="lbl" style={{ display: 'block' }}>各自多少？</span>
 
       {/* S-04-31　「填的是哪種幣別」是使用者**明確選的狀態**，不是從有沒有外幣總額推斷 */}
-      <div style={{ marginBottom: 8 }}>
+      {!twdOnly && <div style={{ marginBottom: 8 }}>
         <Seg
           options={[
             { value: 'TWD', label: '$ 台幣填' },
@@ -1107,7 +1177,7 @@ function EachAmounts({ f, c, cur, sym, members, parts, onFillCur, onAmt }: {
           value={f.fillCur}
           onChange={onFillCur}
         />
-      </div>
+      </div>}
 
       <div className="gap">
         {parts.map(id => {
