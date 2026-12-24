@@ -211,8 +211,8 @@ const alpha = s => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return 1;
   const calm = await noteTop('.note.calm');
   console.log(`   .note.calm：圖示與內文 top 差 ${calm && calm.diff.toFixed(1)}｜橫向捲動 ${calm && calm.over}`);
   ok(calm !== null, '找不到 .note.calm，這條等於沒驗');
-  ok(calm.diff <= 4, `.note.calm 的圖示與內文不在同一行（差 ${calm.diff.toFixed(1)}）`);
-  ok(!calm.over, '.note.calm 那一頁橫向捲動');
+  if (calm) ok(calm.diff <= 4, `.note.calm 的圖示與內文不在同一行（差 ${calm.diff.toFixed(1)}）`);
+  if (calm) ok(!calm.over, '.note.calm 那一頁橫向捲動');
 
   /* ── 11　V-4 備註 placeholder ────────────────────────────────────────── */
   await go('screen=s04');

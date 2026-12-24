@@ -145,9 +145,9 @@ const s1=[...d.querySelectorAll('#scr-s05 .txsec')].map(x=>x.textContent.trim())
 console.log('   中心人只收不撥 → 分段:',s1.join(' / ')||'（只有一段或無）');
 ok(s1.length<=1,'中心人只收不撥時不得留空標題');
 const hubName=E("tripOf('t1').members[0].name");
-ok(![...d.querySelectorAll('#scr-s05 .fpay')].some(r=>{
-  const w=[...r.querySelectorAll('.who')].map(x=>x.textContent);
-  return w.length===2 && w[0]===w[1];}),'中心人不得出現在自己給自己的列');
+const pays=[...d.querySelectorAll('#scr-s05 .fpay')].map(r=>(r.getAttribute('aria-label')||'').match(/^(.+) 給 (.+) \D*[\d,]+$/));
+ok(pays.length>0 && pays.every(Boolean),`轉帳列讀不到「甲 給 乙」（${pays.length} 列），下一條等於沒驗`);
+ok(pays.every(m=>m && m[1]!==m[2]),'中心人不得出現在自己給自己的列');
 E("store.expenses.t1=[]; renderS05()");
 console.log('   全員打平:',d.querySelector('#scr-s05 .txempty')?d.querySelector('#scr-s05 .txempty').textContent.trim():'（無）');
 ok(!!d.querySelector('#scr-s05 .txempty'),'全員打平時應顯示「大家剛好打平」');
