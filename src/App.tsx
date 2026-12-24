@@ -15,10 +15,12 @@ import SharePage from '@/pages/SharePage';
 
 /* 後台-0　後台頁**延遲載入**：家人開 app 時不會下載這一包，主程式大小不變。
    能不能看到資料由資料庫的 `admin_*` 函式決定，不是靠這裡藏起來。 */
+const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
+
+/* 副卡記帳的三頁也是點進去才下載 */
 const PeoplePage = lazy(() => import('@/pages/cards/PeoplePage'));
 const CardsPage  = lazy(() => import('@/pages/cards/CardsPage'));
 const BillsPage  = lazy(() => import('@/pages/cards/BillsPage'));
-const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
 
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
    掛在 React Query 的全域 cache 上——**各頁面原本的 onError 一行都沒動**，

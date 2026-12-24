@@ -40,6 +40,8 @@ export default function PeoplePage() {
   function submit() {
     if (!ed) return;
     const name = ed.name.trim(), id = ed.id === 'new' ? null : ed.id;
+    /* 名字沒變就不擋：從舊行程帶進來的通訊錄可能本來就有兩個同名、不同圖示的人 */
+    if (id && list.find(p => p.id === id)?.name === name) { setEd(null); return; }
     const err = !name ? '名字還沒填'
       : list.some(p => p.name === name && p.id !== id) ? `通訊錄裡已經有 ${name} 了` : '';
     if (err) { setEd({ ...ed, err }); return; }
