@@ -12,6 +12,7 @@
  * ⚠️ 分享頁**不傳** `onRetry` 以外的任何入口——訪客沒有帳號，
  *    理由見 `NotFound.tsx` 第 17–19 行。
  */
+import { ReportButton } from '@/components/ReportSheet';
 import { MSG_READ_FAIL_BODY, MSG_READ_FAIL_RETRY } from '@/lib/messages';
 
 export default function ReadError({ title, onRetry }: { title: string; onRetry: () => void }) {
@@ -26,6 +27,8 @@ export default function ReadError({ title, onRetry }: { title: string; onRetry: 
       >
         {MSG_READ_FAIL_RETRY}
       </button>
+      {/* 沒登入的訪客看不到這顆（分享頁） */}
+      <div className="mt-[10px]"><ReportButton className="btn qt !w-auto !px-[18px]" /></div>
     </div>
   );
 }
