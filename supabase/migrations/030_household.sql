@@ -467,6 +467,7 @@ begin
     select array_agg(id) into v_gone from household_entries where household_id = new.household_id;
     v_gone := v_gone || (select array_agg(id) from household_settlements where household_id = new.household_id);
     delete from households where id = new.household_id;
+    delete from household_audit where coalesce(new_row, old_row)->>'household_id' = new.household_id::text;
   else
     select array_agg(id) into v_gone from household_entries where payer_member_id = new.id and split_mode = 'self';
     delete from household_entries where id = any (v_gone);
