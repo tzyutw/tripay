@@ -126,8 +126,7 @@ describe('B-3　S-03 行程頁', () => {
 
     /* 實作-J 之後每個成員識別自成節點（圓底與名字各一個 span），段數因此變多。
        實作-X 又 +1：「只看共同的帳」那顆開關。
-       實作-Z 再 +1：收合條的 `.navttl`（行程名在收合後要看得到），
-       所以行程名在 s03 出現兩次——**內容沒有新增**，只是同一句多一個節點。 */
+       */
     expect(want('s03').list.length).toBe(96);             // 基準本身要有東西
     const got = flat();
     /* 換裝定案：上面已經說「有 N 筆還沒算清楚」，這句改成講其中幾筆，意思不變 */
@@ -147,8 +146,8 @@ describe('B-3　S-03 行程頁', () => {
 
   it('S-03-1／7／8　hero 副標只有日期區間，沒有成員 emoji', async () => {
     const { container } = await show().then(() => ({ container: document.body }));
-    const hero = container.querySelector('.hero') as HTMLElement;
-    expect(hero, '找不到 hero').not.toBeNull();
+    const hero = container.querySelector('.covbar') as HTMLElement;
+    expect(hero, '找不到標題列').not.toBeNull();
     expect(hero.textContent).toContain('3/14 – 3/18 · 2026');
     for (const e of ['🐵', '🐱', '🍋', '🐟'])
       expect(hero.textContent, `hero 不該有成員 emoji：${e}`).not.toContain(e);
@@ -156,7 +155,7 @@ describe('B-3　S-03 行程頁', () => {
 
   it('#28-6b　hero 右上只有「返回」與「⋯」兩顆', async () => {
     await show();
-    const nav = document.querySelector('.hero .navrow') as HTMLElement;
+    const nav = document.querySelector('.covbar') as HTMLElement;
     expect(nav).not.toBeNull();
     const btns = [...nav.querySelectorAll('button')];
     expect(btns.length).toBe(2);
@@ -164,12 +163,12 @@ describe('B-3　S-03 行程頁', () => {
     expect(btns.every(b => b.className.includes('ic2'))).toBe(true);
   });
 
-  it('收合條沒捲動時是藏起來的，跟封皮用同一對按鈕', async () => {
+  it('標題列只有一條：行程名與返回／更多不會各出現兩份', async () => {
     await show();
-    const bar = document.querySelector('.stickin') as HTMLElement;
-    expect(bar.classList.contains('on')).toBe(false);
-    expect([...bar.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['返回', '更多']);
-    expect(bar.querySelector('.navttl')!.textContent).toBe('2026 濟州島四寶團');
+    expect(document.querySelectorAll('.covbar').length).toBe(1);
+    expect(document.querySelectorAll('button[aria-label="返回"]').length).toBe(1);
+    expect(document.querySelectorAll('button[aria-label="更多"]').length).toBe(1);
+    expect(document.querySelector('.covbar .tt')!.textContent).toBe('2026 濟州島四寶團');
   });
 
   it('S-03-31／32　⋯ 選單：編輯／分享／複製／刪除都在裡面，刪除是唯一著色的一項', async () => {

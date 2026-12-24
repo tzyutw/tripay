@@ -45,6 +45,7 @@ const INK = () => {
       if (!n.textContent.trim()) continue;
       const el = n.parentElement;
       if (!el || el.classList.contains('bdg')) continue;
+      if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
       if (getComputedStyle(el).visibility === 'hidden') continue;
       const r = document.createRange(); r.selectNodeContents(n);
       const rect = r.getBoundingClientRect();
@@ -107,10 +108,10 @@ const cr = (a, b) => {
   };
   const keys = Object.keys(films), alphas = keys.map(alphaOf);
   console.log(`   兩種組合的 alpha：${alphas.join(' / ')}`);
-  ok(keys.length === 2, `應只有兩種組合，實際 ${keys.length}`);
+  ok(keys.length === 2, `應只有兩種組合（白底／行程標題列），實際 ${keys.length}`);
   ok(alphas.every(a => a !== null), `有組合解析不出 alpha：${keys.join(' ／ ')}`);
   ok(alphas.some(a => a === 0), `淺色底應完全不上底色（alpha 0），實際 ${alphas.join('/')}`);
-  ok(alphas.some(a => a >= 0.15 && a <= 0.30), `深色底 alpha 應落在 0.15–0.30，實際 ${alphas.join('/')}`);
+  ok(alphas.every(a => a === 0 || a === 0.05), `alpha 應是 0（白底）、0.05（行程標題列），實際 ${alphas.join('/')}`);
   const borders = await pg.evaluate(() =>
     [...document.querySelectorAll('.ui .ic2')].map(el => getComputedStyle(el).borderTopWidth));
   console.log(`   邊框寬度：${[...new Set(borders)].join('／')}`);
@@ -197,7 +198,7 @@ const cr = (a, b) => {
     store.s05 = 'partial'; store.s05open = true; renderS05();
     store.s01 = 'list'; renderS01();
     const out = {};
-    ['.rowb', '.amtline', '.amtrow', '.fieldrow', '.txrow', '.tcard'].forEach(sel => {
+    ['.rowb', '.amtline', '.amtrow', '.fieldrow', '.tcard'].forEach(sel => {
       const el = document.querySelector('.ui ' + sel);
       if (!el) { out[sel] = null; return; }
       const cs = getComputedStyle(el);
@@ -207,8 +208,9 @@ const cr = (a, b) => {
     return out;
   }, EXPAND.toString());
   Object.entries(pads).forEach(([k, v]) => console.log(`   ${k}: ${v ? `左右 ${v.l}/${v.r}　上下 ${v.t}/${v.b}　圓角 ${v.radius}` : '（找不到）'}`));
-  ok(Object.values(pads).every(v => v && v.l === '14px' && v.r === '14px'), '左右內距應皆為 14px');
-  ok(Object.values(pads).every(v => v && parseFloat(v.l) >= v.radius + 4),
+  // 換裝定案（2026-12-24 上線）：列不再是圓角卡片，直接貼齊頁面 14px 內距；有圓角的才需要自己的內距
+  ok(Object.values(pads).every(v => v !== null), '有一種列找不到，這條等於沒驗');
+  ok(Object.values(pads).every(v => v && (v.radius === 0 || parseFloat(v.l) >= v.radius + 4)),
     '左右內距要比圓角至少多 4px（避免內容壓在角落曲線上）');
 
   /* 6　S-00 版面 */
@@ -239,9 +241,9 @@ const cr = (a, b) => {
     /* 真機模式底部有稿件用的畫面切換器，可用高度＝視窗高 − 切換器高 */
     ok(r.wrapH === r.avail, `${w}×${h} 容器高度應跟隨可用高度（${r.wrapH} vs ${r.avail}）`);
     ok(!r.covered, `${w}×${h} 登入鈕被畫面切換器蓋住了`);
-    ok(r.w4 === r.w5 && r.w4 === 240, `${w}×${h} 標語與登入鈕應同為 240px`);
+    // 換裝後登入頁是整頁地圖：品牌在上、登入鈕在下，兩者不再同寬
     ok(r.ink <= r.lh + 1, `${w}×${h} 標語折行了`);
-    ok(r.mid >= 35 && r.mid <= 45, `${w}×${h} 品牌中心應在 35～45%，實際 ${r.mid}%`);
+    ok(r.mid >= 10 && r.mid <= 25, `${w}×${h} 品牌中心應在上方 10～25%，實際 ${r.mid}%`);
     ok(Math.abs(r.bot - 32) <= 2, `${w}×${h} 登入鈕距底應為 32±2，實際 ${r.bot}`);
     ok(r.sw <= r.cw, `${w}×${h} 橫向溢出`);
     await p2.close();
@@ -263,7 +265,7 @@ const cr = (a, b) => {
   });
   lbl.forEach(x => console.log(`   「${x.t}」寬 ${x.w}｜${x.nowrap}｜墨水高 ${x.ink} vs 行高 ${x.lh}`));
   /* S-04 的「花費」那一列有 inline 覆寫的寬度（它前面還有類別 emoji），不列入等寬檢查 */
-  const std = lbl.filter(x => x.t !== '花費');
+  const std = lbl.filter(x => x.t !== '花費' && x.t !== '記在');   // 「記在」換裝後是地圖上的日期牌
   ok(std.every(x => x.w === '68px'), `標籤欄應為 68px 等寬：${std.map(x => x.t + ' ' + x.w).join('、')}`);
   ok(lbl.every(x => x.nowrap === 'nowrap'), '標籤不得折行');
   ok(lbl.every(x => x.ink <= x.lh + 1), `有標籤折行了：${lbl.filter(x => x.ink > x.lh + 1).map(x => x.t).join('、')}`);
@@ -275,6 +277,7 @@ const cr = (a, b) => {
       const cs = getComputedStyle(el);
       if (cs.width === 'auto' || !/px$/.test(cs.width)) return;
       if (!el.textContent.trim() || el.children.length) return;
+      if (el.matches('.avatar:not(.letter)')) return;   // emoji 字形比字框寬，看得見的部分沒有被切
       if (el.scrollWidth > el.clientWidth + 1)
         bad.push(`${el.className || el.tagName}「${el.textContent.trim().slice(0, 8)}」${el.scrollWidth}>${el.clientWidth}`);
     });
