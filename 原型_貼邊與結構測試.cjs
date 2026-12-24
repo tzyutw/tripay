@@ -186,7 +186,7 @@ const IDS = () => {
   const nav = await page.evaluate(() => {
     store.s03Tab = 'exp';
     store.expenses.t1 = demoExpenses(); renderS03();
-    const row = document.querySelector('#scr-s03 .navrow');
+    const row = document.querySelector('#scr-s03 .covbar');
     return [...row.querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
   });
   console.log('   ' + JSON.stringify(nav));
@@ -220,7 +220,8 @@ const IDS = () => {
   ok(ic2.every(x => parseFloat(x.border) === 0), `B 案不畫邊框，仍有容器帶著線：${JSON.stringify(ic2.filter(x => parseFloat(x.border) > 0))}`);
   ok(ic2.every(x => x.svg === '20'), `有 icon 不是 20px：${JSON.stringify(ic2.filter(x => x.svg !== '20'))}`);
   ok(ic2.every(x => x.hw >= 44 && x.hh >= 44), '有容器的可點區不足 44');
-  ok(dark.length > 0 && light.length > 0, '深底與淺底兩套都要有實際用到');
+  /* 2026-12-24　標題列不再疊在地圖上，全站已經沒有「圖上的鈕」這一種 */
+  ok(light.length > 0 && dark.length === 0, `圖示鈕應全部在純色列上，仍有 ${dark.length} 顆疊在圖上`);
 
   /* 12　分段控制 */
   console.log('\n=== 12　消費／結算分段控制 ===');

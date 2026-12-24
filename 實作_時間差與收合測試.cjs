@@ -256,11 +256,10 @@ const alpha = s => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return 1;
   for (const w of [320, 390, 414]) {
     await p.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true });
     await go('screen=s03');
-    /* ⚠️ 實作-Z-2 之後收合條是 `.herowrap`（`.hero` 只是它裡面固定高度的那一層）。
-       量高度／黏頂／底色都要看 wrapper，量鍵與日期仍看 `.hero` 裡面。 */
+    /* ⚠️ 2026-12-24 起標題列是 `.covbar`，從頭到尾同一條（不再切換成另一條，日期一直都在）。 */
     const st = await p.evaluate(async () => {
-      const wrap = document.querySelector('.herowrap');
-      const hero = document.querySelector('.hero');
+      const wrap = document.querySelector('.covbar');
+      const hero = wrap, cover = document.querySelector('.herowrap');
       if (!hero || !wrap) return null;
       const out = [];
       for (const y of [0, 100, 200, 300, 400]) {
@@ -276,7 +275,7 @@ const alpha = s => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return 1;
           const hit = document.elementFromPoint(Math.round(kr.left + kr.width / 2), Math.round(kr.top + kr.height / 2));
           return { k, w: hw, h: hh, own: !!hit && (hit === el || el.contains(hit)) };
         });
-        out.push({ y, h: r2.height, top: r2.top, keys,
+        out.push({ y, h: r2.height, cover: r2.height + cover.getBoundingClientRect().height, top: r2.top, keys,
           dt: hero.querySelector('.dt').getBoundingClientRect().height,
           ttlSeen: (hero.innerText || '').includes('濟州島'),
           bg: getComputedStyle(wrap).backgroundColor,
@@ -287,16 +286,16 @@ const alpha = s => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return 1;
         .filter(x => { const q = x.getBoundingClientRect(); return q.top >= 0 && q.bottom <= window.innerHeight; }).length;
       return { out, inView };
     });
-    if (!st) { ok(false, `@${w} 找不到 .herowrap／.hero`); continue; }
+    if (!st) { ok(false, `@${w} 找不到 .covbar`); continue; }
     const open = st.out[0], shut = st.out[st.out.length - 1];
     console.log(`   @${w} hero 高 ${st.out.map(x => Math.round(x.h)).join('→')}｜` +
                 `收合後 top ${Math.round(shut.top)}｜日期高 ${Math.round(shut.dt)}｜` +
                 `底色 ${shut.bg}｜一進畫面看得到 ${st.inView} 筆`);
-    ok(open.h >= 140, `@${w} 展開態應 ≥140，實際 ${Math.round(open.h)}`);
+    ok(open.cover >= 180 && open.cover <= 205, `@${w} 封皮應 180～205，實際 ${Math.round(open.cover)}`);
     ok(open.dt > 8, `@${w} 展開態看不到日期`);
-    ok(shut.h <= 64, `@${w} 收合態應 ≤64，實際 ${Math.round(shut.h)}`);
+    ok(shut.h <= 64 && shut.h === open.h, `@${w} 標題列應 ≤64 且不變，實際 ${Math.round(shut.h)}`);
     ok(shut.top <= 4, `@${w} 收合後沒有黏在頂端（top ${Math.round(shut.top)}）`);
-    ok(shut.dt <= 1, `@${w} 收合後日期還在（高 ${Math.round(shut.dt)}）`);
+    ok(shut.dt === open.dt, `@${w} 捲動後日期列變了（${open.dt} → ${shut.dt}）`);
     ok(shut.ttlSeen, `@${w} 收合後看不到行程名`);
     ok(alpha(shut.bg) === 1, `@${w} 收合態底色不是不透明：${shut.bg}`);
     for (const k of shut.keys) {
