@@ -6,8 +6,10 @@ src/map-theme.css
 src/components/AuthLayout.tsx
 src/components/ExpenseFormSheet.tsx
 src/components/TripFormSheet*
+src/components/shared/TransferView.tsx
 src/lib/deriveStatus*
 src/lib/expenseDraft*
+src/lib/expenseWrite*
 src/lib/inAppBrowser.ts
 src/lib/messages.ts
 src/lib/settleText*

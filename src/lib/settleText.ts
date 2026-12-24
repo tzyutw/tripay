@@ -7,7 +7,7 @@ import type { FrozenItem } from './settlementView';
 import { calc, settleTrip, tripSummary } from './summary';
 import { deriveDisplayStatus } from './deriveStatus';
 import { money } from './format';
-import { MSG_SETTLE_CHANGED } from './messages';
+import { MSG_EVEN, MSG_SETTLE_CHANGED } from './messages';
 
 export function settleText(
   trip: TripWithMembers, expenses: ExpenseWithSplits[], items: FrozenItem[] | null | undefined,
@@ -21,7 +21,7 @@ export function settleText(
   };
   const lines = v.tx.length
     ? v.tx.map(x => `${who(x.from)} 付給 ${who(x.to)}：${money(x.amount)}`)
-    : ['大家剛好打平'];
+    : [MSG_EVEN];
   if (v.frozen) return [`${trip.name} 結算`, ...lines, ...(v.stale ? [MSG_SETTLE_CHANGED] : [])].join('\n');
 
   if (!expenses.length) return `${trip.name} 還沒有消費紀錄`;
