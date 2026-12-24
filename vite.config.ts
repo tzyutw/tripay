@@ -101,6 +101,14 @@ return ({
         /* file:// 開啟，資產路徑必須是相對的——寫成 '/assets/…' 會被解析到
            檔案系統根目錄，頁面靜靜地空白（不報錯，只是什麼都沒有）。 */
         base: './',
+        /* 開發伺服器預設只從 rollupOptions.input（harness.html）找要預先打包的套件，
+           後台量測靶 admin.html 用到的套件會等到開頁才發現，接著整頁重新載入——
+           沒有快取時（乾淨環境的第一次），常設檢查剛好量到重載中的空白頁，/admin/trips/t1 就報「掛不起來」。
+           兩個入口都列出來，啟動時一次打包完，中途不再重載。 */
+        /* 同時跑好幾份檢查時，每份用自己的快取資料夾（常設檢查的 startAdminServer 會帶）——
+           共用一份會互相覆蓋，一樣變成中途重新載入。 */
+        cacheDir: process.env.HARNESS_CACHE_DIR || undefined,
+        optimizeDeps: { entries: ['harness.html', 'src/test/harness/admin.html'] },
         build: { outDir: 'dist-harness', rollupOptions: { input: path.resolve(__dirname, 'harness.html') } },
       }
     : {}),
