@@ -39,18 +39,33 @@ export function toImport(ev: Ev[], cards: Card[], primaryId: string, old: Import
   const fam = cards.filter(c => c.id === primaryId || c.parent_card_id === primaryId);
   const byCode = (code: string) => fam.find(c => c.last4 === code);
   let id = 0;
-  return toSections(ev).flatMap((s): Section[] => {
+  return splitShared(toSections(ev).flatMap((s): Section[] => {
     if (s.kind) return [s];
     const g = new Map<string, RowEv[]>();
     for (const r of s.rows) { const c = byCode(r.last4), k = c ? (c.id === primaryId ? '正卡' : c.holder_person_id ?? '') : r.last4; g.set(k, [...g.get(k) ?? [], r]); }
     return [...g].map(([k, rows]) => ({ kind: k === '正卡' ? '正卡' : '附卡', holder: '', sub: null, rows }));
   }).filter(s => s.rows.length || s.sub).map(s => {
     const codes = [...new Set(s.rows.map(r => r.last4).filter(Boolean))];
-    const known = codes.map(byCode).find(c => c && c.id !== primaryId);
+    const subs = codes.map(byCode).filter(c => c && c.id !== primaryId), known = new Set(subs.map(c => c!.holder_person_id)).size > 1 ? undefined : subs[0];
     const main = s.kind === '正卡';
     const before = old.find(o => o.codes.some(c => codes.includes(c)));   // 補截圖後重算，前面答過的不再問
     return { ...s, holder: s.holder.replace(/[0Oo〇○]+/g, 'O'), codes, rows: s.rows.map(r => ({ ...r, id: id++ })), on: !main && (before?.on ?? true),
       sub: s.sub ?? before?.sub ?? null, who: main ? primary?.holder_person_id ?? '' : before?.who || known?.holder_person_id || '' };
+  }), cards, primaryId);
+}
+
+/** 有的帳單好幾個人的附卡共用一個小計。整段對得上小計之後，照末四碼登記的持卡人拆開，才不會全算到第一個人頭上 */
+export function splitShared(secs: ImportSection[], cards: Card[], primaryId: string): ImportSection[] {
+  const ownerOf = (code: string) => { const c = cards.find(x => x.last4 === code && (x.id === primaryId || x.parent_card_id === primaryId)); return c?.id === primaryId ? '正卡' : c?.holder_person_id ?? ''; };
+  return secs.flatMap(s => {
+    if (s.kind === '正卡' || new Set(s.codes.map(ownerOf).filter(Boolean)).size < 2 || gapOf(s) !== 0 || s.rows.some(r => needsLook(s, r))) return [s];
+    const g = new Map<string, ImportRow[]>();
+    for (const r of s.rows) { const k = ownerOf(r.last4) || NEW + r.last4; g.set(k, [...g.get(k) ?? [], r]); }
+    return [...g].map(([k, rows]): ImportSection => ({
+      ...s, rows, holder: '', sub: sumOf({ rows }), codes: [...new Set(rows.map(r => r.last4).filter(Boolean))],
+      kind: k === '正卡' ? '正卡' : '附卡', on: s.on && k !== '正卡',
+      who: k === '正卡' ? cards.find(c => c.id === primaryId)?.holder_person_id ?? '' : k.startsWith(NEW) ? '' : k,
+    }));
   });
 }
 
@@ -61,22 +76,41 @@ export function cardFor(s: Pick<ImportSection, 'who'>, last4: string, cards: Car
   return subs.find(c => c.holder_person_id === s.who) ?? null;
 }
 
-export type Mark = { kind: 'dup' } | { kind: 'move'; expenseId: string };
-/** 記過的：同一張卡、同一天、同金額算同一筆，一筆只抵一筆。
- *  記在別的月份的（手動記的照消費日放）要搬過來；那個月結算過就不動它，當成記過。 */
+/** 匯入記的帳，id 是第 8 版的 uuid（一般手動記的是第 4 版），之後才分得出是帳單上來的還是手動記的 */
+export const importId = () => { const u = crypto.randomUUID(); return `${u.slice(0, 14)}8${u.slice(15)}`; };
+export const isImported = (id: string) => /^.{14}8/.test(id) && id.length === 36;
+
+export type Mark = { kind: 'dup'; ym: string } | { kind: 'move'; expenseId: string };
+/** 記過的：同一張卡（或同一個人的別張卡，手動記的人常選錯卡、沒填末四碼）、同一天、同金額算同一筆，一筆只抵一筆。
+ *  記在別的月份的（手動記的照消費日放）要搬過來；那個月結算過就不動它，當成記過。
+ *  別的月份的帳單匯入進來的不算：那是另一期帳單上的另一筆，搬走會讓那個月少一筆。 */
 export function markRows(secs: ImportSection[], ym: string, cards: Card[], primaryId: string, sts: Statement[]): Map<number, Mark> {
   const pool = sts.filter(s => s.card_id === primaryId)
     .sort((a, b) => Number(ymOf(b) === ym) - Number(ymOf(a) === ym))   // 先抵同一個月的
-    .flatMap(s => s.expenses.map(e => ({ e, here: ymOf(s) === ym, closed: isClosed(s) })));
+    .flatMap(s => s.expenses.map(e => ({ e, here: ymOf(s) === ym, closed: isClosed(s), ym: ymOf(s) })))
+    .filter(p => p.here || !isImported(p.e.id));
   const out = new Map<number, Mark>();
-  for (const s of secs) if (s.on) for (const r of s.rows) {
+  const holder = (id: string | null) => cards.find(c => c.id === id)?.holder_person_id;
+  for (const exact of [true, false]) for (const s of secs) if (s.on) for (const r of s.rows) {
+    if (out.has(r.id)) continue;
     const c = cardFor(s, r.last4, cards, primaryId), date = fullDate(r.date, bmOf(ym));
-    const i = c ? pool.findIndex(p => p.e.card_id === c.id && p.e.expense_date === date && Number(p.e.twd_amount) === r.amt) : -1;
+    const i = pool.findIndex(p => (exact ? p.e.card_id === c?.id : p.e.card_id !== primaryId && holder(p.e.card_id) === s.who) && p.e.expense_date === date && Number(p.e.twd_amount) === r.amt);
     if (i < 0) continue;
     const [p] = pool.splice(i, 1);
-    out.set(r.id, p.here || p.closed ? { kind: 'dup' } : { kind: 'move', expenseId: p.e.id });
+    out.set(r.id, p.here || p.closed ? { kind: 'dup', ym: p.ym } : { kind: 'move', expenseId: p.e.id });
   }
   return out;
+}
+
+/** 跟別的月份匯入過的一模一樣的有幾筆（同一份帳單選錯月份再匯入一次時會很多）。照樣記，只提醒 */
+export function importedElsewhere(secs: ImportSection[], ym: string, cards: Card[], primaryId: string, sts: Statement[]): { ym: string; n: number } | null {
+  const rows = secs.flatMap(s => s.on ? s.rows.map(r => `${s.who}|${fullDate(r.date, bmOf(ym))}|${r.amt}`) : []);
+  const best = sts.filter(s => s.card_id === primaryId && ymOf(s) !== ym).map(s => {
+    const left = rows.slice();
+    const n = s.expenses.filter(e => { if (!isImported(e.id)) return false; const i = left.indexOf(`${cards.find(c => c.id === e.card_id)?.holder_person_id}|${e.expense_date}|${Number(e.twd_amount)}`); if (i < 0) return false; left.splice(i, 1); return true; }).length;
+    return { ym: ymOf(s), n };
+  }).sort((a, b) => b.n - a.n)[0];
+  return best?.n ? best : null;
 }
 
 // ── 旅遊已經記過的 ────────────────────────────────────────────────────────────

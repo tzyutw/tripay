@@ -2,7 +2,7 @@
    「貼上文字」的期望值來自 phase2-fixtures.json 的 importSample（原型驗過的同一份）。 */
 import { describe, it, expect } from 'vitest';
 import fx from '@/test/harness/phase2-fixtures.json';
-import { billMonth, fullDate, mergeShots, parseLine, parseText, toSections, type Ev, type RowEv } from './engine';
+import { billMonth, fullDate, mergeShots, parseLine, parseText, readShot, toSections, type Ev, type RowEv } from './engine';
 
 const IS = fx.importSample, EX = IS.expect;
 const known = fx.cards.filter(c => c.id === IS.primaryId || c.parentId === IS.primaryId).map(c => c.last4).filter(Boolean);
@@ -76,5 +76,25 @@ describe('哪個月的帳單', () => {
   it('跨年：月份比帳單月大的是前一年', () => {
     expect(fullDate('12/28', { y: 2027, m: 1 })).toBe('2026-12-28');
     expect(fullDate('1/5', { y: 2027, m: 1 })).toBe('2027-01-05');
+  });
+});
+
+describe('截圖少讀到一個日期', () => {
+  const line = (y: number, ws: [string, number][]) => ({
+    text: ws.map(w => w[0]).join(' '), bbox: { x0: 0, y0: y, x1: 390, y1: y + 14 },
+    words: ws.map(([text, x0]) => ({ text, bbox: { x0, y0: y, x1: x0 + text.length * 8, y1: y + 14 } })),
+  });
+  const shot = (rows: [string, number][][]) => readShot({
+    W: 390, H: 400, crop: (l: number) => l,
+    read: async (_i: number, digits: boolean) => ({ blocks: digits ? [] : [{ paragraphs: [{ lines: rows.map((r, i) => line(40 + i * 30, r)) }] }] }),
+  }) as Promise<RowEv[]>;
+  const full = (d: string, p: string): [string, number][] => [[d, 5], [p, 55], ['早餐店', 110], ['85', 290], ['5521', 340]];
+  const one: [string, number][] = [['11/23', 55], ['早餐店', 110], ['85', 290], ['5521', 340]];
+
+  it('其他列都有兩個日期：這一列標成看不清楚，不會默默拿入帳日當消費日', async () => {
+    expect((await shot([full('11/16', '11/18'), full('11/17', '11/19'), one])).map(r => Boolean(r.badDate))).toEqual([false, false, true]);
+  });
+  it('這家銀行本來就只印一個日期：不用問', async () => {
+    expect((await shot([one, one, one])).map(r => Boolean(r.badDate))).toEqual([false, false, false]);
   });
 });

@@ -8,7 +8,7 @@ import { splitId } from '@/lib/expenseDraft';
 import { emojiForTitle } from '@/lib/titleEmoji';
 import type { Person } from '@/types/database';
 import { fullDate } from './engine';
-import { bmOf, cardFor, markRows, NEW, type ImportSection } from './plan';
+import { bmOf, cardFor, importId, markRows, NEW, type ImportSection } from './plan';
 
 export interface ImportInput {
   secs: ImportSection[];
@@ -50,6 +50,13 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
     if (cardFor(s, r.last4, cards, primaryId)) continue;
     fresh.set(r.last4 || s.who, { last4: r.last4 || null, holder: people.find(p => p.id === s.who) as Person });
   }
+  /* 這個人有一張還沒填末四碼的副卡：就是那張，補上號碼，不要多加一張 */
+  for (const [k, f] of fresh) {
+    const blank = f.last4 && cards.find(c => c.parent_card_id === primaryId && c.holder_person_id === f.holder.id && !c.last4);
+    if (!blank) continue;
+    rowsOf(await supabase.from('cards').update({ last4: f.last4 }).eq('id', blank.id).select(), 1, '補卡號');
+    blank.last4 = f.last4; fresh.delete(k);
+  }
   if (fresh.size) {
     rowsOf(await supabase.from('cards').insert([...fresh.values()].map(f => ({
       owner_id: user.id, nickname: `${f.holder.name}的副卡`, last4: f.last4, holder_person_id: f.holder.id, is_primary: false, parent_card_id: primaryId,
@@ -72,7 +79,7 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
   for (const s of real) for (const r of s.rows) {
     const m = marks.get(r.id);
     if (m) { if (m.kind === 'dup') dup++; continue; }
-    const id = crypto.randomUUID(), who = mem.get(s.who) as string, amt = r.amt as number, trip = counted.get(r.id);
+    const id = importId(), who = mem.get(s.who) as string, amt = r.amt as number, trip = counted.get(r.id);
     /* 結算只收「共同項」的負數，所以退款跟贊助用同一種記法：負的、只算在持卡人身上，他要還的就少那麼多 */
     const refund = amt < 0, title = r.name || '沒讀到店名';
     add.push({

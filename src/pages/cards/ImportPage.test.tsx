@@ -8,7 +8,7 @@ import { bootStub, rows, stub } from '@/test/stubSupabase';
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import { billRow, fetchCards, fetchPeople, fetchStatements, ymOf } from '@/lib/cards';
 import { parseText } from '@/lib/billImport/engine';
-import { findTwins, markRows, toImport, type TripWithBook } from '@/lib/billImport/plan';
+import { findTwins, gapOf, importedElsewhere, markRows, sumOf, toImport, type TripWithBook } from '@/lib/billImport/plan';
 import { importBill } from '@/lib/billImport/write';
 import ImportPage from './ImportPage';
 
@@ -115,6 +115,47 @@ const load = async (t: string, ym = '2026-12') => {
 };
 
 describe('記過的', () => {
+  it('副卡沒填末四碼：手動記過的不重複，號碼補在原本那張卡上', async () => {
+    await bootStub('p2=1');
+    for (const c of rows().cards) if (c.last4 === '5521') c.last4 = null;
+    const n = rows().cards.length, sep = (await month('2026-09')).expenses.length;
+    const x = await load('09/02 09/03 全聯福利中心 1,280 5521\n09/05 09/08 晴天超市 200 5521\n附卡本期消費 1,480', '2026-09');
+    x.secs[0].who = 'p-mei';
+    const r = await importBill({ secs: x.secs, ym: '2026-09', primaryId: 'c-main', counted: new Map() });
+    expect(r).toMatchObject({ added: 1, dup: 1, moved: 0 });
+    expect(rows().cards).toHaveLength(n);
+    expect(rows().cards.find(c => c.id === 'c-mei')?.last4).toBe('5521');
+    expect((await month('2026-09')).expenses).toHaveLength(sep + 1);
+  });
+
+  it('兩個人的附卡共用一個小計：對得上之後照卡號分開算；對不上時先不拆', async () => {
+    const T = '11/16 11/18 晴天超市 1,000 5521\n11/18 11/20 雲朵咖啡 300 4088\n附卡本期消費 ';
+    await bootStub('p2=1');
+    rows().cards.push({ ...rows().cards.find(c => c.id === 'c-mei')!, id: 'c-ming4088', last4: '4088', holder_person_id: 'p-ming' });
+    const x = await load(T + '1,300', '2026-12');
+    expect(x.secs.map(s => [s.who, sumOf(s), gapOf(s)])).toEqual([['p-mei', 1000, 0], ['p-ming', 300, 0]]);
+    expect(new Set(x.secs.flatMap(s => s.rows.map(r => r.id))).size).toBe(2);
+    expect((await load(T + '1,500', '2026-12')).secs.map(s => [s.who, gapOf(s)])).toEqual([['', 200]]);
+  });
+
+  it('同一天同金額、分在兩期帳單的兩筆都要在；匯錯月份再匯一次會提醒', async () => {
+    await bootStub('p2=1');
+    const T = '11/14 11/17 圓圓早餐店 85 5521\n附卡本期消費 85', a = await load(T, '2026-11');
+    await importBill({ secs: a.secs, ym: '2026-11', primaryId: 'c-main', counted: new Map() });
+    const b = await load(T, '2026-12');
+    expect(importedElsewhere(b.secs, '2026-12', b.cards, 'c-main', b.sts)).toEqual({ ym: '2026-11', n: 1 });
+    expect(await importBill({ secs: b.secs, ym: '2026-12', primaryId: 'c-main', counted: new Map() })).toMatchObject({ added: 1, dup: 0, moved: 0 });
+    for (const ym of ['2026-11', '2026-12']) expect((await month(ym)).expenses.filter(e => Number(e.twd_amount) === 85 && e.expense_date === '2026-11-14')).toHaveLength(1);
+  });
+
+  it('一次選兩份 PDF：擋下來，不會併進同一個月', async () => {
+    await bootStub('p2=1'); render(<ImportPage />, { route: '/bills/import' });
+    await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
+    const f = (n: string) => new File(['x'], n, { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [f('10.pdf'), f('11.pdf')] } });
+    expect(text()).toContain('PDF 一次選一份就好');
+  });
+
   it('手動記在別的月份的搬過來，不會變兩筆', async () => {
     await bootStub('p2=1');
     const x = await load('09/02 09/03 全聯福利中心 1,280 5521\n09/05 09/08 晴天超市 200 5521\n附卡本期消費 1,480', '2026-10');
