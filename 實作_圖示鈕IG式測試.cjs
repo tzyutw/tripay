@@ -81,9 +81,11 @@ const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   };
   /* 量之前一定要 scrollIntoView({block:'center'})——被別的東西蓋住會量到假紅。 */
   const readIc2 = () => p.evaluate(() => {
-    const el = document.querySelector('button.ic2');
+    const bar = document.querySelector('.stickin.on');
+    const el = bar ? bar.querySelector('button.ic2')
+      : [...document.querySelectorAll('button.ic2')].find(b => !b.closest('.stickin'));
     if (!el) return null;
-    el.scrollIntoView({ block: 'center' });
+    if (!bar) el.scrollIntoView({ block: 'center' });
     const cs = getComputedStyle(el), r = el.getBoundingClientRect();
     const af = getComputedStyle(el, '::after');
     return {
@@ -115,8 +117,8 @@ const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       await p.evaluate(y => { (document.scrollingElement || document.documentElement).scrollTop = y; }, scroll);
       await new Promise(r => setTimeout(r, 500));
       const compact = await p.evaluate(() =>
-        !!document.querySelector('.herowrap.is-compact'));
-      ok(compact, '捲了 400px 但 .herowrap 沒有變成 is-compact——這一組等於量錯了目標');
+        !!document.querySelector('.stickin.on'));
+      ok(compact, '捲了 400px 但 .herowrap 的收合條沒有出現——這一組等於量錯了目標');
     }
     const hero = await readIc2();
     ok(hero !== null, `${label} 找不到 button.ic2——這幾條等於沒驗`);

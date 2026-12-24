@@ -103,15 +103,16 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
                    e1: document.elementFromPoint(195, 4), e2: document.elementFromPoint(195, 79) };
     const openSame = (open.e1 === open.e2) || (wrap.contains(open.e1) && wrap.contains(open.e2));
     window.scrollTo(0, 400); await new Promise(r => setTimeout(r, 450));
-    const cs = getComputedStyle(wrap);
+    const bar = document.querySelector('.stickin');
+    const cs = getComputedStyle(bar);
     const s1 = document.elementFromPoint(195, 4), s2 = document.elementFromPoint(195, 79);
     return { openH: open.h, openImg: open.img.includes('linear-gradient'), openSame,
-             compact: wrap.classList.contains('is-compact'),
+             compact: bar.classList.contains('on'),
              shutBg: cs.backgroundColor, shutImg: cs.backgroundImage,
-             shutSame: (s1 === s2) || (wrap.contains(s1) && wrap.contains(s2)) };
+             shutSame: (s1 === s2) || (bar.contains(s1) && bar.contains(s2)) };
   });
   console.log(`   hero 展開 ${hero && Math.round(hero.openH)}（漸層 ${hero && hero.openImg}）｜` +
-              `收合 is-compact ${hero && hero.compact}／底色 ${hero && hero.shutBg}` +
+              `收合條 ${hero && hero.compact}／底色 ${hero && hero.shutBg}` +
               `／background-image ${hero && String(hero.shutImg).slice(0, 12)}｜` +
               `安全區與它同一塊：展開 ${hero && hero.openSame}／收合 ${hero && hero.shutSame}`);
   ok(hero !== null, '找不到 .herowrap，這一段等於沒驗');

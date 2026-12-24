@@ -670,15 +670,13 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         {/* S-04-2／S-04-3 */}
         <div className="fld">
           <div className="fieldrow">
-            {/* S-04-3　類別 emoji：**未編輯時也要有識別圓圈**（Rozi 2026-09-06 追加）。
-                先前是裸的 emoji，看不出可以點；成員識別（`<Avatar>`）一直都有框。
-                互動本來就共用 `useInlineEdit`，這一輪只補外觀。
+            {/* S-04-3　類別 emoji：不加圓圈與底色（Rozi 2026-12-24，推翻 2026-09-06 的識別圓圈）。
                 ⚠️ 兩種狀態**共用同一個尺寸**（`EMOJI_BOX`），
-                切換編輯時外框大小不變——變了整列會跳動。 */}
+                切換編輯時佔的位置不變——變了整列會跳動。 */}
             {inline.editing === 'exp' ? (
               /* 實作-T-3　擴張區掛在外層（`::after` 不能掛在 `<input>` 上），
                  點 44×44 範圍內任何一處都把焦點交還給裡面那個框。 */
-              <span className="avatar tap44" style={EMOJI_BOX}
+              <span className="avatar catico tap44" style={EMOJI_BOX}
                 onMouseDown={e => { e.preventDefault(); inline.inputRef.current?.focus(); }}>
                 <input ref={inline.inputRef} type="text" maxLength={4} defaultValue=""
                   aria-label="類別 emoji"
@@ -686,12 +684,14 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
                   onKeyDown={e => e.key === 'Enter' && inline.commit(e.currentTarget.value)} />
               </span>
             ) : (
-              /* tap44：28×28 的圓圈不變，可點區用透明 ::after 撐到 44×44 */
-              <button type="button" className="avatar tap44" style={EMOJI_BOX}
+              /* tap44：28×28 的位置不變，可點區用透明 ::after 撐到 44×44 */
+              <button type="button" className="avatar catico tap44" style={EMOJI_BOX}
                 aria-label="類別 emoji" onClick={() => inline.begin('exp')}>
                 {/* 實作-T-3　`f.emoji` 是空字串時原本是一個**空圓圈**，沒有任何提示，
                     看不出那裡可以點。放一個淡色的 Feather 圖示（**不要用文字字元**）。 */}
-                {f.emoji || <Icon name="edit" size={14} />}
+                {!f.emoji ? <Icon name="edit" size={14} />
+                  /* ➕ 是「還沒認出類別」的佔位，不是內容：用線條圖示畫，存的值不變 */
+                  : f.emoji === '➕' ? <Icon name="add" size={20} /> : f.emoji}
               </button>
             )}
             <span className="lbl" style={{ width: 46 }}>花費</span>
