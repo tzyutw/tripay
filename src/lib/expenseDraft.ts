@@ -101,7 +101,7 @@ export function loadDraft(
     f.parts = f.parts.filter(has);
     f.payer = has(f.payer) ? f.payer : null;
     f.single = has(f.single) ? f.single : null;
-    if (f.kind === 'single' && !f.single) f.kind = 'shared';
+    if (f.kind === 'single' && !f.single && f.cardId === undefined) f.kind = 'shared';   // 帳單的不退回一起分：會算到別人頭上，留空讓他重選
     if (!worthKeeping(f)) return null;
     /* 分帳的人也要齊才算存好；只存到一半的留著，再按一次會補完 */
     const row = !d.mixed && d.sent === snapshot(d.f) ? saved.find(e => e.id === d.id) : undefined;

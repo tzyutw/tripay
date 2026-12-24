@@ -148,6 +148,23 @@ describe('記過的', () => {
     for (const ym of ['2026-11', '2026-12']) expect((await month(ym)).expenses.filter(e => Number(e.twd_amount) === 85 && e.expense_date === '2026-11-14')).toHaveLength(1);
   });
 
+  it('手動記的對上 9 月之後就留在 9 月：分期在 10、11 月又印同一天同金額，不會被一路搬走', async () => {
+    await bootStub('p2=1');
+    const T = '09/02 09/03 全聯福利中心 1,280 5521\n附卡本期消費 1,280', at = async (ym: string) => (await month(ym)).expenses.filter(e => Number(e.twd_amount) === 1280).length;
+    for (const [ym, want] of [['2026-09', { added: 0, dup: 1, moved: 0 }], ['2026-10', { added: 1, dup: 0, moved: 0 }], ['2026-11', { added: 1, dup: 0, moved: 0 }]] as const) {
+      const x = await load(T, ym);
+      expect(await importBill({ secs: x.secs, ym, primaryId: 'c-main', counted: new Map() })).toMatchObject(want);
+    }
+    for (const ym of ['2026-09', '2026-10', '2026-11']) expect(await at(ym)).toBe(1);
+  });
+
+  it('同一個人兩張副卡、同一天同金額，分兩次匯入：兩筆都在', async () => {
+    await bootStub('p2=1');
+    rows().cards.push({ ...rows().cards.find(c => c.id === 'c-mei')!, id: 'c-mei8', last4: '8888' });
+    for (const c of ['5521', '8888']) { const x = await load(`11/18 11/20 悠遊加值 500 ${c}\n附卡本期消費 500`); await importBill({ secs: x.secs, ym: '2026-12', primaryId: 'c-main', counted: new Map() }); }
+    expect((await month('2026-12')).expenses.map(e => e.card_id).sort()).toEqual(['c-mei', 'c-mei8']);
+  });
+
   it('一次選兩份 PDF：擋下來，不會併進同一個月', async () => {
     await bootStub('p2=1'); render(<ImportPage />, { route: '/bills/import' });
     await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
