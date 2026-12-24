@@ -59,9 +59,9 @@ returns text language sql stable security definer set search_path = public, pg_t
   select coalesce(
     (select h.name from public.cards c join public.cards pr on pr.id = c.parent_card_id
        join public.people h on h.id = pr.holder_person_id
-      where c.holder_person_id = p.id and c.owner_id = p.owner_id order by pr.sort_order, pr.created_at limit 1),
+      where c.holder_person_id = p.id and c.owner_id = p.owner_id and pr.owner_id = p.owner_id and h.owner_id = p.owner_id order by pr.sort_order, pr.created_at limit 1),
     (select h.name from public.cards pr join public.people h on h.id = pr.holder_person_id
-      where pr.owner_id = p.owner_id and pr.is_primary order by pr.sort_order, pr.created_at limit 1),
+      where pr.owner_id = p.owner_id and h.owner_id = p.owner_id and pr.is_primary order by pr.sort_order, pr.created_at limit 1),
     pf.display_name, '')
   from public.people p left join public.profiles pf on pf.id = p.owner_id
   where p.id = p_person_id;
@@ -81,17 +81,20 @@ returns jsonb language sql stable security definer set search_path = public, pg_
     select * from public.people where account_id = (select auth.uid())
   ), st as (      -- 只有帳單，而且一定是同一個主人的
     select me.id as person_id, t.id as trip_id, to_char(t.end_date, 'YYYY-MM') as ym, m.id as member_id,
-           (t.status in ('settled', 'archived') and s.id is not null and not exists (
-              select 1 from public.settlement_items i
-               where i.settlement_id = s.id and i.from_member_id = m.id and not i.is_cleared)) as paid
+           (t.status in ('settled', 'archived') and s.id is not null) as frozen, f.total, f.remain
       from me
       join public.trips t on t.owner_id = me.owner_id and t.kind = 'statement'
       left join lateral (select x.id from public.trip_members x
                           where x.trip_id = t.id and x.person_id = me.id order by x.sort_order, x.id limit 1) m on true
       left join lateral (select x.id from public.settlements x
                           where x.trip_id = t.id and x.status = 'confirmed' order by x.created_at desc limit 1) s on true
+      -- 結算過的月份一律看結算當時的金額（跟主人那邊的 billRow() 一樣），正數＝要還，負數＝要拿回
+      left join lateral (select coalesce(sum(case when i.from_member_id = m.id then i.amount else -i.amount end), 0) as total,
+                                coalesce(sum(case when i.from_member_id = m.id then i.amount else -i.amount end) filter (where not i.is_cleared), 0) as remain
+                           from public.settlement_items i
+                          where i.settlement_id = s.id and m.id in (i.from_member_id, i.to_member_id)) f on true
   ), li as (
-    select st.person_id, st.ym, st.paid, e.expense_date, e.created_at, e.title, e.twd_amount as amt,
+    select st.person_id, st.ym, st.trip_id, st.frozen, st.total, st.remain, e.expense_date, e.created_at, e.title, e.twd_amount as amt,
            (e.card_holder_id is not distinct from st.person_id) as own,
            public.card_share(e, st.member_id) as owe
       from st join public.expenses e on e.trip_id = st.trip_id and e.deleted_at is null and e.twd_amount is not null
@@ -100,21 +103,26 @@ returns jsonb language sql stable security definer set search_path = public, pg_
                     where s.expense_id = e.id and s.member_id = st.member_id and s.is_participating)
         or e.individual_member_id = st.member_id
   ), mo as (
-    select person_id, ym, bool_and(paid) as paid,
-           coalesce(sum(owe) filter (where paid), 0) as done,
+    select person_id, ym,
            coalesce(jsonb_agg(jsonb_build_object('date', expense_date, 'title', title, 'amt', amt, 'owe', owe)
              order by expense_date, created_at) filter (where own), '[]'::jsonb) as rows,
            coalesce(jsonb_agg(jsonb_build_object('date', expense_date, 'title', title, 'owe', owe)
              order by expense_date, created_at) filter (where not own), '[]'::jsonb) as share
       from li where own or owe <> 0
      group by person_id, ym
+  ), du as (      -- 同一個月可能有兩份帳單（兩張主卡），各自看有沒有結算過
+    select person_id, ym, bool_and(frozen and remain = 0) as paid,
+           sum(case when frozen then total else live end) as total, sum(case when frozen then remain else live end) as remain
+      from (select person_id, ym, trip_id, frozen, total, remain, sum(owe) as live
+              from li group by person_id, ym, trip_id, frozen, total, remain) x
+     group by person_id, ym
   )
   select coalesce(jsonb_agg(jsonb_build_object(
     'person_id', me.id, 'name', me.name, 'emoji', me.emoji, 'owner', public.card_owner_name(me.id),
     'cards', coalesce((select jsonb_agg(jsonb_build_object('nickname', c.nickname, 'last4', c.last4) order by c.sort_order, c.created_at)
                          from public.cards c where c.holder_person_id = me.id and c.owner_id = me.owner_id and not c.is_primary), '[]'::jsonb),
-    'months', coalesce((select jsonb_agg(jsonb_build_object('ym', mo.ym, 'paid', mo.paid, 'done', mo.done, 'rows', mo.rows, 'share', mo.share) order by mo.ym)
-                          from mo where mo.person_id = me.id), '[]'::jsonb)
+    'months', coalesce((select jsonb_agg(jsonb_build_object('ym', mo.ym, 'paid', du.paid, 'total', du.total, 'left', du.remain, 'rows', mo.rows, 'share', mo.share) order by mo.ym)
+                          from mo join du using (person_id, ym) where mo.person_id = me.id), '[]'::jsonb)
   ) order by me.created_at, me.id), '[]'::jsonb)
   from me;
 $$;

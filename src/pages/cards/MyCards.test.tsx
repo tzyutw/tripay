@@ -7,7 +7,7 @@ import { bootStub, stub } from '@/test/stubSupabase';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import TripListPage from '@/pages/TripListPage';
-import { inviteUrl, left, owes, pendingInvite, used } from '@/lib/myCards';
+import { inviteUrl, owes, pendingInvite, used } from '@/lib/myCards';
 import { myBooks } from '@/test/harness/myCardsRows';
 import InvitePage from './InvitePage';
 import MyCardsPage from './MyCardsPage';
@@ -41,9 +41,31 @@ describe('我的副卡', () => {
     expect(shown).toHaveLength(10);
     expect(shown.reduce((a, b) => a + b, 0)).toBe(39788);
   });
-  it('兩張主卡只還清一張：只算還沒還的那一半', () => {
-    const m = { ym: '2026-11', paid: false, done: 1000, rows: [{ date: '2026-11-05', title: '超市', amt: 1000, owe: 1000 }], share: [{ date: '2026-11-05', title: '第二張', owe: 30 }] };
-    expect([owes(m), left(m), left({ ...m, paid: true })]).toEqual([1030, 30, 0]);
+  const month = (o: object) => ({ ym: '2026-11', paid: false, rows: [{ date: '2026-11-05', title: '超市', amt: 1000, owe: 1000 }], share: [], ...o });
+  const show = async (o: object) => {
+    cleanup(); await bootStub('p2=1');
+    const book = [{ ...myBooks('1')[0], months: [month(o)] }];
+    vi.spyOn(stub() as unknown as { rpc: () => Promise<unknown> }, 'rpc').mockResolvedValue({ data: book, error: null });
+    const page = async (route: string) => { cleanup(); render(<Routes><Route path="/my-cards" element={<MyCardsPage />} /></Routes>, { route }); await ready(); return text(); };
+    return [await page('/my-cards'), await page('/my-cards?who=p-mei&month=2026-11')];
+  };
+  it('還了一部分：只剩還沒還的', async () => {
+    const [l, d] = await show({ total: 1000, left: 30 });
+    expect(l).toContain('要還$30');
+    expect(d).toContain('這個月要還Rozi$30');
+    expect(d).toContain('已經還了的，扣掉$970');
+  });
+  it('還清之後又補記：還是寫當時還的金額，補記的另外列', async () => {
+    const [l, d] = await show({ paid: true, total: 500, left: 0 });
+    expect(l).toContain('還清了');
+    expect(d).toContain('已經還Rozi$500');
+    expect(d).toContain('算好之後才改的，還沒算進來$500');
+  });
+  it('退款比刷的多：寫對方要還你，不是還清了', async () => {
+    const [l, d] = await show({ rows: [{ date: '2026-11-05', title: '退', amt: -300, owe: -300 }], total: -300, left: -300 });
+    expect(l).toContain('Rozi要還你$300');
+    expect(l).not.toContain('還清了');
+    expect(d).toContain('這個月Rozi要還你$300');
   });
   it('每個月點進去：明細加總對得上，沒有任何可以改帳的按鈕', async () => {
     for (const mm of myBooks('1')[0].months) {
