@@ -46,6 +46,7 @@ export function screenOf(pathname: string): { screen: string; tripId: string | n
     return { screen: m[2] ? (sub[m[2]] ?? m[2]) : '記帳頁', tripId: id };
   }
   if (p === '/' || p === '') return { screen: '行程列表', tripId: null };
+  if (p.startsWith('/daily')) return { screen: '日常', tripId: null };
   if (p.startsWith('/settings')) return { screen: '設定', tripId: null };
   if (p.startsWith('/login')) return { screen: '登入', tripId: null };
   if (p.startsWith('/share/')) return { screen: '分享頁', tripId: null };
