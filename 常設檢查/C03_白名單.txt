@@ -33,3 +33,10 @@ src/pages/cards/*
 src/test/harness/*
 src/types/database.ts
 常設檢查/lib/*
+src/lib/billImport/*
+src/pages/mycard/*
+supabase/migrations/02*
+public/billreader/*
+package.json
+package-lock.json
+pnpm-lock.yaml
