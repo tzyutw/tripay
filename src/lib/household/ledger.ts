@@ -6,7 +6,7 @@
  *
  * 全部以「我」（me）的角度算，同一份資料換成家人來看，金額一樣、正負相反。
  */
-import type { HEntry, HMember, HSettlement, Kind, Scope, SplitMode } from './types';
+import type { Household, HEntry, HMember, HSettlement, Kind, Scope, SplitMode } from './types';
 
 export const ymOf = (d: string) => d.slice(0, 7);
 const sum = (L: number[]) => L.reduce((a, b) => a + b, 0);
@@ -201,6 +201,17 @@ export function howSplit(e: HEntry): string {
 }
 const shortDate = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 /** 英文名字放進中文句子時，前後留空格 */
+/** 刪得掉：我付的、我記的；或付錢和記帳的人都已經不在這個家（跟資料庫 household_entry_orphan 同一條） */
+export const mayDeleteEntry = (H: Household, e: HEntry) => {
+  const mine = H.members.find(m => m.id === H.me)?.user_id;
+  return e.payer_member_id === H.me || e.created_by === mine
+    || !H.members.some(m => m.user_id && (m.id === e.payer_member_id || m.user_id === e.created_by));
+};
+/** 還可以邀的家人：沒加入、也不是別人帶來的（跟資料庫 create_household_invite 同一條） */
+export const invitable = (H: Household) => {
+  const mine = H.members.find(m => m.id === H.me)?.user_id;
+  return H.members.filter(m => m.id !== H.me && !m.user_id && (!m.brought_by || m.brought_by === mine));
+};
 export const spaced = (s: string) => (/^[\x21-\x7e]/.test(s) ? ' ' : '') + s + (/[\x21-\x7e]$/.test(s) ? ' ' : '');
 
 /* ── 記一筆的表單 ── */

@@ -10,7 +10,7 @@ import { md } from '@/lib/format';
 import type { HEntry, Household, Kind } from '@/lib/household/types';
 import { categoriesOf, defaultOf, OTHER, type Category } from '@/lib/household/categories';
 import { evaluate, press, pretty, tokens } from '@/lib/household/calc';
-import { draftOf, findDuplicate, hasFix, isOver, needsWho, recentTitles, spaced, toggleWho, withPayer, ymOf, type Candidate, type Draft } from '@/lib/household/ledger';
+import { draftOf, findDuplicate, hasFix, isOver, mayDeleteEntry, needsWho, recentTitles, spaced, toggleWho, withPayer, ymOf, type Candidate, type Draft } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import { keepDraft, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
 import { codeOf, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
@@ -64,7 +64,7 @@ function Form({ H, entry, date, from }: { H: Household; entry?: HEntry; date: st
   const nearby = useNearby(d.date, !entry && d.kind === 'out');
 
   /* 家人付的、也不是我記的，刪掉要由他來 */
-  const mayDelete = entry && (entry.payer_member_id === H.me || entry.created_by === memberOf(H, H.me).user_id);
+  const mayDelete = entry && mayDeleteEntry(H, entry);
   const cats = categoriesOf(H.categories, d.kind);
   const catOf = (x: Draft): Category => categoriesOf(H.categories, x.kind).find(c => c.name === x.category)
     ?? { name: x.category || OTHER, emoji: x.emoji, scope: x.scope };
