@@ -39,3 +39,6 @@ src/components/map/TripCover.tsx
 實作_安全區與開關測試.cjs
 實作_收合與開關瘦身測試.cjs
 實作_時間差與收合測試.cjs
+過夜/工具/*
+# 副卡第 5 張單：帳單的日期標題（只多一個函式）
+src/lib/format.ts
