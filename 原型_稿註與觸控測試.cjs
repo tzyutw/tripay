@@ -200,7 +200,7 @@ const DRAFT_WORDS = ['移除了', '識別由字標', '列表到此結束', '首�
   ok(amt.h.every(h => h >= 48), `金額列應 ≥48px，實際 ${JSON.stringify(amt.h)}`);
   ok(amt.tag.every(t => t === 'LABEL'), '金額列要是 <label> 才能整列點');
   ok(amt.forAttr.join(',') === 'e-for,e-twd', 'label 的 for 要指向該列的 input');
-  ok(amt.gap === '10px', `.amtstack 的 gap 應為 10px，實際 ${amt.gap}`);
+  ok(amt.gap === '18px', `.amtstack 的 gap 應為 18px（兩欄並排），實際 ${amt.gap}`);
   const focus = await page.evaluate(() => {
     g = blankExp(); renderS04();
     const out = {};
@@ -225,14 +225,14 @@ const DRAFT_WORDS = ['移除了', '識別由字標', '列表到此結束', '首�
     const t = tripOf('t1'), out = {};
     t.rateTwd = undefined; t.rateFor = undefined;
     store.expenses.t1 = demoExpenses(); store.s03Cur = 'TWD'; store.s03Tab = 'exp'; renderS03();
-    const h1 = document.querySelector('#scr-s03 .curswitch .hint');
+    const h1 = document.querySelector('#scr-s03 .gaphint .hint');
     out.沒匯率 = h1 ? h1.textContent.trim() : '';
     out.沒匯率有連結 = !!(h1 && h1.querySelector('a'));
     out.pendingN = expsOf('t1').filter(e => {
       const c = calc(e, t); return c.twdPending && Number.isFinite(parseFloat(e.forAmt)); }).length;
     /* 補上匯率後：那幾筆換算得出來，提示整條消失 */
     t.rateTwd = '1'; t.rateFor = '45'; renderS03();
-    const h2 = document.querySelector('#scr-s03 .curswitch .hint');
+    const h2 = document.querySelector('#scr-s03 .gaphint .hint');
     out.有匯率 = h2 ? h2.textContent.trim() : '（整條不顯示）';
     /* 外幣檢視要真的切得動 */
     document.querySelector('[data-s03cur="FOR"]').click();
@@ -247,7 +247,8 @@ const DRAFT_WORDS = ['移除了', '識別由字標', '列表到此結束', '首�
      「有 N 筆還沒換算成台幣，上面的總花費不含它們。」→「總花費還少了 N 筆，它們只填了外幣。」
      由來：它跟下面紅色那條「有 N 筆還沒算清楚」講的是**重疊**的集合，兩句用不同的詞，
      使用者會以為是兩批不同的問題。要守的東西沒變——**講出後果、講出筆數**，只是換句話說。 */
-  ok(/總花費還少了 \d+ 筆/.test(cur.沒匯率), `提示要講出後果與筆數，實際「${cur.沒匯率}」`);
+  // 換裝定案：上一行已說「有 N 筆還沒算清楚」時，這句講其中幾筆
+  ok(/(總花費還少了 \d+ 筆|其中 \d+ 筆只填了外幣，還沒算進總花費)/.test(cur.沒匯率), `提示要講出後果與筆數，實際「${cur.沒匯率}」`);
   ok(cur.沒匯率.includes(String(cur.pendingN)), '筆數要是真的，不是寫死的字');
   ok(cur.沒匯率.includes('只填了外幣'), '要講出那幾筆為什麼沒被算進去');
   ok(cur.沒匯率有連結, '台幣檢視要帶「設現金匯率 ›」的連結');
@@ -261,7 +262,7 @@ const DRAFT_WORDS = ['移除了', '識別由字標', '列表到此結束', '首�
   const fontx = await page.evaluate(exp => {
     document.documentElement.classList.remove('anno');
     eval('(' + exp + ')()');
-    const ALLOWED = [12, 13, 15, 16, 17, 20, 26];
+    const ALLOWED = [12, 13, 15, 16, 17, 20, 30];
     const odd = [];
     document.querySelectorAll('.ui').forEach(ui => {
       const walk = document.createTreeWalker(ui, NodeFilter.SHOW_TEXT);
@@ -269,7 +270,7 @@ const DRAFT_WORDS = ['移除了', '識別由字標', '列表到此結束', '首�
       while ((n = walk.nextNode())) {
         if (!n.textContent.trim()) continue;
         const el = n.parentElement;
-        if (!el || el.closest('.bdg')) continue;
+        if (!el || el.closest('.bdg, .mapsvg, .fnode .avatar')) continue;   // 地圖上的地名、收款人的大識別圖是圖的一部分
         const cs = getComputedStyle(el);
         if (cs.display === 'none') continue;
         const px = parseFloat(cs.fontSize);
@@ -314,6 +315,7 @@ const DRAFT_WORDS = ['移除了', '識別由字標', '列表到此結束', '首�
         if (!n.textContent.trim()) continue;
         const el = n.parentElement;
         if (!el || el.classList.contains('bdg')) continue;
+        if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
         if (getComputedStyle(el).visibility === 'hidden') continue;
         const r = document.createRange(); r.selectNodeContents(n);
         const rect = r.getBoundingClientRect();

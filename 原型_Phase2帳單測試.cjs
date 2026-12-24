@@ -94,7 +94,7 @@ const canon = v => Array.isArray(v) ? v.map(canon)
   const pane = await text('#s03settlepane');
   ok(pane.includes('2,080'), '結算畫面應出現 2,080');
   ok(pane.includes('2,300'), '結算畫面應出現 2,300');
-  const tx = await page.$$eval('#s03settlepane .txrow', rs => rs.map(r => r.innerText.replace(/\s+/g, ' ').trim()));
+  const tx = await page.$$eval('#s03settlepane .fpay', rs => rs.map(r => r.getAttribute('aria-label') + ' ' + r.innerText.replace(/\s+/g, ' ').trim()));
   console.log('   轉帳：' + JSON.stringify(tx));
   ok(tx.length === 2, `轉帳應為 2 筆，實際 ${tx.length}`);
   ok(tx.length > 0 && tx.every(r => /給 .*Rozi/.test(r)), '兩筆轉帳都應轉給 Rozi');
