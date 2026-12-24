@@ -84,16 +84,16 @@ function at(img, x, y) {
   await p.evaluate(() => window.scrollTo(0, 400));
   await new Promise(r => setTimeout(r, 500));
   const bar = await p.evaluate(() => {
-    const el = document.querySelector('.herowrap');
+    const el = document.querySelector('.stickin');
     const r = el.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height,
-             compact: el.classList.contains('is-compact'),
+             compact: el.classList.contains('on'),
              bgImg: getComputedStyle(el).backgroundImage,
              inline: el.getAttribute('style') || '' };
   });
   console.log(`   收合條 ${Math.round(bar.w)}×${Math.round(bar.h)}｜is-compact ${bar.compact}｜` +
               `background-image ${bar.bgImg.slice(0, 24)}｜inline「${bar.inline.slice(0, 40)}」`);
-  ok(bar.compact, '捲了 400px 還沒切成 is-compact——門檻切換沒生效，下面全部沒有意義');
+  ok(bar.compact, '捲了 400px 還沒出現收合條——門檻切換沒生效，下面全部沒有意義');
   /* ⚠️ `clip` 用的是**文件座標**，`getBoundingClientRect()` 給的是**視窗座標**——
      捲動之後兩者差一個 scrollY。sticky 元素的 rect.y 是 0，clip y=0 卻會拍到
      文件最上面（早就捲過去了），量到的是頁面底色。整張視窗拍下來再取點，
@@ -115,7 +115,7 @@ function at(img, x, y) {
      挖掉之後剩下的每一個像素都必須是工作色——用固定百分比當門檻是猜的，
      控制項多一顆就會誤判。 */
   const boxes = await p.evaluate(() =>
-    [...document.querySelectorAll('.herowrap.is-compact .ic2, .herowrap.is-compact .navttl')]
+    [...document.querySelectorAll('.stickin.on .ic2, .stickin.on .navttl')]
       .map(el => { const r = el.getBoundingClientRect();
                    return [r.left - 2, r.top - 2, r.right + 2, r.bottom + 2]; }));
   const inBox = (x, y) => boxes.some(([l, t, r2, b2]) => x >= l && x <= r2 && y >= t && y <= b2);
@@ -137,7 +137,7 @@ function at(img, x, y) {
   await go('screen=s03');
   const open = await p.evaluate(() => {
     const el = document.querySelector('.herowrap'); const r = el.getBoundingClientRect();
-    return { x: r.x, y: r.y, w: r.width, h: r.height, compact: el.classList.contains('is-compact') };
+    return { x: r.x, y: r.y, w: r.width, h: r.height, compact: document.querySelector('.stickin').classList.contains('on') };
   });
   const img0 = decodePng(await p.screenshot());
   const g0 = [0.25, 0.5, 0.75].map(f => at(img0, img0.w * f, open.y + open.h / 2));
@@ -146,6 +146,25 @@ function at(img, x, y) {
   ok(!open.compact, '沒捲動就已經是收合態');
   ok(!allSame, '展開態變成純色了——行程色漸層被改掉（這一節明文不准動）');
   ok(open.h >= 140, `展開態只有 ${Math.round(open.h)}px`);
+
+  /* 2b　Rozi 2026-12-24：標題列收起來時不准跳。
+     來回捲過門檻，每一步都量「清單標題在文件裡的位置」與「整頁高度」，一點都不能變 */
+  const jump = await p.evaluate(async () => {
+    const seen = new Set(), on = new Set();
+    for (const y of [0, 30, 50, 60, 70, 90, 120, 140, 150, 200, 300, 150, 140, 100, 70, 60, 40, 0]) {
+      window.scrollTo(0, y);
+      for (let i = 0; i < 4; i++) {
+        await new Promise(r => requestAnimationFrame(r));
+        const top = document.querySelector('.listhd').getBoundingClientRect().top + window.scrollY;
+        seen.add(`${Math.round(top * 10) / 10}/${document.documentElement.scrollHeight}`);
+        on.add(document.querySelector('.stickin').classList.contains('on'));
+      }
+    }
+    return { seen: [...seen], on: on.size };
+  });
+  console.log(`   來回捲動：清單位置／頁高 ${jump.seen.join('、')}`);
+  ok(jump.on === 2, '來回捲動沒有觸發收合條的出現與消失，這條等於沒驗');
+  ok(jump.seen.length === 1, `收合條出現時底下的內容跳了：${jump.seen.join('、')}`);
 
   /* 3　Z-2 收合後行程名看得到 */
   await go('screen=s03');
@@ -173,7 +192,7 @@ function at(img, x, y) {
 
   /* 5　Z-2 高度不隨安全區變 */
   console.log('');
-  for (const [sc, sel] of [['s01', '.topbar'], ['s03', '.herowrap.is-compact .hero']]) {
+  for (const [sc, sel] of [['s01', '.topbar'], ['s03', '.stickin.on .navttl']]) {
     await go(`screen=${sc}&sat=59`);
     const hs = await p.evaluate(async q => {
       window.scrollTo(0, 300); await new Promise(r => setTimeout(r, 400));

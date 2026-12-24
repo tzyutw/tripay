@@ -153,40 +153,20 @@ export default function ExpenseListPage() {
         存 localStorage 就夠了——不為了這個加資料庫欄位。
      量測靶用 `?onlyshared=1` 直接以開啟狀態載入（與 `?view=foreign` 同一個做法）：
      靠腳本去點按鈕再等 render，量到的會是動畫中途的狀態。 */
-  /* 🔴 實作-Z-2　收合狀態由門檻切換決定，不用捲動驅動動畫（見下面 hero 的註解）。
-     ⚠️ **用 callback ref 不用 `useRef` ＋ `useEffect([])`**：這一頁在資料回來之前
-     會先 `return <spin>`，那時哨兵還沒進 DOM，`ref.current` 是 null，
-     而空依賴的 effect 之後**不會再跑一次**——觀察器就永遠沒掛上。
-     callback ref 是在節點真的接上時才被呼叫的，沒有這個時序問題。 */
+  /* 捲過封皮的標題牌之後，上緣換成一條「返回・行程名・更多」。
+     **那一條是另外疊上去的，封皮本身從頭到尾不變形**——以前是把封皮收矮，
+     iOS 慣性捲動時高度晚一拍才補回來，底下的內容就會跳（Rozi 2026-12-24 手機上看到）。
+     ⚠️ 用 callback ref 不用 `useEffect([])`：資料回來之前這一頁先 `return <spin>`，
+     封皮還沒進 DOM，空依賴的 effect 之後不會再跑一次。 */
   const [compact, setCompact] = useState(false);
   const ioRef = useRef<IntersectionObserver | null>(null);
-  const sentinelRef = useCallback((el: HTMLDivElement | null) => {
+  const coverRef = useCallback((el: HTMLDivElement | null) => {
     ioRef.current?.disconnect();
     ioRef.current = null;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver(([e]) => setCompact(!e.isIntersecting), { threshold: 0 });
-    io.observe(el);
-    ioRef.current = io;
-  }, []);
-  useEffect(() => () => ioRef.current?.disconnect(), []);
-
-  /* 封皮收合時少掉多少高度（行程名可能兩行，所以用量的）。收合中不量，留著展開時的值。
-     56 是收合後那一條的高度，與 `map-theme.css` 的 `.is-compact` 同值；安全區兩種樣子都有，相減抵銷 */
-  const [gone, setGone] = useState(0);
-  const roRef = useRef<ResizeObserver | null>(null);
-  const coverRef = useCallback((el: HTMLDivElement | null) => {
-    roRef.current?.disconnect();
-    roRef.current = null;
-    if (!el) return;
-    const read = () => {
-      if (el.classList.contains('is-compact')) return;
-      const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
-      setGone(Math.max(0, Math.round(el.offsetHeight - pad - 56)));
-    };
-    read();
-    if (typeof ResizeObserver === 'undefined') return;
-    roRef.current = new ResizeObserver(read);
-    roRef.current.observe(el);
+    const plate = el?.querySelector('.plate');
+    if (!plate || typeof IntersectionObserver === 'undefined') { setCompact(false); return; }
+    ioRef.current = new IntersectionObserver(([e]) => setCompact(!e.isIntersecting));
+    ioRef.current.observe(plate);
   }, []);
 
   const swKey = `tripay.onlyshared.${tripId}`;
@@ -411,6 +391,16 @@ export default function ExpenseListPage() {
     );
   }
 
+  /* 封皮與捲動後的那一條用同一對按鈕 */
+  const backBtn = (
+    <button className="ic2" aria-label="返回" onClick={() => navigate('/')}>
+      <Icon name="back" size={20} />
+    </button>);
+  const moreBtn = (
+    <button className="ic2" aria-label="更多" onClick={() => setMenuOpen(true)}>
+      <Icon name="more" size={20} />
+    </button>);
+
   /* 🔴 實作-X-1　摘要行。**S-03 與「{名字} 的帳」共用同一個**——
      同一句文案不准寫兩次（CLAUDE.md：兩處分開寫遲早會走鐘）。
      金額＝被收起來、而且**算得出台幣**的那幾筆的合計；算不出來的只報筆數，
@@ -532,30 +522,19 @@ export default function ExpenseListPage() {
         </div>
       )}
 
-      {/* 🔴 實作-Z-2　收合的哨兵。放在**捲得走**的地方（sticky 的 wrapper 裡面的
-          東西會跟著黏住，永遠不會離開視窗）。
-          用 IntersectionObserver 不用捲動事件／捲動驅動動畫：後者的進度綁在
-          捲動範圍上，iOS Safari 的網址列一伸縮，範圍就變、進度就跳——
-          Rozi 看到的抖動與「名字停在淡出到一半」都是這麼來的。
-          高度＝封皮收合時少掉的那一段：剛好在兩種樣子的下緣重合的那一刻切換。 */}
-      <div ref={sentinelRef} aria-hidden
-        style={{ position: 'absolute', top: 0, left: 0, width: 1, height: Math.max(1, gone), pointerEvents: 'none' }} />
+      {/* 捲過封皮之後的那一條。外層高度是 0，出現或消失都不會推動底下的內容 */}
+      <div className="stickbar">
+        <div className={`stickin${compact ? ' on' : ''}`}>
+          {backBtn}
+          <span className="navttl" aria-hidden="true">{trip.name}</span>
+          {moreBtn}
+        </div>
+      </div>
 
       {/* S-03-1　封皮：目的地的地圖＋標題牌＋路線（與 S-06 共用 `TripCover`）。
-          外層 `.herowrap` 承擔安全區的留白與底色，封皮本身高度固定——
-          `env(safe-area-inset-top)` 在 iOS 上會變，放進會黏住的那一層就會跟著跳。
           #28-6b 右上只留「⋯」。編輯／複製／分享／封存／刪除全部在 ⋯ 裡 */}
-      <div ref={coverRef} className={`herowrap${compact ? ' is-compact' : ''}`}
-        style={{ '--gone': `${gone}px` } as React.CSSProperties}>
-        <TripCover trip={trip} status={display}
-          left={
-            <button className="ic2" aria-label="返回" onClick={() => navigate('/')}>
-              <Icon name="back" size={20} />
-            </button>}
-          right={
-            <button className="ic2" aria-label="更多" onClick={() => setMenuOpen(true)}>
-              <Icon name="more" size={20} />
-            </button>} />
+      <div ref={coverRef} className="herowrap">
+        <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} />
       </div>
 
       {/* S-03-33　分段控制；S-03-12　整頁金額可切外幣，放在同一列的右邊。

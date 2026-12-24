@@ -147,9 +147,8 @@ export default function TripListPage() {
               ⚠️ **零行程時不出現**：一趟都沒有的人沒有「記新的一趟」，
                  那張卡在空狀態語意錯誤，而且跟中間那顆「建立第一趟」重複。 */}
           {!isLoading && !isError && trips.length > 0 && (
-            <button onClick={openNew} className="ghost">
-              <span className="ghostplus"><Icon name="add" size={16} /></span>
-              <span className="font-semibold">記新的一趟</span>
+            <button onClick={openNew} className="btn newtrip">
+              <Icon name="add" size={16} /> 記新的一趟
             </button>
           )}
 

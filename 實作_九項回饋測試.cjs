@@ -105,7 +105,7 @@ const parseRgb = s => (s.match(/\d+/g) || []).slice(0, 3).map(Number);
               `點擴張區之後焦點在框裡 ${emo && emo.focused}｜空值時有 svg ${emo && emo.svgWhenEmpty}`);
   ok(emo !== null, '點不開 emoji 編輯，這條等於沒驗');
   ok(emo.w >= 44 && emo.h >= 44, `可點區只有 ${emo.w}×${emo.h}，應 ≥44×44`);
-  ok(emo.vis === '26×26', `看得見的框應維持 26×26，實際 ${emo.vis}`);
+  ok(emo.vis === '28×28', `看得見的位置應維持 28×28，實際 ${emo.vis}`);
   ok(emo.focused, '點擴張區沒有把焦點交還給那個框');
 
   await go('screen=s04');

@@ -72,6 +72,9 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .subform { margin-top: 12px; padding: 12px 14px; background: var(--pl); border-radius: var(--r-base) }
 
 .avatar { border-radius: 50% }
+/* 記一筆的類別圖示：不加框（Rozi 2026-12-24） */
+.avatar.catico { border: 0; background: none; color: var(--w) }
+.avatar.catico input { background: none }
 .btn { min-height: 46px; padding: 9px 0; background: var(--btn); color: var(--btnfg); border: 1.5px solid var(--w) }
 .btn.gh, .btn.qt { background: #fff; border-color: var(--fl); color: var(--md) }
 .btn.dg { background: var(--dgbg); border-color: var(--dg); color: var(--dg) }
@@ -88,9 +91,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 
 /* ── S-01 首頁 ── */
 .topbarwrap { background: #fff }
-.ghost { margin: 0; width: 100%; height: 58px; padding: 0 14px; display: flex; align-items: center; gap: 10px; opacity: 1;
-  border: 0; border-bottom: 1px solid var(--ln); border-radius: 0; font-size: var(--fs-body); color: var(--wi); text-align: left }
-.ghostplus { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--btn); color: var(--btnfg) }
+.newtrip { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 14px 10px; width: calc(100% - 28px) }
 .tcard { margin: 0; width: 100%; padding: 14px 14px 12px; border: 0; border-bottom: 1px solid var(--ln); border-radius: 0; background: none }
 .tcard .stamp { border: 0; padding: 0; letter-spacing: 0; font-weight: 400; font-size: var(--fs-sub); color: var(--gr) }
 .tcard .nm { margin: 0; color: var(--ink); font-size: var(--fs-title); line-height: 1.35; overflow-wrap: anywhere }
@@ -101,7 +102,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
    地圖 146 ＋ 路線 50，跟換裝前的封皮一樣高，省下來的都給記帳。 */
 .herowrap { overflow: hidden; background: #fff; color: var(--ink) }
 .herowrap:has(.hero.mapped) { background: var(--sea) }
-.hero, .herowrap.is-compact .hero { padding: 0; color: var(--ink); transition: none }
+.hero { padding: 0; color: var(--ink); transition: none }
 .hero { --ic2-bg: rgba(0, 0, 0, .05); --ic2-fg: var(--ink); --ic2-blur: none }
 .hero.mapped { --ic2-bg: rgba(255, 255, 255, .9) }
 .hero.mapped .mapbg { background: #fff; position: absolute; left: 0; right: 0; top: -64px }
@@ -109,7 +110,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .hero.mapped .over { height: 146px; pointer-events: none }
 .hero.mapped .over button { pointer-events: auto }
 .hero .navrow { gap: 10px; align-items: flex-start; margin-bottom: 0; transition: none }
-.hero .navttl { display: none; color: var(--ink) }
 .plate { flex: 0 1 auto; min-width: 0; margin-right: auto; padding: 4px 12px 5px; background: #fff; border-radius: var(--r-base) }
 .hero.plain .plate { padding-left: 0; padding-bottom: 12px }
 .hero .plate .tt { font-size: var(--fs-strong); line-height: 1.35; letter-spacing: 0; overflow-wrap: anywhere; transition: none }
@@ -117,14 +117,14 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .hero.mapped .plate, .hero.mapped .ic2, .formmap .fieldrow.datefield { box-shadow: 0 2px 10px rgba(40, 90, 110, .1) }
 .hero .stamp { background: #fff; border: 0; color: var(--wi); padding: 4px 10px; box-shadow: 0 0 0 1px var(--ln) }
 .hero .pv-strip { padding: 11px 14px 7px; background: #fff }
-/* 捲過封皮之後收成一條：返回、行程名、更多。
-   `--gone` 是收掉的高度（元件量的），補成外距，底下的內容才不會跳一下。 */
-.herowrap.is-compact, .herowrap.is-compact:has(.hero.mapped) { background: #fff; border-bottom: 1px solid var(--ln); margin-bottom: calc(var(--gone, 0px) - 1px) }
-.herowrap.is-compact .mapbg, .herowrap.is-compact .plate, .herowrap.is-compact .pv-strip { display: none }
-.herowrap.is-compact .hero .over { height: 56px; padding: 8px 14px }
-.herowrap.is-compact .hero .navrow { justify-content: space-between; align-items: center }
-.herowrap.is-compact .hero .navttl { display: block; opacity: 1 }
-.herowrap.is-compact .hero.mapped .ic2 { background: rgba(0, 0, 0, .05); box-shadow: none }
+/* 捲過封皮之後，上緣淡入的那一條：返回、行程名、更多。
+   外層高 0、內層絕對定位：疊在內容上面，不佔位子，所以不會推動任何東西。 */
+.stickbar { position: sticky; top: 0; height: 0; z-index: 20 }
+.stickin { position: absolute; top: 0; left: 0; right: 0; height: 56px; padding: var(--sat) 14px 0; box-sizing: content-box; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: #fff; border-bottom: 1px solid var(--ln); opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility .16s }
+.stickin.on { opacity: 1; visibility: visible }
+.stickin .navttl { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-strong); font-weight: 500 }
+.stickin { --ic2-bg: rgba(0, 0, 0, .05); --ic2-fg: var(--ink); --ic2-blur: none }
 
 /* ── S-03 總花費 ──
    一個主角：總花費，金額靠右，右緣跟底下每一筆的金額對齊。 */

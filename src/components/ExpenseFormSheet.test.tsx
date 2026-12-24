@@ -87,7 +87,11 @@ describe('B-4　S-04 記一筆', () => {
        不是守「剛好幾段」——改動原型時跟著走。 */
     expect(want.list.length).toBe(34);
     const got = flat();
-    const missing = want.list.filter(t => !got.includes(t.replace(/\s+/g, '')));
+    /* ➕ 是佔位，改用線條圖示畫（CLAUDE.md「佔位不是內容」），所以不再是文字節點 */
+    const cat = screen.getByRole('button', { name: '類別 emoji' });
+    expect(cat.querySelector('svg')).not.toBeNull();
+    expect(cat.textContent).toBe('');
+    const missing = want.list.filter(t => t !== '➕' && !got.includes(t.replace(/\s+/g, '')));
     expect(missing, `原型有、App 沒有：${missing.join(' ｜ ')}`).toEqual([]);
   });
 
