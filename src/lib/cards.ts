@@ -7,10 +7,14 @@
  */
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
+import { deriveDisplayStatus } from './deriveStatus';
+import { settlementView } from './settlementView';
+import { settleTrip, tripSummary } from './summary';
 import { billName, periodFor, periodOfYm, ymOfStatementEnd } from './statement';
-import type { Card, ExpenseWithSplits, Person, Trip, TripMember } from '@/types/database';
+import type { Card, ExpenseWithSplits, Person, SettlementItem, Trip, TripMember } from '@/types/database';
 
-export type Statement = Trip & { trip_members: TripMember[]; expenses: ExpenseWithSplits[] };
+type BillSettlement = { status: string; created_at: string; settlement_items: SettlementItem[] };
+export type Statement = Trip & { trip_members: TripMember[]; expenses: ExpenseWithSplits[]; settlements?: BillSettlement[] };
 
 const db = () => supabase;
 const check = <T>(r: { data: T; error: unknown }): NonNullable<T> => {
@@ -40,7 +44,7 @@ export async function fetchCards(): Promise<Card[]> {
 export async function fetchStatements(cardId?: string): Promise<Statement[]> {
   const uid = await userId();
   let q = db().from('trips')
-    .select('*, trip_members!trip_members_trip_id_fkey(*), expenses(*, expense_splits(*))')
+    .select('*, trip_members!trip_members_trip_id_fkey(*), expenses(*, expense_splits(*)), settlements(status, created_at, settlement_items(*))')
     .eq('kind', 'statement').eq('owner_id', uid)
     .is('expenses.deleted_at', null);
   if (cardId) q = q.eq('card_id', cardId);
@@ -70,6 +74,20 @@ export const primaryCards = (cards: Card[]) => cards.filter(c => !c.parent_card_
 export const subCardsOf = (cards: Card[], id: string) => cards.filter(c => c.parent_card_id === id);
 export const primaryOf = (cards: Card[], c: Card): Card => cards.find(x => x.id === c.parent_card_id) ?? c;
 export const ymOf = (s: Pick<Trip, 'end_date'>) => ymOfStatementEnd(s.end_date);
+
+/** 帳單列表的一列：這個月總共多少、誰還要還多少。
+ *  淨額原封不動用結算那一支；結算過的照結算時存下來的金額，已經收到的那幾筆不再列。 */
+export function billRow(st: Statement) {
+  const S = tripSummary(st, st.expenses, deriveDisplayStatus(st));
+  const done = [...st.settlements ?? []].filter(x => x.status === 'confirmed')
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const view = settlementView(st.status, done?.settlement_items, settleTrip(S, st.expenses, st), st.trip_members.map(m => m.id));
+  const owe = { ...view.net };
+  if (view.frozen) for (const i of done.settlement_items) if (i.is_cleared) owe[i.from_member_id] += i.amount;
+  const owes = [...st.trip_members].sort((a, b) => a.sort_order - b.sort_order)
+    .filter(m => Math.round(owe[m.id]) < 0).map(m => ({ member: m, amount: -owe[m.id] }));
+  return { count: st.expenses.length, total: S.total, pending: S.unsettledList.length, owes, cleared: view.frozen && !owes.length };
+}
 
 /** 刪除框要講清楚會少掉什麼 */
 export function cardDeleteStats(c: Card, cards: Card[], sts: Statement[]) {
@@ -116,8 +134,10 @@ export async function saveCard(old: Card | null, parentId: string | null, f: Car
     return;
   }
   /* 先搬帳、最後才改卡上的結帳日：中途斷線時卡還是舊的結帳日，再按一次就會接著搬完 */
-  if (!isSub && old.statement_day !== day) await rehome({ ...old, statement_day: day }, old.statement_day);
+  const move = !isSub && (old.statement_day !== day || rehomeUnfinished(old.id));
+  if (move) await rehome({ ...old, statement_day: day });
   expectRows(check(await db().from('cards').update(row).eq('id', old.id).select()) as unknown[], 1, '存卡片');
+  if (move) setRehome(old.id, null);
 }
 
 export async function deleteCard(c: Card): Promise<void> {
@@ -156,8 +176,15 @@ export async function ensureMembers(st: Pick<Trip, 'id'>, ids: (string | null)[]
 export async function openStatement(primary: Card, ym: string, cards: Card[], people: Person[]): Promise<{ st: Trip; made: boolean }> {
   const find = async () => (check(await db().from('trips').select('*')
     .eq('kind', 'statement').eq('card_id', primary.id)) as Trip[]).find(s => ymOf(s) === ym);
+  /* 帳單和裡面的人分兩次寫，上次可能只做到一半，所以找到現成的也要把人補齊 */
+  const fill = async (st: Trip) => {
+    if (st.owner_member_id) return;
+    const m = await ensureMembers(st, [primary.holder_person_id, ...subCardsOf(cards, primary.id).map(c => c.holder_person_id)], people);
+    const me = primary.holder_person_id && m.get(primary.holder_person_id);
+    if (me) check(await db().from('trips').update({ owner_member_id: me }).eq('id', st.id).select());
+  };
   const had = await find();
-  if (had) return { st: had, made: false };
+  if (had) { await fill(had); return { st: had, made: false }; }
   const per = periodOfYm(primary.statement_day, ym);
   const { data, error } = await db().from('trips').insert({
     owner_id: await userId(), name: billName(ym), emoji: '💳', currency: 'TWD',
@@ -166,13 +193,11 @@ export async function openStatement(primary: Card, ym: string, cards: Card[], pe
   }).select().single();
   if (error) {
     /* 另一支手機剛好也建了同一個月：資料庫擋下重複的，拿它那一份來用 */
-    if ((error as { code?: string }).code === '23505') { const other = await find(); if (other) return { st: other, made: false }; }
+    if ((error as { code?: string }).code === '23505') { const other = await find(); if (other) { await fill(other); return { st: other, made: false }; } }
     throw error;
   }
   const st = data as Trip;
-  const m = await ensureMembers(st, [primary.holder_person_id, ...subCardsOf(cards, primary.id).map(c => c.holder_person_id)], people);
-  const me = primary.holder_person_id && m.get(primary.holder_person_id);
-  if (me) check(await db().from('trips').update({ owner_member_id: me }).eq('id', st.id).select());
+  await fill(st);
   return { st, made: true };
 }
 
@@ -201,34 +226,61 @@ async function moveExpenses(list: ExpenseWithSplits[], st: Trip, personOf: Map<s
   for (let i = 0; i < list.length; i += 6) await Promise.all(list.slice(i, i + 6).map(move));
 }
 
+/* 改結帳日要分很多次寫入，中途可能斷線。帳搬到一半時，光看資料分不出「這筆是照銀行帳單放的」
+   還是「剛剛才搬過來的」，所以動手前先記下來，再存一次時照這份接著做，填別的日子也對。 */
+interface Rehome { placed: string[]; empty: string[] }
+const rehomeKey = (cardId: string) => `tripay:rehome:${cardId}`;
+function readRehome(cardId: string): Rehome | null {
+  try { return JSON.parse(localStorage.getItem(rehomeKey(cardId)) ?? 'null') as Rehome | null; } catch { return null; }
+}
+/** 上次改結帳日只做到一半 */
+export const rehomeUnfinished = (cardId: string) => readRehome(cardId) !== null;
+const setRehome = (cardId: string, v: Rehome | null) => {
+  try { if (v) localStorage.setItem(rehomeKey(cardId), JSON.stringify(v)); else localStorage.removeItem(rehomeKey(cardId)); } catch { /* 無痕模式存不了：照樣做，只是斷線後要靠資料猜 */ }
+};
+
 /** 改了主卡的結帳日：這張卡底下的每一筆照新的結帳日重新落到月份（D4／D5）。
- *  消費日不在自己那一期裡的，是照銀行帳單放進來的，留在原本的月份。 */
-export async function rehome(primary: Card, oldDay: number): Promise<void> {
+ *  - 消費日不在自己那一期裡的，是照銀行帳單放進來的，留在原本的月份。
+ *  - 結算過的月份整個不動：不搬出（錢可能已經收了）、也不搬進（會沒人去收）。 */
+export async function rehome(primary: Card): Promise<void> {
   const [sts, people, cards] = await Promise.all([fetchStatements(primary.id), fetchPeople(), fetchCards()]);
-  const personOf = new Map(sts.flatMap(s => s.trip_members.map(m => [m.id, m.person_id] as [string, string | null])));
-  const moves = new Map<string, ExpenseWithSplits[]>();        // 新月份 → 要搬過去的
-  const left = new Map(sts.map(s => [ymOf(s), s.expenses.length]));
-  const touched = new Set<string>();
-  for (const s of sts) {
-    const ym = ymOf(s), was = periodOfYm(oldDay, ym);
+  const members = sts.flatMap(s => s.trip_members);
+  const personOf = new Map(members.map(m => [m.id, m.person_id] as [string, string | null]));
+  const open = sts.filter(s => s.status === 'active');
+  const fixed = new Set(sts.filter(s => s.status !== 'active').map(ymOf));
+  const plan = readRehome(primary.id) ?? {
+    placed: open.flatMap(s => s.expenses.filter(e => e.expense_date < s.start_date || e.expense_date > s.end_date).map(e => e.id)),
+    empty: open.filter(s => !s.expenses.length).map(s => s.id),
+  };
+  const placed = new Set(plan.placed);
+
+  const moves = new Map<string, ExpenseWithSplits[]>();        // 月份 → 要搬過去的
+  const count = new Map(open.map(s => [ymOf(s), s.expenses.length]));
+  for (const s of open) {
+    const ym = ymOf(s), own = new Set(s.trip_members.map(m => m.id));
     for (const e of s.expenses) {
-      if (e.expense_date < was.start || e.expense_date > was.end) continue;
-      const to = periodFor(primary.statement_day, e.expense_date).ym;
-      if (to === ym) continue;
+      const want = placed.has(e.id) ? ym : periodFor(primary.statement_day, e.expense_date).ym;
+      const to = fixed.has(want) ? ym : want;
+      /* 上次搬到一半的：帳還在這個月，人卻已經換成別個月的，也要換回來 */
+      const torn = [e.payer_member_id, e.individual_member_id, ...e.expense_splits.map(x => x.member_id)].some(id => id && !own.has(id));
+      if (to === ym && !torn) continue;
       moves.set(to, [...(moves.get(to) ?? []), e]);
-      touched.add(ym);
-      left.set(ym, (left.get(ym) ?? 0) - 1);
-      left.set(to, (left.get(to) ?? 0) + 1);
+      count.set(ym, (count.get(ym) ?? 0) - 1);
+      count.set(to, (count.get(to) ?? 0) + 1);
     }
   }
+  /* 有人不在通訊錄裡就搬不了，要在動手之前擋下來 */
+  if (members.some(m => !m.person_id)) throw new Error('帳單裡有人不在通訊錄，沒有搬');
+  setRehome(primary.id, plan);
+
   for (const [ym, list] of moves) {
     const { st } = await openStatement(primary, ym, cards, people);
     await moveExpenses(list, st, personOf, people);
   }
-  for (const s of sts) {
+  const keep = new Set(plan.empty);
+  for (const s of open) {
     const ym = ymOf(s);
-    /* 搬空的月份收掉；已經結算過的留著，不動結算紀錄 */
-    if (touched.has(ym) && left.get(ym) === 0 && s.status === 'active') {
+    if (count.get(ym) === 0 && !keep.has(s.id)) {              // 搬空的月份收掉；本來就是空的留著
       expectRows(check(await db().from('trips').delete().eq('id', s.id).select()) as unknown[], 1, '收掉空的月份');
       continue;
     }

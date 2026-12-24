@@ -232,6 +232,11 @@ export function tripSummary(
     hubMember: trip.hub_member_id,
   };
 
+  /* 帳單裡的「不用還」是主卡人真的刷出去的錢，要算進總花費，加總才等於銀行帳單；
+     旅遊行程的贊助是外來的錢，照舊不算。原型 tripSummary() 同一條。
+     ⚠️ 只影響總花費怎麼加，結算（settleTrip）不讀這個數字。 */
+  const isBill = trip.kind === 'statement';
+
   let total = 0;
   /* 實作-T-7　外幣視角的總花費：**使用者填過外幣的那幾筆用原值加總**，其餘回推。
      `forTotalRaw` 是「已經有原值的那部分」，`forTotalBackTwd` 是「還要回推的台幣部分」。
@@ -261,7 +266,7 @@ export function tripSummary(
     if (onlyShared && isSelfPaid(row, se)) {
       self.list.push(se);
       /* 口徑與下面的 `total` 一模一樣，恆等式才會成立 */
-      if (!c.twdPending && !row.is_sponsor) {
+      if (!c.twdPending && (!row.is_sponsor || isBill)) {
         self.total += c.twdTotal;
         if (c.forTotalEff != null && !c.forTotalAuto) { self.forRaw += c.forTotalEff; self.hasRaw = true; }
         else self.forBackTwd += c.twdTotal;
@@ -272,7 +277,7 @@ export function tripSummary(
     list.push(se);
 
     /* 總花費排除贊助（負額），否則把總支出灌低；當場就清了仍計入（確實花了） */
-    if (!c.twdPending && !row.is_sponsor) {
+    if (!c.twdPending && (!row.is_sponsor || isBill)) {
       total += c.twdTotal;
       if (c.forTotalEff != null && !c.forTotalAuto) { forTotalRaw += c.forTotalEff; forTotalHasRaw = true; }
       else forTotalBackTwd += c.twdTotal;
@@ -295,7 +300,7 @@ export function tripSummary(
     if (row.expense_type === 'personal' && !c.twdPending && !row.is_sponsor
         && row.payer_member_id && row.payer_member_id in per)
       per[row.payer_member_id] += c.twdTotal;
-    if (row.is_sponsor && !c.twdPending)
+    if (row.is_sponsor && !isBill && !c.twdPending)
       for (const id of se.parts ?? []) { const s = c.shares[id]; if (s != null) sponsorAdj -= s; }
   }
 

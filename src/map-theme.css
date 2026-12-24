@@ -265,3 +265,13 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .chips.tapgap { row-gap: 12px }
 .tapx { position: relative }
 .tapx::after { content: ''; position: absolute; inset: -12px }
+/* 首頁分段：字和字之間留寬一點就看得出是切換，不另外加底線 */
+.homeseg { padding: 0 14px }
+.homeseg .seg { border-bottom: 0 }
+/* 帳單列表的一個月 */
+.stmtrow { margin: 0 14px; width: calc(100% - 28px) }
+.stmtrow .mid { flex: 1; min-width: 0; display: flex; flex-direction: column }
+.stmtrow .t { font-size: var(--fs-body); font-weight: 600 }
+.stmtrow .owe { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: var(--fs-sub); color: var(--md) }
+.stmtrow .owe .mtag > span:last-child { min-width: 0; overflow-wrap: anywhere }
+.stmtrow .money { flex: none; white-space: nowrap }

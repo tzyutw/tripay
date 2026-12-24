@@ -83,7 +83,7 @@ const SCREENS: Record<string, ScreenDef> = {
         根本沒有 AuthLayout。那兩條要用正式模式建置驗（見 `_停點.md`）。 */
   s08:  { route: '/privacy',  el: <PrivacyPage /> },
   s09:  { route: '/terms',    el: <TermsPage /> },
-  s01:  { route: '/',         el: <TripListPage /> },
+  s01:  { route: '/',         routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   s02:  { route: '/',         el: <TripFormSheet onClose={() => {}} onCreated={() => {}} /> },
   s02b: { route: '/',         el: <TripFormSheet tripId={TRIP_ID} onClose={() => {}} onCreated={() => {}} /> },
   s03:  { route: T, paths: TRIP_PATHS, el: <ExpenseListPage /> },
@@ -123,7 +123,7 @@ const s  = SCREENS[id] ?? SCREENS.s01;
 /* MemoryRouter 的 location 與 window.location 是兩回事——
    `useSearchParams()` 讀的是前者。量測靶的 `?unsettled=all` 這類參數
    要轉進 router 的初始路徑，不然元件根本收不到（第 1 項就是因此從沒被掃過）。 */
-const ROUTER_PARAMS = ['unsettled', 'expense', 'member'];
+const ROUTER_PARAMS = ['unsettled', 'expense', 'member', 'tab'];
 const carried = new URLSearchParams();
 for (const k of ROUTER_PARAMS) { const v = Q0.get(k); if (v != null) carried.set(k, v); }
 /* `?member=<索引>` 寫索引比寫 uuid 好記；元件收到的仍是成員 id */
