@@ -209,6 +209,45 @@ do $$ begin
   insert into _ok values ('7 連帶刪掉的帳仍留在紀錄表');
 end $$;
 
+-- ── 9. 審查後補的 ───────────────────────────────────────────────────────────
+insert into public.client_error_log (user_id, kind, message, at)
+values ('bbbbbbbb-0000-0000-0000-00000000000b', 'save', 'ZZ舊的沒處理', now() - interval '300 days');
+insert into public.client_error_log (user_id, kind, message, handled_at)
+select 'bbbbbbbb-0000-0000-0000-00000000000b', 'save', 'ZZ已處理', now() from generate_series(1, 200);
+insert into public.trips (id, owner_id, name, start_date, end_date)
+values ('cccccccc-0000-0000-0000-00000000000e', 'bbbbbbbb-0000-0000-0000-00000000000b', 'ZZ移人', '2026-11-01', '2026-11-05');
+insert into public.trip_members (id, trip_id, name) values
+  ('dddddddd-0000-0000-0000-0000000000e1', 'cccccccc-0000-0000-0000-00000000000e', 'ZZ留'),
+  ('dddddddd-0000-0000-0000-0000000000e2', 'cccccccc-0000-0000-0000-00000000000e', 'ZZ走');
+insert into public.expenses (id, trip_id, payer_member_id, title, twd_amount, expense_date, created_by, payment_method, expense_type)
+values ('eeeeeeee-0000-0000-0000-0000000000e1', 'cccccccc-0000-0000-0000-00000000000e', 'dddddddd-0000-0000-0000-0000000000e1', 'ZZ晚餐', 100, '2026-11-01', 'bbbbbbbb-0000-0000-0000-00000000000b', 'cash', 'shared');
+insert into public.expense_splits (expense_id, member_id) values
+  ('eeeeeeee-0000-0000-0000-0000000000e1', 'dddddddd-0000-0000-0000-0000000000e1'),
+  ('eeeeeeee-0000-0000-0000-0000000000e1', 'dddddddd-0000-0000-0000-0000000000e2');
+update public.expenses set deleted_at = now() where id = 'eeeeeeee-0000-0000-0000-0000000000e1';
+delete from public.trip_members where id = 'dddddddd-0000-0000-0000-0000000000e2';
+set local role authenticated; select pg_temp.act('a');
+do $$ declare x jsonb; begin
+  if not exists (select 1 from jsonb_array_elements(public.admin_errors(null, null, 200)) e where e->>'message' = 'ZZ舊的沒處理')
+    then raise exception 'FAIL 9: 沒處理的舊錯誤被擠掉'; end if;
+  insert into _ok values ('9 沒處理的舊錯誤不會被 200 筆新的擠掉');
+  select e->'lost_members' into x from jsonb_array_elements(public.admin_extras()->'deleted_expenses') e
+   where e->>'id' = 'eeeeeeee-0000-0000-0000-0000000000e1';
+  if x is distinct from '["ZZ走"]'::jsonb then raise exception 'FAIL 9: 少掉的人不對 %', x; end if;
+  insert into _ok values ('9 刪帳後被移出行程的人列得出來');
+end $$;
+reset role;
+do $$ declare h timestamptz; begin
+  delete from public.guest_error_log;
+  perform public.guest_log_error('登入', 'other', 'ZZ又來 0912-345-678', 'v1');
+  if (select message from public.guest_error_log) ~ '\d' then raise exception 'FAIL 9: 電話沒清乾淨'; end if;
+  update public.guest_error_log set handled_at = now();
+  perform public.guest_log_error('登入', 'other', 'ZZ又來 0912-345-678', 'v1');
+  select handled_at into h from public.guest_error_log;
+  if h is not null then raise exception 'FAIL 9: 又發生卻還算處理好了'; end if;
+  insert into _ok values ('9 分段的電話清得掉；標過處理好了又發生會再出現');
+end $$;
+
 -- ── 8. 紀錄壞掉時，改行程、結算、刪行程照常 ─────────────────────────────────
 alter table public.audit_log rename to audit_log_zz_broken;
 set local client_min_messages = error;

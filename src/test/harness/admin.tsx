@@ -1,5 +1,5 @@
 /* 後台的版面量測靶（只在 `vite --mode harness` 的開發伺服器下用，不進正式建置）。
- * `?route=/admin/trips/t1` 指定要量哪一頁；`&data=none` 什麼都沒有；
+ * `?route=/admin/trips/t1` 指定要量哪一頁；`&data=none` 什麼都沒有、`&data=trips` 一般長度的濟州島／釜山行程；
  * `&view=crash|report|readfail` 看前台的「整頁壞掉」「回報問題」「讀不到」。
  * 假資料刻意塞長字串、沒 emoji 的成員、
  * 外幣、沒填完的帳、長錯誤訊息——**塞爆版面的那幾種都要有**。 */
@@ -68,17 +68,34 @@ const errors = [
 ];
 const snapshot = { audit_started_at: new Date(now - 86400e3).toISOString(), trips, expenses, settlements: [], users };
 
+/* 平常的樣子：濟州島跟釜山各有帳、有類別圖示；釜山已結算、有一筆刪掉後少了一個人 */
+const EMOJI: [RegExp, string][] = [[/機票/, '✈️'], [/晚餐|超市|買菜|湯/, '🍜'], [/計程車|接送|高鐵/, '🚕'], [/門票|纜車/, '🎟️'], [/藥|紀念品/, '🛍️']];
+const NAMES = ['濟州島', '釜山', '名古屋', '日月潭'];
+const daily = {
+  ...snapshot,
+  trips: trips.map((t, i) => ({ ...t, name: NAMES[i] ?? t.name, trip_members: i === 0 ? baseTrip.trip_members : t.trip_members })),
+  expenses: [
+    ...demoExpenses(), ...cardExpenses(), ...homeExpenses(),
+    mk({ id: 'b1', trip_id: 't2', title: '松島海上纜車門票', twd_amount: 1480, expense_date: '2026-03-15' }),
+    mk({ id: 'b2', trip_id: 't2', title: '豬肉湯飯', foreign_amount: 36000, twd_amount: 830, expense_date: '2026-03-14', payer_member_id: M[1] }),
+  ].map(e => ({ ...e, category_emoji: EMOJI.find(([k]) => k.test(e.title))?.[1] ?? e.category_emoji })),
+};
+const dailyExtras = {
+  ...extras,
+  deleted_expenses: [deletedExpense(), { ...deletedExpense({ id: 'd3', trip_id: 't2' }), lost_members: ['阿明'] }],
+  reports: [reportRow()],
+};
 const params = new URLSearchParams(location.search);
-const none = params.get('data') === 'none', view = params.get('view');
+const none = params.get('data') === 'none', usual = params.get('data') === 'trips', view = params.get('view');
 const ok = (data: unknown) => Promise.resolve({ data, error: null });
 (window as unknown as { __SUPABASE_STUB__: unknown }).__SUPABASE_STUB__ = {
   rpc: (fn: string) => {
     if (fn === 'admin_check') return ok(true);
-    if (fn === 'admin_snapshot') return ok(none ? { ...snapshot, trips: [], expenses: [], users: users.slice(0, 1) } : snapshot);
+    if (fn === 'admin_snapshot') return ok(none ? { ...snapshot, trips: [], expenses: [], users: users.slice(0, 1) } : usual ? daily : snapshot);
     if (none) return ok(fn === 'admin_extras' ? {} : []);
     if (fn === 'admin_audit') return ok(audit);
     if (fn === 'admin_errors') return ok(errors);
-    if (fn === 'admin_extras') return ok(extras);
+    if (fn === 'admin_extras') return ok(usual ? dailyExtras : extras);
     if (fn === 'admin_guest_errors') return ok([guestRow()]);
     if (fn === 'admin_restore_expense' || fn.startsWith('admin_set_')) return ok(1);
     return ok(null);

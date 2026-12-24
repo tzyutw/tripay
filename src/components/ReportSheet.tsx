@@ -6,8 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Icon } from '@/components/Icon';
 import { useToast } from '@/contexts/ToastContext';
 import { screenOf } from '@/lib/errorLog';
-import { sendReport, REPORT_MAX } from '@/lib/report';
-import { supabase } from '@/lib/supabaseClient';
+import { currentUser, sendReport, REPORT_MAX } from '@/lib/report';
 
 export default function ReportSheet({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
@@ -70,10 +69,8 @@ export function ReportButton({ className = 'btn qt' }: { className?: string }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      try {
-        const { data } = await supabase.auth.getSession();
-        if (live) setOk(data.session != null);
-      } catch { /* 問不到就不顯示 */ }
+      const uid = await currentUser();
+      if (live) setOk(uid != null);
     })();
     return () => { live = false; };
   }, []);

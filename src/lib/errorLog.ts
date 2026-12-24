@@ -31,6 +31,9 @@ const QUEUE_MAX = 20;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 分享連結的代碼等於鑰匙：網址要記下來之前一律先過這裡。錯誤紀錄與家人回報共用。 */
+export const maskPath = (path: string) => path.replace(/(\/share\/)[^/]+/, '$1…').slice(0, 300);
+
 /** 從網址判斷畫面名稱與行程。純函式，單元測試直接打。 */
 export function screenOf(pathname: string): { screen: string; tripId: string | null } {
   /* 正式站掛在 /tripay/ 底下，先把 base 拿掉 */
@@ -95,6 +98,7 @@ export function scrub(s: string): string {
     .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '…')
     .replace(/[^\s@<>"']+@[^\s@<>"']+/g, '…')
     .replace(/[A-Za-z0-9_-]{20,}/g, '…')
+    .replace(/\+?\d[\d\s-]{6,}\d/g, '…')   // 分段寫的電話、卡號
     .replace(/\d{4,}/g, '…')
     .slice(0, 200);
 }
@@ -127,7 +131,9 @@ export async function flushErrorQueue(): Promise<void> {
       if (sent) writeQueue(readQueue().slice(sent));
       return;
     }
-    const { error } = await supabase.from('client_error_log').insert(q);
+    const { error } = await supabase.from('client_error_log').insert(
+      /* 舊版存在手機裡的那幾筆還沒遮過 */
+      q.map(r => ({ ...r, path: maskPath(r.path ?? '') })));
     if (!error) {
       /* 送出期間可能又進來新的，只移除送出去的那幾筆 */
       writeQueue(readQueue().slice(q.length));
@@ -164,8 +170,7 @@ export function logClientError(kind: ErrorKind, err: unknown, pathname?: string)
       occurred_at: new Date().toISOString(),
       trip_id: tripId,
       screen: screen.slice(0, 60),
-      /* 分享連結的代碼等於鑰匙，不記 */
-      path: path.replace(/(\/share\/)[^/]+/, '$1…').slice(0, 300),
+      path: maskPath(path),
       kind,
       message: messageOf(err),
       user_agent: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 400),

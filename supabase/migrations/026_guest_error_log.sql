@@ -31,10 +31,11 @@ revoke all on public.guest_error_log from anon, authenticated;
 create or replace function public.scrub_message(p text)
 returns text language sql immutable set search_path = pg_catalog, pg_temp as $$
   select left(
-    regexp_replace(regexp_replace(regexp_replace(regexp_replace(coalesce(p, ''),
+    regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(coalesce(p, ''),
       '[a-z][a-z0-9+.-]*://\S+', '…', 'gi'),
       '[^\s@<>"'']+@[^\s@<>"'']+', '…', 'g'),
       '[A-Za-z0-9_-]{20,}', '…', 'g'),
+      '\+?\d[\d\s-]{6,}\d', '…', 'g'),
       '\d{4,}', '…', 'g'), 200);
 $$;
 revoke execute on function public.scrub_message(text) from public, anon, authenticated;
@@ -58,7 +59,9 @@ begin
    order by first_at desc limit 1;
   if v_id is not null then
     if v_hits < 1000 then
-      update public.guest_error_log set hits = hits + 1, last_at = now() where id = v_id;
+      update public.guest_error_log set hits = hits + 1, last_at = now(),
+        handled_at = null, handled_by = null     -- 標過「處理好了」又發生：要再出現一次
+       where id = v_id;
     end if;
     return;
   end if;
@@ -79,7 +82,7 @@ begin
     raise exception 'forbidden' using errcode = '42501';
   end if;
   return coalesce((select jsonb_agg(to_jsonb(g) order by g.last_at desc) from (
-    select * from public.guest_error_log order by last_at desc limit 200) g), '[]'::jsonb);
+    select * from public.guest_error_log order by (handled_at is null) desc, last_at desc limit 200) g), '[]'::jsonb);
 end $$;
 
 create or replace function public.admin_set_guest_handled(p_id bigint, p_handled boolean)
