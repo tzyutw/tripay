@@ -16,7 +16,9 @@ import { supabase } from '@/lib/supabaseClient';
 import { getCurrencySymbol } from '@/lib/currencies';
 import { md, weekday, firstGrapheme } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
-import { newId, loadDraft, saveDraft, clearDraft, worthKeeping } from '@/lib/expenseDraft';
+import {
+  newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, splitId,
+} from '@/lib/expenseDraft';
 import { parseAmount, formatAmount, caretAfterFormat, roundWholeAmount } from '@/lib/amount';
 import { decimalsFor } from '@/lib/currencyTable';
 import { calc, tripRate } from '@/lib/summary';
@@ -25,7 +27,7 @@ import {
   MSG_NO_RATE,
   MSG_TWD_PENDING,
   MSG_NO_PARTS, LABEL_TO_SINGLE,
-  MSG_DRAFT_BACK, LABEL_DRAFT_CLEAR,
+  MSG_DRAFT_BACK, LABEL_DRAFT_CLEAR, MSG_SAVED_LATE,
   MSG_FILL_ONE,
   msgNeedForTotal,
   msgNoForTotal,
@@ -177,8 +179,8 @@ function AmountInput({ id, value, decimals, className, placeholder, onChange, ar
   );
 }
 
-/** 每一筆目前送到第幾次。放模組層級：關掉表單再打開，前一次慢送的也認得自己已經過期 */
-const attempts = new Map<string, number>();
+/** 分帳已經由重按的那次寫好的編號。慢到的第一次看到就不用再寫 */
+const written = new Set<string>();
 
 interface Props {
   tripId: string;
@@ -478,7 +480,11 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   /* 這一筆將來在資料庫的編號。重按「記下來」帶同一個，才不會存成兩筆 */
   const idRef   = useRef<string>('');
   if (!idRef.current) idRef.current = draft?.id ?? newId();
-  const sentRef = useRef(draft?.sent ?? false);
+  /* 送出當時的內容；null＝這張表單還沒送出過 */
+  const sentRef = useRef<string | null>(draft?.sent ?? null);
+  /* 這個編號可能（或確定）已經有一筆存好的帳：上次送出過又重開，或剛收到「存好了」 */
+  const mayExist = useRef(Boolean(draft?.sent));
+  const busy = useRef(false);
 
   const [f, setF] = useState<FormState>(() => draft?.f ?? blank(trip, members));
   useEffect(() => {
@@ -506,9 +512,18 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
     if (loaded) setF(fromExpense(loaded, members));
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+  const latest = useRef(f);
+  latest.current = f;
+  useEffect(() => isEdit ? undefined : onExpenseSaved(id => {
+    /* 正在等的那次成功了會自己關掉表單；這裡只管說過「連不上」之後才存好的 */
+    if (id !== idRef.current || busy.current) return;
+    if (snapshot(latest.current) === sentRef.current) { clearAll(); toast(MSG_SAVED_LATE); }
+    else mayExist.current = true;
+  }));
+
   function clearAll() {
     clearDraft(tripId, idRef.current);
-    idRef.current = newId(); sentRef.current = false; dateTouched.current = false;
+    idRef.current = newId(); sentRef.current = null; mayExist.current = false; dateTouched.current = false;
     setDraft(null); setErrors({}); setF(blank(trip, members, recent));
   }
 
@@ -571,7 +586,15 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         { tripId, userId: user.id });
 
       let eid = expenseId;
+      /* 上次可能已經存進去、現在又換了品名＝另一筆。用新編號，寧可多一筆也不要蓋掉那筆 */
+      if (!isEdit && mayExist.current && sentRef.current
+          && (JSON.parse(sentRef.current) as FormState).title.trim() !== f.title.trim()) {
+        idRef.current = newId(); sentRef.current = null; mayExist.current = false;
+      }
+      const again = sentRef.current !== null;
+      const sent = snapshot(f);
       if (isEdit && eid) {
+        sentRef.current = sent;
         /* 帳務鐵律：DELETE 要斷言影響列數。RLS 會把不符政策的 DELETE
            靜默過濾成「影響 0 列」而仍回 200——這一類根因已咬過三次。 */
         const { error: dErr } = await supabase
@@ -583,17 +606,15 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
         /* 訊號慢時使用者會再按一次，前一次可能還在路上、也可能已經存進去了。
            兩次帶同一個編號：第一次用新增，之後用「有就更新、沒有就新增」。 */
         eid = idRef.current;
-        const again = sentRef.current;
-        const mine = (attempts.get(eid) ?? 0) + 1;
-        attempts.set(eid, mine);
-        sentRef.current = true;
-        saveDraft(tripId, { id: eid, sent: true, f });
+        sentRef.current = sent;
+        dateTouched.current = true;   // 送出後日期不可以再自己變，否則會被當成改過
+        saveDraft(tripId, { id: eid, sent, f });
         const q = supabase.from('expenses');
-        const { error } = await (again ? q.upsert({ id: eid, ...row }) : q.insert({ id: eid, ...row }))
-          .select().single();
+        const { error } = await (again
+          ? q.upsert({ id: eid, ...row, deleted_at: null })
+          : q.insert({ id: eid, ...row })).select().single();
         if (error) throw error;
-        /* 又按了一次：分帳交給後面那次寫，兩次都寫的話每個人會算兩份 */
-        if (attempts.get(eid) !== mine) throw new Error('已經由後面那一次存檔接手');
+        if (!again && written.has(eid)) return eid;
         if (again) {
           const { error: dErr } = await supabase
             .from('expense_splits').delete().eq('expense_id', eid).select();
@@ -602,18 +623,23 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
       }
 
       /* 編輯時是「delete 全部 splits 再 insert」，所以重算也走同一條路徑 */
-      const splitRows = pending.map(r => ({ ...r, expense_id: eid }));
+      const splitRows = pending.map(r => ({ ...r, id: splitId(eid!, r.member_id as string), expense_id: eid }));
       if (splitRows.length) {
-        const { error } = await supabase.from('expense_splits').insert(splitRows);
+        /* 第一次用新增：慢到的那次撞到編號會整批失敗，不會多一份，也不會蓋掉後來改的 */
+        const q = supabase.from('expense_splits');
+        const { error } = await (again ? q.upsert(splitRows) : q.insert(splitRows));
         if (error) throw error;
       }
       /* 放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       if (!isEdit) {
-        clearDraft(tripId, eid!);
+        written.add(eid!);
+        draftSaved(tripId, eid!, sent);
         qc.invalidateQueries({ queryKey: ['expenses', tripId] });
       }
       return eid;
     }),
+    onMutate: () => { busy.current = true; },
+    onSettled: () => { busy.current = false; },
     onSuccess: (eid) => {
       /* 🔴 實作-V-1　編輯表單自己有一支 `['expense', expenseId]`（**單數**）的查詢，
          但存檔後只清了 `['expenses', tripId]`（**複數**，整份清單）。

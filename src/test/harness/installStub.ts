@@ -154,7 +154,7 @@ function chain(table: string) {
     maybeSingle: single,
   };
   for (const m of ['select', 'neq', 'in', 'is', 'not', 'order', 'limit', 'range',
-                   'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal'])
+                   'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal', 'retry'])
     c[m] = () => c;
   c.eq = (col: string, v: unknown) => { conds.push([col, v]); return c; };
 

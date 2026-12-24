@@ -13,6 +13,7 @@ import SettleMode from '@/components/shared/SettleMode';
 import { useInlineEdit } from '@/components/shared/useInlineEdit';
 import Avatar from '@/components/shared/Avatar';
 import { nextToneSeq } from '@/lib/tones';
+import { MSG_USAGE_UNKNOWN } from '@/lib/messages';
 import type { TripWithMembers, SettlementMode } from '@/types/database';
 
 /** id 存在＝資料庫既有成員；不存在＝本次新加的。
@@ -248,21 +249,25 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
   });
 
   // 編輯模式：查每位成員是否已有消費／分帳紀錄——有的話不准移除，避免 splits 變孤兒
-  const { data: memberUsage = {} } = useQuery<Record<string, number>>({
+  /* 🔴 每一支查詢失敗都要拋錯，而且讀到之前 `memberUsage` 是 undefined、不是 {}：
+     當成「沒有人有紀錄」的話，移除成員會連帶刪掉他的分帳。 */
+  const { data: memberUsage } = useQuery<Record<string, number>>({
     queryKey: ['trip-member-usage', tripId],
     queryFn: async () => {
       if (!tripId) return {};
-      const [{ data: exp }, { data: mem }] = await Promise.all([
+      const [{ data: exp, error: e1 }, { data: mem, error: e2 }] = await Promise.all([
         supabase.from('expenses').select('id, payer_member_id').eq('trip_id', tripId).is('deleted_at', null),
         supabase.from('trip_members').select('id').eq('trip_id', tripId),
       ]);
+      if (e1 || e2) throw e1 ?? e2;
       const usage: Record<string, number> = {};
       for (const m of mem ?? []) usage[m.id] = 0;
       const liveIds = (exp ?? []).map(e => e.id);
       for (const e of exp ?? []) usage[e.payer_member_id] = (usage[e.payer_member_id] ?? 0) + 1;
       if (liveIds.length) {
-        const { data: sp } = await supabase
+        const { data: sp, error } = await supabase
           .from('expense_splits').select('member_id').in('expense_id', liveIds);
+        if (error) throw error;
         for (const s of sp ?? []) usage[s.member_id] = (usage[s.member_id] ?? 0) + 1;
       }
       // 結算項目也要算——migration 005 會讓 settlement_items 對 trip_members CASCADE，
@@ -270,17 +275,20 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
       /* B-1 第三種情形：有一筆消費「只算他一個人」。
          012 給了 individual_member_id 一個 on delete restrict 的 FK，
          少了這道 UI 守衛，使用者會看到資料庫層的錯誤而不是那句話。 */
-      const { data: indiv } = await supabase
+      const { data: indiv, error: e3 } = await supabase
         .from('expenses').select('individual_member_id')
         .eq('trip_id', tripId).is('deleted_at', null).not('individual_member_id', 'is', null);
+      if (e3) throw e3;
       for (const x of indiv ?? [])
         if (x.individual_member_id) usage[x.individual_member_id] = (usage[x.individual_member_id] ?? 0) + 1;
 
-      const { data: stl } = await supabase.from('settlements').select('id').eq('trip_id', tripId);
+      const { data: stl, error: e4 } = await supabase.from('settlements').select('id').eq('trip_id', tripId);
+      if (e4) throw e4;
       const sIds = (stl ?? []).map(x => x.id);
       if (sIds.length) {
-        const { data: si } = await supabase
+        const { data: si, error } = await supabase
           .from('settlement_items').select('from_member_id, to_member_id').in('settlement_id', sIds);
+        if (error) throw error;
         for (const x of si ?? []) {
           usage[x.from_member_id] = (usage[x.from_member_id] ?? 0) + 1;
           usage[x.to_member_id]   = (usage[x.to_member_id]   ?? 0) + 1;
@@ -367,6 +375,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
         const removed = originalIds.filter(id => !keptIds.includes(id));
 
         for (const id of removed) {
+          if (!memberUsage) throw new Error('還不知道這位成員有沒有消費紀錄');
           if ((memberUsage[id] ?? 0) > 0) throw new Error('有成員已存在消費紀錄，無法移除');
         }
 
@@ -543,7 +552,11 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
 
   function removeMember(i: number) {
     const m = members[i];
-    const used = m?.id ? (memberUsage[m.id] ?? 0) : 0;
+    if (m?.id && !memberUsage) {
+      setErrors(e => ({ ...e, members: MSG_USAGE_UNKNOWN }));
+      return;
+    }
+    const used = m?.id ? (memberUsage?.[m.id] ?? 0) : 0;
     if (used > 0) {
       setErrors(e => ({ ...e, members: `${m.name} 已經有消費或分帳紀錄，不能移除。要拿掉的話，請先刪掉相關消費。` }));
       return;
@@ -712,7 +725,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
 
               <div className="gap">
                 {members.map((m, i) => {
-                  const used = m.id ? (memberUsage[m.id] ?? 0) : 0;
+                  const used = m.id ? (memberUsage?.[m.id] ?? 0) : 0;
                   return (
                   <div key={m.key} className="rowb">
                     {/* emoji 就地編輯：不開第二個畫面，點了直接在原位改（B-1 共用元件）*/}

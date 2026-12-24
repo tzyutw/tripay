@@ -13,7 +13,7 @@ const API = 'https://fakeref.supabase.co', KEY = 'sb-fakeref-auth-token';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
 
-const user = { id: 'u1', aud: 'authenticated', email: 'a@example.com', user_metadata: {}, app_metadata: {} };
+const user = { id: 'u1', aud: 'authenticated', email: 'a@example.com', user_metadata: { full_name: '王小明' }, app_metadata: {} };
 const session = exp => ({ access_token: 'x.y.z', refresh_token: 'r1', token_type: 'bearer', expires_in: 3600, expires_at: exp, user });
 const M = ['m0', 'm1', 'm2'];
 const members = [['小美', '🐱'], ['名字非常非常長的王小明同學', null], ['阿明', '🍋']].map(([name, emoji], i) => ({ id: M[i], trip_id: 't1', name, emoji, sort_order: i, person_id: null, user_id: null }));
@@ -29,11 +29,15 @@ const splits = id => M.map(m => ({ id: `${id}${m}`, expense_id: id, member_id: m
 
 /* 記憶體裡的後端：expenses／expense_splits 真的會動；主鍵重複就擋 */
 function backend(o = {}) {
-  const db = { trip: trip(o.trip), expenses: o.expenses ?? [], splits: (o.expenses ?? []).flatMap(e => splits(e.id)), settlement: o.settlement ?? null, posts: 0, slowFirstPost: 0, down: false };
+  const db = { trip: trip(o.trip), expenses: o.expenses ?? [], splits: (o.expenses ?? []).flatMap(e => splits(e.id)), settlement: o.settlement ?? null, posts: 0, slowFirstPost: 0, down: false, hook: null };
   db.handle = async route => {
     const q = route.request(), u = new URL(q.url()), m = q.method();
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (db.down) return route.abort('internetdisconnected');
+    /* 個別情境插進來的慢、斷、拒絕 */
+    const h = db.hook && m !== 'OPTIONS' && await db.hook({ q, u, m });
+    if (h === 'abort') return route.abort('connectionfailed').catch(() => {});
+    if (h) return route.fulfill({ status: h.status, headers: cors, contentType: 'application/json', body: JSON.stringify(h.body) }).catch(() => {});
     if (m === 'OPTIONS') return route.fulfill({ status: 200, headers: cors });
     const one = (q.headers().accept || '').includes('vnd.pgrst.object');
     const send = (rows, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json',
@@ -43,6 +47,8 @@ function backend(o = {}) {
     if (u.pathname === '/auth/v1/token') return send(session(Math.floor(Date.now() / 1000) + 3600));
     const t = u.pathname.replace('/rest/v1/', '');
     if (t === 'trips') return send([db.trip]);
+    if (t === 'rpc/get_shared_trip') return send({ trip: db.trip, members, expenses: db.expenses, splits: db.splits, settlements: [], settlement_items: [] });
+    if (t === 'trip_members' && m === 'GET') return send(members);
     if (t === 'settlements') return send(db.settlement ? [db.settlement] : []);
     if (t === 'expenses' && m === 'GET') return send(db.expenses.map(e => ({ ...e, expense_splits: db.splits.filter(s => s.expense_id === e.id) })));
     if (t === 'expenses' && m === 'POST') {
@@ -56,7 +62,13 @@ function backend(o = {}) {
       return send([row], 201);
     }
     if (t === 'expense_splits' && m === 'DELETE') { const d = db.splits.filter(s => s.expense_id === eq('expense_id')); db.splits = db.splits.filter(s => !d.includes(s)); return send(d); }
-    if (t === 'expense_splits' && m === 'POST') { db.splits.push(...q.postDataJSON()); return send([], 201); }
+    if (t === 'expense_splits' && m === 'GET') return send(db.splits);
+    if (t === 'expense_splits' && m === 'POST') {
+      const rows = q.postDataJSON(), clash = rows.some(r => db.splits.some(s => s.id === r.id));
+      if (clash && !(q.headers().prefer || '').includes('merge-duplicates')) return send({ code: '23505', message: 'duplicate key' }, 409);
+      db.splits = db.splits.filter(s => !rows.some(r => r.id === s.id)).concat(rows);
+      return send([], 201);
+    }
     return send([]);
   };
   return db;
@@ -96,6 +108,9 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
     await page.locator('#e-twd').fill('900');
     await page.locator('.fld', { hasText: '誰付的？' }).locator('.chip', { hasText: '小美' }).click();
   };
+
+  const saveBtn = p => p.locator('.btnrow .btn').last();
+  const val = async p => [await p.getByLabel('花費', { exact: true }).inputValue(), await p.locator('#e-twd').inputValue()].join('／');
 
   const jobs = {
     async 沒網路重開() {
@@ -159,6 +174,101 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
       check('③ 分帳每人一份', n.length === 1 && n[0] === 3, n.join('、'));
       await page.getByText('記一筆', { exact: false }).last().click();
       check('③ 存成功後再開是空白的', await page.getByLabel('花費', { exact: true }).inputValue() === '', JSON.stringify(await page.getByLabel('花費', { exact: true }).inputValue()));
+      await ctx.close();
+    },
+    async 分帳那一步慢() {
+      const { ctx, page, db } = await fresh(); let n = 0;
+      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expense_splits') && m === 'POST' && ++n === 1) await sleep(17500); };
+      await page.goto(base + 'trips/t1'); await newExpense(page);
+      await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
+      await saveBtn(page).click(); await sleep(6000);
+      check('③ 分帳那一步慢＋重按，還是 1 筆 3 份', n === 2 && db.expenses.length === 1 && db.splits.length === 3, `送 ${n} 次、${db.expenses.length} 筆 ${db.splits.length} 份`);
+      await ctx.close();
+    },
+    async 第二次失敗第一次慢到() {
+      const { ctx, page, db } = await fresh(); let n = 0;
+      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expenses') && m === 'POST') { if (++n === 1) await sleep(17500); else return 'abort'; } };
+      await page.goto(base + 'trips/t1'); await newExpense(page);
+      await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
+      await saveBtn(page).click(); await sleep(5000);
+      check('③ 第二次失敗、第一次慢到，分帳有寫齊', n === 2 && db.expenses.length === 1 && db.splits.length === 3, `${db.expenses.length} 筆 ${db.splits.length} 份`);
+      check('③ 慢慢存好之後表單清空，不會再記一次', await val(page) === '／', await val(page));
+      await ctx.close();
+    },
+    async 編輯舊帳重按() {
+      const { ctx, page, db } = await fresh({ expenses: [exp('e1', 900, 'm0')] }); let n = 0;
+      db.hook = async ({ u, m }) => { if (u.pathname.endsWith('/expense_splits') && m === 'POST' && ++n === 1) await sleep(17500); };
+      await page.goto(base + 'trips/t1?expense=e1'); await page.locator('#e-twd').waitFor(); await sleep(800);
+      await saveBtn(page).click(); await page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
+      await saveBtn(page).click(); await sleep(5000);
+      check('③ 改舊帳時重按，分帳還是 3 份', n === 2 && db.splits.length === 3, `送 ${n} 次、${db.splits.length} 份`);
+      await ctx.close();
+    },
+    async 說連不上之後又改() {
+      const start = async () => {
+        const x = await fresh(); x.db.slowFirstPost = 17500;
+        await x.page.goto(base + 'trips/t1'); await newExpense(x.page);
+        await saveBtn(x.page).click(); await x.page.getByText('現在連不上網路').waitFor({ timeout: 17000 });
+        return x;
+      };
+      const has = db => db.expenses.map(e => `${e.title}${e.twd_amount}`).sort().join('、');
+      const reopen = async p => { await p.mouse.click(195, 12); await sleep(500); await p.getByText('記一筆', { exact: false }).last().click(); await sleep(400); };
+      await Promise.all([
+        (async () => {
+          const { ctx, page, db } = await start();
+          await page.locator('#e-twd').fill('950'); await sleep(4500); await reopen(page);
+          check('⑥ 改成 950 沒再按就關掉，重開還在', await val(page) === '拉麵／950', await val(page));
+          await saveBtn(page).click(); await sleep(1500);
+          check('③ 再存是改同一筆，不是多一筆', has(db) === '拉麵950' && db.splits.length === 3, `${has(db)}、${db.splits.length} 份`);
+          await ctx.close();
+        })(),
+        (async () => {
+          const { ctx, page, db } = await start(); await reopen(page); await sleep(4000);
+          check('③ 重開後那筆慢慢存好了，表單清空', await val(page) === '／', await val(page));
+          await page.getByLabel('花費', { exact: true }).fill('咖啡'); await page.locator('#e-twd').fill('120');
+          await page.locator('.fld', { hasText: '誰付的？' }).locator('.chip', { hasText: '小美' }).click();
+          await saveBtn(page).click(); await sleep(1500);
+          check('③ 接著記別的，前一筆不會被蓋掉', has(db) === '咖啡120、拉麵900', has(db));
+          await ctx.close();
+        })(),
+        (async () => {
+          const { ctx, page, db } = await start(); await reopen(page);
+          await page.getByLabel('花費', { exact: true }).fill('咖啡'); await page.locator('#e-twd').fill('120'); await sleep(4000);
+          await saveBtn(page).click(); await sleep(1500);
+          check('③ 還沒存好就改記別的，兩筆都在', has(db) === '咖啡120、拉麵900' && db.splits.length === 6, `${has(db)}、${db.splits.length} 份`);
+          await ctx.close();
+        })(),
+      ]);
+    },
+    async 換憑證很慢() {
+      const { ctx, page, db } = await fresh({ expenses: [exp('e1', 900, 'm0')] });
+      await page.goto(base); await page.getByText('釜山').last().waitFor();
+      await page.evaluate(([k, s]) => localStorage.setItem(k, s), [KEY, JSON.stringify({ ...session(Math.floor(Date.now() / 1000) - 60), access_token: 'OLD.y.z' })]);
+      let denied = 0;
+      db.hook = async ({ q, u }) => { if (u.pathname === '/auth/v1/token') await sleep(8000); else if ((q.headers().authorization || '').includes('OLD')) { denied++; return { status: 401, body: { code: 'PGRST303', message: 'JWT expired' } }; } };
+      let said = false; const t0 = Date.now(); await page.goto(base);
+      while (Date.now() - t0 < 12000) { const t = await text(page); said ||= t.includes('讀不到'); if (t.includes('釜山')) break; await sleep(200); }
+      check('① 換憑證要 8 秒，換好就看得到行程，不說讀不到', denied > 0 && !said && (await text(page)).includes('釜山'), `${Date.now() - t0}ms、被擋 ${denied} 次、${said ? '說了讀不到' : '沒說讀不到'}`);
+      await ctx.close();
+    },
+    async 看到一半斷線切回來() {
+      for (const [name, path, word, o] of [['分享頁', 'share/tok', '消費明細', { login: false }], ['設定頁', 'settings', '王小明', {}]]) {
+        const { ctx, page, db } = await fresh({ ...o, expenses: [exp('e1', 900, 'm0')] });
+        await page.goto(base + path); await page.getByText(word).first().waitFor({ timeout: 5000 });
+        await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 90000; });
+        await ctx.setOffline(true); db.down = true; await sleep(300);
+        await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange'))); await sleep(9000);
+        check(`② ${name}看到一半斷線、切出去再回來，內容還在`, (await text(page)).includes(word), (await text(page)).replace(/\n+/g, ' ').slice(0, 50));
+        await ctx.close();
+      }
+    },
+    async 移除成員時讀不到紀錄() {
+      const { ctx, page, db } = await fresh({ expenses: [exp('e1', 900, 'm0')] });
+      let cut = true; const deleted = [];
+      db.hook = async ({ u, m }) => { if (m === 'DELETE') deleted.push(u.pathname); if (cut && m === 'GET' && (u.searchParams.get('select') || '').startsWith('id,payer')) return 'abort'; };
+      await page.goto(base + 'trips/t1/edit'); const row = page.locator('.rowb', { hasText: '阿明' }).first(); await row.waitFor(); await sleep(1000);
+      await row.locator('button').last().click(); await sleep(300);
+      check('讀不到有沒有紀錄時，不准移除成員', await row.isVisible() && (await text(page)).includes('先不能移除') && !deleted.length, await row.isVisible() ? '擋下來了' : '被移除了');
       await ctx.close();
     },
     async 開著才斷線按存檔() {

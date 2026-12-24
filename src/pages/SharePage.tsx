@@ -68,7 +68,7 @@ export default function SharePage() {
   const [sp, setSp] = useSearchParams();
   const memberView = sp.get('member');
 
-  const { data, isLoading, isError, refetch } = useQuery<SharedPayload | null>({
+  const { data, isLoading, isLoadingError: isError, refetch } = useQuery<SharedPayload | null>({
     queryKey: ['share', token],
     queryFn: async () => {
       if (!token) return null;

@@ -201,3 +201,8 @@ export const LABEL_OPEN_BROWSER = '用手機瀏覽器打開';
 /* 記一筆：沒存就關掉，下次打開內容還在 */
 export const MSG_DRAFT_BACK = '上次記到一半的還在';
 export const LABEL_DRAFT_CLEAR = '清掉重記';
+/** 上一次說「連不上」，其實慢了一點還是存進去了 */
+export const MSG_SAVED_LATE = '剛剛那筆存好了';
+
+/* 編輯行程、移除成員：還沒讀到（或讀不到）他有沒有消費紀錄時先擋住 */
+export const MSG_USAGE_UNKNOWN = '還沒讀到這位有沒有消費紀錄，先不能移除。連上網路後再試一次。';

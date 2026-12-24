@@ -40,6 +40,8 @@ export default function TripListPage() {
         .from('trips')
         .select('*, trip_members!trip_members_trip_id_fkey(*)')
         .abortSignal(signal)
+        /* React Query 已經會重試一次；這裡再各自重試的話，連不上時要轉圈 15 秒才說得出「讀不到」 */
+        .retry(false)
         // Phase 2：帳單週期（kind='statement'）不得混進旅遊列表
         .eq('kind', 'trip')
         .eq('owner_id', session.user.id)
