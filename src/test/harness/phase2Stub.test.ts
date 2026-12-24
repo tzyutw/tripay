@@ -102,6 +102,13 @@ describe('樁要跟資料庫一樣嚴（不然後面的單會假通過）', () =
     const live = await get(sb.from('trips').select(FULL).eq('kind', 'statement').is('expenses.deleted_at', null));
     expect(live.find(s => s.end_date === '2026-09-15')!.expenses).toHaveLength(4);
   });
+  it('查消費沒寫分帳就不給；upsert 撞名也擋；新增帳單有資料庫的預設值', async () => {
+    expect((await get(sb.from('expenses').select('id, title').eq('id', 'e-px')))[0].expense_splits).toBeUndefined();
+    expect((await get(sb.from('expenses').select('*, expense_splits(*)').eq('id', 'e-px')))[0].expense_splits).toHaveLength(1);
+    expect(await code(sb.from('people').upsert({ owner_id: 'u1', name: '小美', emoji: '🐱' }).select())).toBe('23505');
+    const [t] = await get(sb.from('trips').insert({ kind: 'statement', card_id: 'c-home', start_date: '2026-10-01', end_date: '2026-10-31' }).select());
+    expect([t.status, t.currency, t.share_token.length]).toEqual(['planned', 'TWD', 36]);
+  });
   it('結帳日 40、沒有卡的帳單：擋（23514）', async () => {
     expect(await code(sb.from('cards').update({ statement_day: 40 }).eq('id', 'c-main').select())).toBe('23514');
     expect(await code(sb.from('trips').insert({ kind: 'statement', start_date: 'a' }).select())).toBe('23514');
