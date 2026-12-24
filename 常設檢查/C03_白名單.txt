@@ -27,3 +27,6 @@ public/billreader/*
 package.json
 package-lock.json
 pnpm-lock.yaml
+# 原型同步上線畫面（9372e4d，從換裝分支合進來，還沒併進 main）；過夜不改原型本身
+Tripay_原型.html
+原型_*.cjs

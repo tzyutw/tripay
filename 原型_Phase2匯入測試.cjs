@@ -92,10 +92,10 @@ const sec = t => console.log('\n── ' + t + ' ──');
   ok((await text('#s12go')).includes(`匯入 ${EX.imported} 筆`), `鈕上要寫匯入 ${EX.imported} 筆（不含已經記過的）`);
 
   sec('5　總額填錯 → 擋下來');
-  await page.click('#imp-total', { clickCount: 3 }); await page.keyboard.type('5,000');
+  await page.click('#imp-total', { clickCount: 3, count: 3 }); await page.keyboard.type('5,000');
   ok(await goDisabled(), '總額對不上時「匯入」不可按');
   ok(/差 \$ 239/.test(await text('#scr-s12')), '要寫出差 $ 239');
-  await page.click('#imp-total', { clickCount: 3 }); await page.keyboard.type(IS.billTotal);
+  await page.click('#imp-total', { clickCount: 3, count: 3 }); await page.keyboard.type(IS.billTotal);
   ok(!(await goDisabled()), '改回正確總額後又可以按');
 
   sec('6　匯入：不發任何網路請求、落到對的月份、重複的不重記');
