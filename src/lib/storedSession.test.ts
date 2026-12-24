@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readStoredSession, sessionKey, withStoredSession } from './storedSession';
+import { readStoredSession, retryWithFreshToken, sessionKey, withStoredSession } from './storedSession';
 
 const KEY = sessionKey(import.meta.env.VITE_SUPABASE_URL as string);
 const saved = { access_token: 'old', refresh_token: 'r', user: { id: 'u1' } };
@@ -50,5 +50,26 @@ describe('手機上存著的登入資料', () => {
     put(); online(true);
     const real = async () => { localStorage.clear(); return { data: { session: null }, error: null }; };
     expect(token(await withStoredSession(real as never)())).toBeNull();
+  });
+});
+
+describe('換憑證比較慢，伺服器先回 401', () => {
+  const now = (t: string | null) => async () => ({ data: { session: t ? { access_token: t } : null } });
+  const server = () => vi.fn(async (_: unknown, init?: RequestInit) =>
+    new Response(null, { status: new Headers(init?.headers).get('Authorization') === 'Bearer new' ? 200 : 401 }));
+  const init = { headers: { Authorization: 'Bearer old', Prefer: 'x' } };
+
+  it('等到新的就再送一次，其他標頭照舊', async () => {
+    const s = server();
+    expect((await retryWithFreshToken(now('new'), s as never)('https://x/rest/v1/trips', init)).status).toBe(200);
+    expect(new Headers(s.mock.calls[1][1]?.headers).get('Prefer')).toBe('x');
+  });
+
+  it('沒有新的、或登入用的請求，不重送', async () => {
+    for (const [t, url] of [[null, 'rest'], ['old', 'rest'], ['new', 'auth']] as const) {
+      const s = server();
+      expect((await retryWithFreshToken(now(t), s as never)(`https://x/${url}/v1/a`, init)).status).toBe(401);
+      expect(s).toHaveBeenCalledTimes(1);
+    }
   });
 });

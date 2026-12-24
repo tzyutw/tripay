@@ -3,11 +3,12 @@
  * 由來：碰到表單外面的灰底，打好的全部不見；手機把 App 關掉也一樣。
  *
  * `id` 是這一筆將來在資料庫的編號，由手機先產生。訊號慢時按了兩次「記下來」，
- * 兩次帶的是同一個編號，所以只會有一筆。`sent`＝這個編號已經送出過（不確定有沒有成功）。
+ * 兩次帶的是同一個編號，所以只會有一筆。
+ * `sent`＝送出當時的內容（null＝還沒送出過）。送出不等於成功：可能存進去了，也可能沒有。
  */
 import type { FormState } from '@/components/ExpenseFormSheet';
 
-export interface ExpenseDraft { id: string; sent: boolean; f: FormState }
+export interface ExpenseDraft { id: string; sent: string | null; f: FormState }
 
 const key = (tripId: string) => `tripay.draft.${tripId}`;
 
@@ -29,7 +30,39 @@ export function saveDraft(tripId: string, d: ExpenseDraft): void {
   try { localStorage.setItem(key(tripId), JSON.stringify(d)); } catch { /* 隱私模式寫不進去就算了 */ }
 }
 
-/** 只清掉自己那一份：慢了十幾秒才存成功的那次，不可以清掉使用者後來新打的 */
+/** 用來比「送出之後有沒有再改過」。名單收合與否不是內容 */
+export const snapshot = (f: FormState): string => JSON.stringify({ ...f, partsOpen: false });
+
+const SAVED = 'tripay:expense-saved';
+
+/** 存進去了：內容跟送出時一樣才清掉；送出後又改過的留著，那是使用者還沒存的東西 */
+export function draftSaved(tripId: string, id: string, sent: string): void {
+  try {
+    const d = read(tripId);
+    if (d?.id === id && snapshot(d.f) === sent) localStorage.removeItem(key(tripId));
+  } catch { /* 同上 */ }
+  window.dispatchEvent(new CustomEvent(SAVED, { detail: id }));
+}
+
+/** 說過「連不上」之後才慢慢存好的那次，開著的表單要知道 */
+export function onExpenseSaved(cb: (id: string) => void): () => void {
+  const h = (e: Event) => cb((e as CustomEvent<string>).detail);
+  window.addEventListener(SAVED, h);
+  return () => window.removeEventListener(SAVED, h);
+}
+
+/**
+ * 分帳那一列的編號，由「哪一筆＋哪個人」固定算出來。
+ * 同一筆重送時每個人都是同一個編號，資料庫不可能多出第二份。
+ */
+export function splitId(expenseId: string, memberId: string): string {
+  const [a, b] = [expenseId, memberId].map(x => x.replace(/-/g, ''));
+  if (!/^[0-9a-f]{32}$/i.test(a) || !/^[0-9a-f]{32}$/i.test(b)) return `${expenseId}:${memberId}`;
+  const h = [...a].map((c, i) => (parseInt(c, 16) ^ parseInt(b[i], 16)).toString(16)).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** 使用者自己清掉。只清自己那一份 */
 export function clearDraft(tripId: string, id: string): void {
   try { if (read(tripId)?.id === id) localStorage.removeItem(key(tripId)); } catch { /* 同上 */ }
 }
@@ -59,9 +92,9 @@ export function loadDraft(
     if (f.kind === 'single' && !f.single) f.kind = 'shared';
     if (!worthKeeping(f)) return null;
     /* 分帳的人也要齊才算存好；只存到一半的留著，再按一次會補完 */
-    const row = d.sent ? saved.find(e => e.id === d.id) : undefined;
+    const row = d.sent === snapshot(d.f) ? saved.find(e => e.id === d.id) : undefined;
     const need = f.kind === 'single' ? 1 : f.parts.length;
     if (row && row.expense_splits.length >= need) { clearDraft(tripId, d.id); return null; }
-    return { id: d.id, sent: Boolean(d.sent), f };
+    return { id: d.id, sent: d.sent ?? null, f };
   } catch { return null; }
 }

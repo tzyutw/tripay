@@ -52,3 +52,24 @@ export function withStoredSession<R extends { data: { session: Session | null } 
     return after ? useStored(after) : got ?? real();
   };
 }
+
+/**
+ * 換憑證超過 5 秒時，查詢會先帶著舊的那一份送出去，伺服器回 401。
+ * 這時候等真正換好的那一份再送一次，不要讓畫面說「讀不到」——其實只是換得慢。
+ * 401 代表伺服器什麼都沒做，所以存檔的請求重送也不會變成兩筆。
+ */
+export function retryWithFreshToken(
+  real: GetSession<{ data: { session: { access_token: string } | null } }>,
+  send: typeof fetch = (input, init) => fetch(input, init),
+): typeof fetch {
+  return async (input, init) => {
+    const res = await send(input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    if (res.status !== 401 || url.includes('/auth/v1/')) return res;
+    const headers = new Headers(init?.headers);
+    const token = (await real().catch(() => null))?.data.session?.access_token;
+    if (!token || headers.get('Authorization') === `Bearer ${token}`) return res;
+    headers.set('Authorization', `Bearer ${token}`);
+    return send(input, { ...init, headers });
+  };
+}
