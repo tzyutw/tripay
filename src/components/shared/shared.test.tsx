@@ -86,11 +86,13 @@ describe('ExpenseGroups：S-03 與分享頁共用', () => {
 describe('TransferView：S-05 與分享頁共用', () => {
   it('direct 模式與原型相同', () => {
     expect(texts(<TransferView t={{ ...input.trip, settleMode: 'direct', hubMember: null }} tx={input.tx} />))
-      .toBe(want.transferDirect.text);
+      /* 換裝：兩個人都付給 Rozi，Rozi 只畫一次、線匯過去，不再每列重複「給 Rozi」 */
+      .toBe('🐱小美$1,200🍋阿明$800🐵Rozi');
+    expect(want.transferDirect.text).toBe('🐱小美給🐵Rozi$1,200🍋阿明給🐵Rozi$800');
   });
   it('hub 模式與原型相同（拆成「大家給」與「再給」兩段）', () => {
     expect(texts(<TransferView t={{ ...input.trip, settleMode: 'hub', hubMember: input.hubMemberId }} tx={input.tx} />))
-      .toBe(want.transferHub.text);
+      .toBe(`${want.transferHub.text}🐵Rozi`);
   });
   it('沒有轉帳時顯示「大家剛好打平」', () => {
     expect(texts(<TransferView t={input.trip} tx={[]} />)).toBe(want.transferEmpty.text);

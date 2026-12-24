@@ -47,7 +47,7 @@ const CASES = [
   /* ── 實作-J 第一輪退回：Rozi 最常看的三個畫面，先前還是裸字母 ── */
   { id: 's03',  expand: [], min: 5, what: '消費列的付款人（預設狀態）', zone: 'body',
     tag: 'payer', not: '.perlist' },
-  { id: 's05',  expand: [], min: 6, what: '誰付給誰（預設狀態，3 條轉帳 × 2 人）', zone: 'body',
+  { id: 's05',  expand: [], min: 4, what: '誰付給誰（預設狀態，3 個對象＋只畫一次的那一位）', zone: 'body',
     tag: 'tx' },
   { id: 's06',  expand: [], min: 6, what: '分享頁轉帳列', zone: 'body', tag: 'tx' },
 ];
@@ -213,7 +213,7 @@ const CASES = [
   ok(chip && chip.n >= 4, '誰付的 chip 掃不到，這條等於沒驗');
   ok(chip.maxCenterDiff <= 2,
     `chip 裡圓底與名字的垂直中心差 ${chip.maxCenterDiff.toFixed(1)}px，上限 2`);
-  ok(chip.maxH <= 36, `誰付的 chip 高 ${chip.maxH.toFixed(1)}px，上限 36`);
+  ok(chip.maxH <= 39, `誰付的 chip 高 ${chip.maxH.toFixed(1)}px，上限 39`);
   ok(chip.scrollW <= chip.clientW + 1, `誰付的那一排橫向溢出 ${chip.scrollW - chip.clientW}px`);
 
   /* 停止條件 4：emoji 就地編輯框不得撐滿整列 */

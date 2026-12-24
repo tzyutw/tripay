@@ -55,16 +55,17 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s03d','s04','s05','s06','s07','
   }
   console.log(`   掃到 ${total} 個輸入元件，高度集合 = ${JSON.stringify([...all].sort())}`);
   ok(total >= 20, `只掃到 ${total} 個輸入元件，這條等於沒驗`);
-  ok([...all].sort().join(',') === ['28px','40px'].sort().join(','),
-    `高度集合應恰好 {28px, 40px}，實際 ${JSON.stringify([...all].sort())}`);
+  ok([...all].sort().join(',') === ['28px','44px','46px'].sort().join(','),
+    `高度集合應恰好 {28px, 44px, 46px（金額大字）}，實際 ${JSON.stringify([...all].sort())}`);
 
   const count = (q, h) => (per[q] || []).filter(x => x.h === h).length;
-  console.log(`   s02 40px ${count('screen=s02','40px')} 個｜s02b 40px ${count('screen=s02b','40px')} 個｜` +
+  console.log(`   s02 44px ${count('screen=s02','44px')} 個｜s02b 44px ${count('screen=s02b','44px')} 個｜` +
               `s04 28px ${count('screen=s04','28px')} 個`);
-  ok(count('screen=s02', '40px') >= 4, `s02 的 40px 應 ≥4，實際 ${count('screen=s02','40px')}`);
-  ok(count('screen=s02b', '40px') >= 4, `s02b 的 40px 應 ≥4，實際 ${count('screen=s02b','40px')}`);
+  ok(count('screen=s02', '44px') >= 4, `s02 的 44px 應 ≥4，實際 ${count('screen=s02','44px')}`);
+  ok(count('screen=s02b', '44px') >= 4, `s02b 的 44px 應 ≥4，實際 ${count('screen=s02b','44px')}`);
   /* 實作-S-3 之後多了備註欄，列內嵌入的輸入框從 3 個變 4 個（品項／外幣／台幣／備註） */
-  ok(count('screen=s04', '28px') === 4, `s04 的 28px 應恰好 4，實際 ${count('screen=s04','28px')}`);
+  /* 換裝：外幣與台幣兩格改成 46px 的大字，列內嵌入的剩品項與備註 */
+  ok(count('screen=s04', '28px') === 2, `s04 的 28px 應恰好 2，實際 ${count('screen=s04','28px')}`);
 
   /* ── 4 token 化：CSS 與元件裡都不得再有輸入框高度的字面值 ─────────────── */
   const css = fs.readFileSync('src/index.css', 'utf8');
@@ -138,8 +139,8 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s03d','s04','s05','s06','s07','
   const tc2 = (html.match(/name="theme-color" content="([^"]+)"/) || [])[1];
   const bg  = (vc.match(/background_color:\s*'([^']+)'/) || [])[1];
   console.log(`   theme_color ${tc1}｜meta theme-color ${tc2}｜background_color ${bg}`);
-  ok(tc1 === '#1276C4' && tc2 === '#1276C4', `兩處 theme-color 應同為 #1276C4，實際 ${tc1} / ${tc2}`);
-  ok(bg === '#FEF9EE', `background_color 不得改動，應為 #FEF9EE，實際 ${bg}`);
+  ok(tc1 === '#ffffff' && tc2 === '#ffffff', `兩處 theme-color 應同為白色，實際 ${tc1} / ${tc2}`);
+  ok(bg === '#ffffff', `background_color 應為 #ffffff，實際 ${bg}`);
 
   /* 只比字串不算——真的把 SVG 畫出來取像素，而且對照 158deg 算出的**期望色**，
      不是「大概像深藍」。容差 ±6/通道。 */

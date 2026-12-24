@@ -65,7 +65,7 @@ const tapOf = () => {
   // 版位：排在「誰付給誰」之後、「分享給大家」之前（與另外兩態一致）
   const order = await p.evaluate(() => {
     const t = [...document.querySelectorAll('.detailtoggle')][0];
-    const who = [...document.querySelectorAll('.lbl')].find(x => x.textContent.trim() === '誰付給誰');
+    const who = [...document.querySelectorAll('.sec')].find(x => x.textContent.trim() === '誰付給誰');
     const sh = [...document.querySelectorAll('.btn')].find(x => x.textContent.trim() === '分享給大家');
     if (!t || !who || !sh) return null;
     return { afterWho: !!(who.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -89,10 +89,8 @@ const tapOf = () => {
 
   // ── 停止條件 4　「誰付給誰」逐列金額 == SettleBreakdown 收到的 txNow ────
   const money = await p.evaluate(() => {
-    const fld = [...document.querySelectorAll('.fld')]
-      .find(f => f.querySelector('.lbl') && f.querySelector('.lbl').textContent.trim() === '誰付給誰');
-    if (!fld) return null;
-    const top = [...fld.querySelectorAll('.rowb .money')].map(x => x.textContent.trim());
+    if (![...document.querySelectorAll('.sec')].some(x => x.textContent.trim() === '誰付給誰')) return null;
+    const top = [...document.querySelectorAll('.fpay .money')].map(x => x.textContent.trim());
     // 每一筆轉帳在「付的人」與「收的人」兩張卡各出現一次，所以應該剛好是 top 的兩倍
     const inner = [...document.querySelectorAll('.netcard .netwho .money')].map(x => x.textContent.trim());
     return { top, inner };

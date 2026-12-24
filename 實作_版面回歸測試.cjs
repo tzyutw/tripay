@@ -108,6 +108,7 @@ function serve(dir) {
         const bodyOverflow = document.body.scrollWidth - document.body.clientWidth;
         const past = [];
         for (const el of document.querySelectorAll('body *')) {
+          if (el.ownerSVGElement) continue;   // 地圖海岸線畫到畫布外是正常的，svg 自己會裁掉
           const cs = getComputedStyle(el);
           if (cs.display === 'none' || cs.visibility === 'hidden') continue;
           const r = el.getBoundingClientRect();
@@ -126,6 +127,7 @@ function serve(dir) {
           if (!(n.textContent || '').trim()) continue;
           const el = n.parentElement;
           if (!el) continue;
+          if (el.ownerSVGElement) continue;   // 地圖海岸線畫到畫布外是正常的，svg 自己會裁掉
           const cs = getComputedStyle(el);
           if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
           const r = document.createRange();
@@ -175,6 +177,7 @@ function serve(dir) {
            scrollWidth 本來就比 clientWidth 大，但它一輩子不會捲。 */
         let scrollables = 0;
         for (const el of document.querySelectorAll('body *')) {
+          if (el.ownerSVGElement) continue;   // 地圖海岸線畫到畫布外是正常的，svg 自己會裁掉
           const cs = getComputedStyle(el);
           if (cs.display === 'none' || cs.visibility === 'hidden') continue;
           if (el.clientWidth === 0) continue;

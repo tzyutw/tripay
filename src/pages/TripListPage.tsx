@@ -7,12 +7,13 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useToast } from '@/contexts/ToastContext';
 import { isDeviceOffline, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import { supabase } from '@/lib/supabaseClient';
-import { deriveDisplayStatus, STATUS_LABEL, STATUS_BADGE_CLASS } from '@/lib/deriveStatus';
-import { destinationOf } from '@/lib/destinations';
+import { deriveDisplayStatus, STATUS_LABEL } from '@/lib/deriveStatus';
 import type { TripWithMembers } from '@/types/database';
 import TripFormSheet from '@/components/TripFormSheet';
 import { Icon } from '@/components/Icon';
 import { dateRange } from '@/lib/format';
+import HomeMap from '@/components/map/HomeMap';
+import RouteStrip from '@/components/map/RouteStrip';
 
 export default function TripListPage() {
   const navigate    = useNavigate();
@@ -88,7 +89,7 @@ export default function TripListPage() {
           ⚠️ `pt-4` 拿掉：`.topbar` 的 padding-top 由 CSS 給固定的 16px，
           留在這裡會被 utility 蓋回去，等於安全區白搬。 */}
       <div className="topbarwrap flex-shrink-0">
-      <div className="topbar px-5 pb-0 flex items-center justify-between">
+      <div className="topbar px-[14px] pb-0 flex items-center justify-between">
         <span className="font-sans text-title font-bold tracking-tight text-w">Tripay</span>
         <span className="flex items-center gap-2">
           {/* 🔴 實作-AF-1　頂部列**原本那顆建立行程的按鈕整顆移除**（Rozi 2026-09-10）。
@@ -121,7 +122,14 @@ export default function TripListPage() {
             <div className="spin" style={{ padding: 0, alignSelf: 'center' }}><i /></div>
           </div>
         )}
-        <div className="px-5 py-4 flex flex-col gap-3">
+        {/* 去過、要去的地方全在這張地圖上，從台灣出發。讀不到資料時不畫——
+            沒有圖釘的地圖看起來像「一趟都沒有」。 */}
+        {!isLoading && !isError && (
+          <HomeMap H={200} onOpen={id => navigate(`/trips/${id}`)}
+            trips={trips.map(t => ({ id: t.id, name: t.name, currency: t.currency,
+              planned: deriveDisplayStatus(t) === 'planned' }))} />
+        )}
+        <div className="pb-4">
 
           {/* 🔴 實作-AF-1　G-02 幽靈卡**搬到第一張**（Rozi 2026-09-10）。
               她的原話：「我們的排序方式是最新的行程在最上面，所以幽靈卡也應該放在最上面。」
@@ -139,29 +147,8 @@ export default function TripListPage() {
               ⚠️ **零行程時不出現**：一趟都沒有的人沒有「記新的一趟」，
                  那張卡在空狀態語意錯誤，而且跟中間那顆「建立第一趟」重複。 */}
           {!isLoading && !isError && trips.length > 0 && (
-            <button
-              onClick={openNew}
-              className="rounded-panel overflow-hidden cursor-pointer w-full text-left"
-            >
-              <div
-                className="h-24 flex items-center justify-center gap-[10px]"
-                style={{ background: 'linear-gradient(135deg, #EDE4DA, #E3D6C9)' }}
-              >
-                {/* AF-1-4（Rozi 選 A 案）：28×28 實心圓＋白色加號。
-                    ⚠️ 加號的視覺中心要落在圓的**正中央**——圓用 flex 置中，
-                       svg 不得有 margin／vertical-align 位移（`display:block` 擋掉
-                       inline 元素的基線間隙，那正是「看起來沒對正」的來源）。 */}
-                <span
-                  className="flex items-center justify-center flex-none"
-                  style={{ width: 28, height: 28, borderRadius: 'var(--r-icon)',
-                           background: 'var(--md)', color: '#fff' }}
-                >
-                  <Icon name="add" size={15} />
-                </span>
-                <span className="text-strong font-semibold" style={{ color: 'var(--md)' }}>
-                  記新的一趟
-                </span>
-              </div>
+            <button onClick={openNew} className="btn newtrip">
+              <Icon name="add" size={16} /> 記新的一趟
             </button>
           )}
 
@@ -183,53 +170,26 @@ export default function TripListPage() {
               <p className="text-sub text-gr mt-[5px]">第一趟要去哪？</p>
               <button
                 onClick={openNew}
-                className="mt-[14px] inline-flex items-center gap-1 px-[18px] py-[9px] bg-w text-white rounded-base text-body font-semibold active:scale-95 transition-transform duration-100"
+                className="btn active:scale-95 transition-transform duration-100"
+                style={{ width: 'auto', padding: '0 18px', marginTop: 14 }}
               >
                 <Icon name="add" size={16} /> 建立第一趟
               </button>
             </div>
           )}
 
-          {trips.map((trip) => {
-            const display    = deriveDisplayStatus(trip);
-            const dest = destinationOf(trip.name, trip.id);
-
+          {trips.map(trip => {
+            const display = deriveDisplayStatus(trip);
             return (
-              <div
-                key={trip.id}
-                onClick={() => navigate(`/trips/${trip.id}`)}
-                className="rounded-panel overflow-hidden shadow-card cursor-pointer active:scale-[0.985] transition-transform"
-              >
-                {/* 目的地照片卡：gradient 為佔位，data-photo 標示該換上的實體照片 */}
-                <div
-                  data-photo={dest.photo}
-                  className={`h-[184px] relative flex flex-col justify-end px-4 pb-4 ${display === 'archived' ? 'saturate-[0.55] brightness-90' : ''}`}
-                  style={{ background: dest.gradient }}
-                >
-                  {/* 底部壓暗，確保文字在任何照片上都讀得到 */}
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0) 38%, rgba(0,0,0,0.46) 100%)' }}
-                  />
-                  <div className="relative">
-                    <span
-                      className={`inline-flex items-center px-[10px] py-[3px] rounded-chip text-tag font-bold tracking-[0.04em] w-fit mb-[6px] ${STATUS_BADGE_CLASS[display]}`}
-                    >
-                      {STATUS_LABEL[display]}
-                    </span>
-
-                    <p className="font-sans text-title font-bold text-white tracking-tight leading-snug">
-                      {trip.name}
-                    </p>
-
-                    {/* S-01-13　成員識別「僅首頁不顯示」，其他頁照常——
-                        首頁卡片是「哪一趟」，不是「誰在裡面」。 */}
-                    <div className="text-sub text-white/90 mt-[3px] tabular-nums">
-                      {dateRange(trip.start_date, trip.end_date)}
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <button key={trip.id} type="button" onClick={() => navigate(`/trips/${trip.id}`)}
+                className={`tcard${display === 'archived' ? ' arch' : ''}`}>
+                <span className="stamp">{STATUS_LABEL[display]}</span>
+                <span className="nm block">{trip.name}</span>
+                {/* S-01-13　成員識別「僅首頁不顯示」，其他頁照常——
+                    首頁這一列是「哪一趟」，不是「誰在裡面」。 */}
+                <span className="dt block">{dateRange(trip.start_date, trip.end_date)}</span>
+                <RouteStrip start={trip.start_date} end={trip.end_date} status={display} />
+              </button>
             );
           })}
         </div>

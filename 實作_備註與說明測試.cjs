@@ -255,7 +255,7 @@ const parseRgb = s => (s.match(/\d+/g) || []).slice(0, 3).map(Number);
   ok(cf >= 4.5, `外幣的對比 ${cf.toFixed(2)} < 4.5（WCAG AA）`);
   ok(Math.abs(cf - cph) >= 1.8,
     `外幣有值的灰與 placeholder 的灰只差 ${Math.abs(cf - cph).toFixed(2)}，應 ≥1.8（不然分不出填了沒）`);
-  ok(col.fz === '16px', `字級被動到了：${col.fz}`);
+  ok(col.fz === '28px', `金額欄的大字應為 28px（位數多才縮）：${col.fz}`);
   ok(col.num.includes('tabular-nums'), `tabular-nums 不見了：${col.num}`);
 
   /* 有匯率才切得過去（沒匯率時 curMode 會被強制留在 TWD） */

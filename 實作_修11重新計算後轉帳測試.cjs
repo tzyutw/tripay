@@ -44,9 +44,9 @@ const num = s => Number(String(s).replace(/[^\d.-]/g, ''));
     const bt = [...document.querySelectorAll('button.detailtoggle')][0];
     if (bt && !document.querySelector('[data-settle-row]')) bt.click();
   }).then(() => new Promise(r => setTimeout(r, 200)));
-  /* 轉帳列（TransferView 的 .txrow 或分享頁箭頭列 .rowb 含 →）的金額 */
+  /* 轉帳列（TransferView 的 .fpay 或分享頁箭頭列 .rowb 含 →）的金額 */
   const txAmounts = () => p.evaluate(() => {
-    const rows = [...document.querySelectorAll('.txrow'), ...[...document.querySelectorAll('.rowb')].filter(r => r.textContent.includes('→'))];
+    const rows = [...document.querySelectorAll('.fpay'), ...[...document.querySelectorAll('.rowb')].filter(r => r.textContent.includes('→'))];
     return rows.map(r => r.querySelector('.money')?.textContent.trim() ?? '');
   });
   /* 每張卡：右上角金額 vs 給誰／誰給你各列加總 */

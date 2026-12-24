@@ -130,7 +130,9 @@ describe('B-3　S-03 行程頁', () => {
        所以行程名在 s03 出現兩次——**內容沒有新增**，只是同一句多一個節點。 */
     expect(want('s03').list.length).toBe(96);             // 基準本身要有東西
     const got = flat();
-    const missing = want('s03').list.filter(t => !got.includes(t.replace(/\s+/g, '')));
+    /* 換裝定案：上面已經說「有 N 筆還沒算清楚」，這句改成講其中幾筆，意思不變 */
+    const missing = want('s03').list.map(t => t.replace(/^總花費還少了 (\d+) 筆，它們只填了外幣。$/,
+      '其中 $1 筆只填了外幣，還沒算進總花費。')).filter(t => !got.includes(t.replace(/\s+/g, '')));
     expect(missing, `原型有、App 沒有：${missing.join(' ｜ ')}`).toEqual([]);
   });
 
@@ -160,6 +162,14 @@ describe('B-3　S-03 行程頁', () => {
     expect(btns.length).toBe(2);
     expect(btns.map(b => b.getAttribute('aria-label'))).toEqual(['返回', '更多']);
     expect(btns.every(b => b.className.includes('ic2'))).toBe(true);
+  });
+
+  it('收合條沒捲動時是藏起來的，跟封皮用同一對按鈕', async () => {
+    await show();
+    const bar = document.querySelector('.stickin') as HTMLElement;
+    expect(bar.classList.contains('on')).toBe(false);
+    expect([...bar.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['返回', '更多']);
+    expect(bar.querySelector('.navttl')!.textContent).toBe('2026 濟州島四寶團');
   });
 
   it('S-03-31／32　⋯ 選單：編輯／分享／複製／刪除都在裡面，刪除是唯一著色的一項', async () => {
@@ -218,7 +228,7 @@ describe('B-3　S-03 行程頁', () => {
     await show();
     const forBtn = screen.getByRole('tab', { name: /KRW/ }) as HTMLButtonElement;
     expect(forBtn.disabled, '沒有匯率卻切得動外幣').toBe(true);
-    expect(screen.getByText(/總花費還少了 1 筆，它們只填了外幣。/)).toBeInTheDocument();
+    expect(screen.getByText(/其中 1 筆只填了外幣，還沒算進總花費。/)).toBeInTheDocument();
     expect(screen.getByText(/設現金匯率/)).toBeInTheDocument();
   });
 });

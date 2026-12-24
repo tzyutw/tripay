@@ -118,7 +118,7 @@ describe('B-5　S-05 未結算：完整轉帳預覽', () => {
     await show();
     expect(screen.getByText('現在的狀況')).toBeInTheDocument();
     expect(screen.getByText('還會變 —— 之後記帳會影響這裡')).toBeInTheDocument();
-    expect(document.querySelectorAll('.txrow').length,
+    expect(document.querySelectorAll('[data-tx]').length,
       '預覽要有轉帳列，不是只有一顆按鈕').toBeGreaterThan(0);
   });
 
@@ -215,6 +215,8 @@ describe('B-5　S-05 已結算：逐筆標記付清', () => {
          贊助改成負數之後金額也跟著變。 */
       '🐟 小魚 給你', '🍋 阿明 給你', '🐱 小美 給你', '78,900',
     ];
+    /* 換裝後收款人只畫一次、每列不再重複「給 🐵 Rozi」；方向由 data-tx 那一條守 */
+    PROTO_BEHIND.push('給 🐵 Rozi');
     const missing = (screens as Record<string, { list: string[] }>).s05.list
       .filter(t => !got.includes(t.replace(/\s+/g, '')))
       .filter(t => !PROTO_BEHIND.includes(t));
@@ -224,7 +226,13 @@ describe('B-5　S-05 已結算：逐筆標記付清', () => {
   it('S-05-7 與 S-05-28 用同一份 transferView', async () => {
     confirmed();
     await show();
-    expect(document.querySelectorAll('.txrow').length).toBe(3);
+    expect(document.querySelectorAll('[data-tx]').length).toBe(3);
+    /* 收款人只畫一次，「誰給誰」靠線表達；讀螢幕的人要聽得到完整的一句 */
+    expect([...document.querySelectorAll('[data-tx]')].map(x => x.getAttribute('aria-label')))
+      .toEqual(['小魚 給 Rozi $ 20,220', '阿明 給 Rozi $ 17,740', '小美 給 Rozi $ 8,720']);
+    /* 付清的那條是實線，沒付的是虛線 */
+    expect(document.querySelectorAll('.flow path').length).toBe(3);
+    expect(document.querySelectorAll('.flow path.paid').length).toBe(1);
     expect(screen.getAllByText('標記付清').length).toBe(2);
     expect(screen.getAllByText('已付清').length).toBe(1);
   });
@@ -260,8 +268,16 @@ describe('B-5　S-05 全員付清', () => {
       .settlement_items.forEach(i => { i.is_cleared = true; });
   }
 
-  it('S-05-16　摺紙 signature 取代舊的 popIn，只播一次', async () => {
+  it('全員付清：認得地點就放那個地方的地圖，不放摺紙', async () => {
     allCleared();
+    await show();
+    expect(document.querySelector('svg.anim.fold')).toBeNull();
+    expect(document.querySelector('.tripmap svg'), '找不到地圖').not.toBeNull();
+  });
+
+  it('S-05-16　認不得地點時保留摺紙 signature，只播一次', async () => {
+    allCleared();
+    state.trips = [{ ...(state.trips[0] as object), name: '老地方聚餐', currency: 'TRY' }];
     await show();
     const svg = document.querySelector('svg.anim.fold');
     expect(svg, '找不到摺紙 signature').not.toBeNull();
@@ -288,7 +304,7 @@ describe('B-5　S-05 全員付清', () => {
     allCleared();
     await show();
     const toggle = screen.getByText(/查看計算依據/);
-    const who = [...document.querySelectorAll('.lbl')].find(x => x.textContent === '誰付給誰')!;
+    const who = [...document.querySelectorAll('.sec')].find(x => x.textContent === '誰付給誰')!;
     const share = [...document.querySelectorAll('.btn')].find(b => b.textContent === '分享給大家')!;
     expect(who, '找不到「誰付給誰」').toBeTruthy();
     expect(share, '找不到分享 CTA').toBeTruthy();
@@ -420,11 +436,11 @@ describe('C-2　hub 式結算：兩段式呈現', () => {
 
   it('同一列不重複印中心人的名字——那會讓人以為是兩筆不同的帳', async () => {
     await show();
-    const rows = [...document.querySelectorAll('.txrow')];
+    const rows = [...document.querySelectorAll('[data-tx]')];
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
-      const whos = r.querySelectorAll('.who');
-      expect(whos.length, 'hub 模式每一列只顯示需要的那一半名字').toBe(1);
+      expect(r.querySelectorAll('.avatar').length, 'hub 模式每一列只顯示需要的那一半名字').toBe(1);
+      expect(r.textContent, '中心人的名字不該出現在列上').not.toContain('小美');
     }
   });
 

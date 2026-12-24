@@ -10,9 +10,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
-import { destinationOf } from '@/lib/destinations';
+import TripCover from '@/components/map/TripCover';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
-import { dateRange } from '@/lib/format';
 import { tripSummary, settleTrip } from '@/lib/summary';
 import ExpenseGroups from '@/components/shared/ExpenseGroups';
 import MemberLedger from '@/components/shared/MemberLedger';
@@ -38,6 +37,7 @@ interface SharedPayload {
   settlement_items: {
     id: string; settlement_id: string;
     from_member_id: string; to_member_id: string; amount: number;
+    is_cleared?: boolean;
   }[];
 }
 
@@ -116,6 +116,9 @@ export default function SharePage() {
      原本「歷史上有過 confirmed 就用凍結值」——重新計算之後照這頁轉帳會少給錢。 */
   const view = settlementView(data.trip.status, frozenItems, live, S.t.members.map(m => m.id));
   const tx = view.tx;
+  /* 線的虛實跟著「付清了沒」走。只有照凍結值顯示時才對得上，重新計算之後一律當還沒付 */
+  const clearedIds = view.frozen
+    ? (frozenItems ?? []).filter(i => i.is_cleared).map(i => `${i.from_member_id}>${i.to_member_id}`) : [];
 
   /* 🔴 實作-W-3　唯讀版的「{名字} 的帳」。
      ⚠️ 這一頁**不得有任何編輯入口**（驗收案例 A9）：消費列是 `<div>`、沒有
@@ -143,19 +146,10 @@ export default function SharePage() {
   return (
     <div className="min-h-screen bg-bg flex flex-col">
 
-      {/* S-06-1／2／3 */}
-      <div className="hero" style={{
-        background: destinationOf(trip.name, trip.id).gradient,
-        /* Y-1　viewport-fit=cover 之後 hero 會延伸到瀏海底下，22px 要含安全區 */
-        paddingTop: 'calc(22px + var(--sat))',
-      }}>
-        <div className="sc" />
-        <span className="viewtag"><span className="stamp">朋友檢視</span></span>
-        <div style={{ position: 'relative' }}>
-          <div className="tt">{trip.name}</div>
-          {/* 成員 emoji 已拿掉，與 S-03 一致——同一段 join('') 的問題 */}
-          <div className="dt">{dateRange(trip.start_date, trip.end_date)}</div>
-        </div>
+      {/* S-06-1／2／3　封皮與 S-03 共用；這裡沒有返回與更多，右上標「朋友檢視」 */}
+      <div className="herowrap">
+        <TripCover trip={trip} status={deriveDisplayStatus(trip as never)}
+          right={<span className="stamp">朋友檢視</span>} />
       </div>
 
       {/* S-06-4／14／15　與 S-03-9／27／28 共用 statCard()。
@@ -174,7 +168,7 @@ export default function SharePage() {
       {/* S-06-7／8　與 S-05 共用同一個 TransferView（arrows 變體）——
           兩處分開寫遲早會走鐘，理由與 statCard()／expenseGroups() 相同。 */}
       <div className="sec">誰付給誰</div>
-      <TransferView t={t} tx={tx} variant="arrows" />
+      <TransferView t={t} tx={tx} variant="arrows" clearedIds={clearedIds} />
       {/* 修-11　已結算之後帳又被改過：與結算頁同一句；分享頁不放按鈕（訪客沒有帳號） */}
       {view.stale && (
         <p className="note warn" style={{ margin: '0 14px 8px' }}>

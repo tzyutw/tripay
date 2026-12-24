@@ -104,8 +104,8 @@ function serve(dir) {
         const el = document.elementFromPoint(Math.round(bb.left + bb.width / 2), Math.round(bb.top + bb.height / 2));
         hit = { h: hh, w: hw, self: !!el && (el === btn || btn.contains(el) || btn === el.parentElement) };
       }
-      const rowH = document.querySelector('.txrow') ? document.querySelector('.txrow').getBoundingClientRect().height : null;
-      const avs = [...document.querySelectorAll('.txrow .avatar')].map(a => a.getBoundingClientRect().width);
+      const rowH = document.querySelector('.fpay') ? document.querySelector('.fpay').getBoundingClientRect().height : null;
+      const avs = [...document.querySelectorAll('.fpay .avatar')].map(a => a.getBoundingClientRect().width);
       return { doc: d.scrollWidth, cli: d.clientWidth, over: over.slice(0, 3), nOver: over.length,
                btn: hit, rowH, avMin: avs.length ? Math.min(...avs) : null, avN: avs.length };
     });
@@ -119,11 +119,11 @@ function serve(dir) {
     ok(r.btn.h >= 44 || (r.btn.h >= 34 && r.btn.w * r.btn.h >= 1600),
       `${w}px 的 .clearbtn 可點區不足（${Math.round(r.btn.w)}×${Math.round(r.btn.h)}）`);
     ok(r.btn.self, `${w}px 的 .clearbtn 中心點被別的東西蓋住`);
-    ok(r.avN > 0, `${w}px 的 .txrow 裡一顆 avatar 都沒有，第 9 條等於沒驗`);
+    ok(r.avN > 0, `${w}px 的 .fpay 裡一顆 avatar 都沒有，第 9 條等於沒驗`);
     ok(r.avMin >= 20, `${w}px 有 avatar 被壓扁（最窄 ${r.avMin}）`);
   }
-  ok(heights[390] !== null && heights[390] <= 46,
-    `390px 的 .txrow 變成兩行了（高 ${heights[390]}）——那就是選錯方案`);
+  ok(heights[390] !== null && heights[390] <= 96,
+    `390px 的 .fpay 高 ${heights[390]}，名字＋金額＋標記付清排不進一列的高度（96）`);
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
 
   /* 12／19　W-3 成員列點得到 */

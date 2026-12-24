@@ -13,10 +13,3 @@ export const STATUS_LABEL: Record<DisplayStatus, string> = {
   settled:  '已結算',
   archived: '已封存',
 };
-
-export const STATUS_BADGE_CLASS: Record<DisplayStatus, string> = {
-  planned:  'bg-white/20 text-white border border-white/30',
-  active:   'bg-white/25 text-white border border-white/40',
-  settled:  'bg-white/15 text-white/85 border border-white/25',
-  archived: 'bg-black/20 text-white/70 border border-white/20',
-};

@@ -21,11 +21,11 @@ export default function SettleMode({ mode, hubMember, members, onMode, onHub }: 
       <div className="gap">
         <button className={`rowb${mode !== 'hub' ? ' on' : ''}`} onClick={() => onMode('direct')}>
           <span className={`selchip ${mode !== 'hub' ? 'on' : ''}`} aria-hidden="true" />
-          <span style={{ flex: 1, fontWeight: 600 }}>誰欠誰就轉給誰</span>
+          <span style={{ flex: 1 }}>誰欠誰就轉給誰</span>
         </button>
         <button className={`rowb${mode === 'hub' ? ' on' : ''}`} onClick={() => onMode('hub')}>
           <span className={`selchip ${mode === 'hub' ? 'on' : ''}`} aria-hidden="true" />
-          <span style={{ flex: 1, fontWeight: 600 }}>都轉給同一個人</span>
+          <span style={{ flex: 1 }}>都轉給同一個人</span>
         </button>
       </div>
       {mode === 'hub' && (

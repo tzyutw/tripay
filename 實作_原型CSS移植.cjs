@@ -9,6 +9,14 @@
  */
 const fs = require('fs');
 
+/* 🔴 2026-12-23 攤開地圖換裝之後不能直接重跑：src/index.css 的 token 與字重已經換成薄荷海，
+   新畫面的規則在 src/map-theme.css。這支會用 `Tripay_原型.html` 把 index.css 整份蓋回去。
+   真的要跑，先確認原型已經是同一版，再帶 CSS_PORT_FORCE=1。 */
+if (fs.existsSync('src/map-theme.css') && process.env.CSS_PORT_FORCE !== '1') {
+  console.error('停下：會把薄荷海配色蓋掉。看檔頭說明，確認後帶 CSS_PORT_FORCE=1 再跑。');
+  process.exit(1);
+}
+
 const PROTO = fs.readFileSync('Tripay_原型.html', 'utf8');
 let css = PROTO.match(/<style>([\s\S]*?)<\/style>/)[1];
 /* 註解與 @media／@keyframes 先拿掉——它們的巢狀大括號會把「一條規則」的切法弄歪，
