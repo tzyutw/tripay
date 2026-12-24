@@ -94,7 +94,7 @@ returns jsonb language sql stable security definer set search_path = public, pg_
                            from public.settlement_items i
                           where i.settlement_id = s.id and m.id in (i.from_member_id, i.to_member_id)) f on true
   ), li as (
-    select st.person_id, st.ym, st.trip_id, st.frozen, st.total, st.remain, e.expense_date, e.created_at, e.title, e.twd_amount as amt,
+    select st.person_id, st.ym, st.trip_id, e.expense_date, e.created_at, e.title, e.twd_amount as amt,
            (e.card_holder_id is not distinct from st.person_id) as own,
            public.card_share(e, st.member_id) as owe
       from st join public.expenses e on e.trip_id = st.trip_id and e.deleted_at is null and e.twd_amount is not null
@@ -113,16 +113,18 @@ returns jsonb language sql stable security definer set search_path = public, pg_
   ), du as (      -- 同一個月可能有兩份帳單（兩張主卡），各自看有沒有結算過
     select person_id, ym, bool_and(frozen and remain = 0) as paid,
            sum(case when frozen then total else live end) as total, sum(case when frozen then remain else live end) as remain
-      from (select person_id, ym, trip_id, frozen, total, remain, sum(owe) as live
-              from li group by person_id, ym, trip_id, frozen, total, remain) x
+      from (select st.*, coalesce(l.live, 0) as live, l.trip_id is not null as has
+              from st left join (select person_id, trip_id, sum(owe) as live from li
+                                  where own or owe <> 0 group by person_id, trip_id) l using (person_id, trip_id)) x
+     where has or (frozen and (total <> 0 or remain <> 0))      -- 結算後明細被刪光，欠的還在，不能整個月不見
      group by person_id, ym
   )
   select coalesce(jsonb_agg(jsonb_build_object(
     'person_id', me.id, 'name', me.name, 'emoji', me.emoji, 'owner', public.card_owner_name(me.id),
     'cards', coalesce((select jsonb_agg(jsonb_build_object('nickname', c.nickname, 'last4', c.last4) order by c.sort_order, c.created_at)
                          from public.cards c where c.holder_person_id = me.id and c.owner_id = me.owner_id and not c.is_primary), '[]'::jsonb),
-    'months', coalesce((select jsonb_agg(jsonb_build_object('ym', mo.ym, 'paid', du.paid, 'total', du.total, 'left', du.remain, 'rows', mo.rows, 'share', mo.share) order by mo.ym)
-                          from mo join du using (person_id, ym) where mo.person_id = me.id), '[]'::jsonb)
+    'months', coalesce((select jsonb_agg(jsonb_build_object('ym', du.ym, 'paid', du.paid, 'total', du.total, 'left', du.remain, 'rows', coalesce(mo.rows, '[]'::jsonb), 'share', coalesce(mo.share, '[]'::jsonb)) order by du.ym)
+                          from du left join mo using (person_id, ym) where du.person_id = me.id), '[]'::jsonb)
   ) order by me.created_at, me.id), '[]'::jsonb)
   from me;
 $$;

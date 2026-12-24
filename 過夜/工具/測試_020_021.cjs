@@ -102,7 +102,10 @@ add(34, '第二張', 60, cR2, [1, 2]);
   sql(`insert into settlement_items(settlement_id,from_member_id,to_member_id,amount,is_cleared) values('${st}','${mem(31, 2)}','${mem(31, 3)}',300,false)`);
   ok('拆成兩筆轉帳、只還了一筆：剩沒還的那筆', (x => [x.total, x.left])(book()[0].months[0]), [1940, 330]);
   sql(`update settlement_items set from_member_id=to_member_id, to_member_id=from_member_id where settlement_id='${st}'; update settlement_items set is_cleared=false where id='${item}'; delete from settlement_items where settlement_id='${st}' and id<>'${item}'`);
-  ok('退款比刷的多：對方要還小美，沒打勾就不算還清', (x => [x.paid, x.left])(book()[0].months[0]), [false, -1580]); }
+  ok('退款比刷的多：對方要還小美，沒打勾就不算還清', (x => [x.paid, x.left])(book()[0].months[0]), [false, -1580]);
+  sql(`update settlement_items set from_member_id=to_member_id, to_member_id=from_member_id where id='${item}'; update expenses set deleted_at=now() where trip_id in ('${nov}','${nov2}') and deleted_at is null`);
+  ok('結算後明細全刪：欠的還在，那個月不會不見', (x => [x.ym, x.total, x.left, x.rows, x.share])(book()[0].months[0]), ['2026-11', 1610, 1610, [], []]);
+  sql(`update expenses set deleted_at=null where trip_id in ('${nov}','${nov2}') and id<>'${late}'`); }
 
 console.log('\n第 19～21 條　換卡號、卡給別人、刪卡');
 as(R, `update cards set last4='4417' where id='${cM}'`);
