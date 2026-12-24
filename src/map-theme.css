@@ -321,3 +321,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .filebtn input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .filebtn:focus-within { outline: 2px solid var(--in); outline-offset: 2px }
 @media (prefers-reduced-motion: reduce) { .impmain .track i { transition: none } }
+
+/* S-12 從 Gmail 找：小標籤跟箭頭不被長地址擠掉 */
+.gmailrows .rowb > .pill, .gmailrows .rowb > .ic { flex: none }

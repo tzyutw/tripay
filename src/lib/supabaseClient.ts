@@ -1,3 +1,4 @@
+import '@/lib/gmail/boot';   // 一定要第一行：先收走 Gmail 送回來的網址，下面的 supabase 才不會把它當成登入
 import { createClient, type Session } from '@supabase/supabase-js';
 import { retryWithFreshToken, withStoredSession } from '@/lib/storedSession';
 
