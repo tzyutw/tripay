@@ -129,7 +129,11 @@ select pg_temp.ok((select sum(abs(repaid) + abs(waived)) from household_shares) 
 select pg_temp.act('a');
 select public.delete_household_entry(pg_temp.k('mine'));
 select pg_temp.ok((select count(*) from household_entries where id = pg_temp.k('mine')) = 0, '6a 刪掉的看不到');
-select pg_temp.bad($$select public.delete_household_entry(pg_temp.k('mine'))$$, '42501', '6b 不能刪兩次');
+select public.delete_household_entry(pg_temp.k('mine'));
+select pg_temp.ok(true, '6b 同一個人重送刪除不會報錯');
+select pg_temp.act('b');
+select pg_temp.bad($$select public.delete_household_entry(pg_temp.k('mine'))$$, '42501', '6b2 別人刪不了');
+select pg_temp.act('a');
 insert into public.household_categories (kind, name, emoji, scope) values ('out', 'ZZ寵物', '🐶', 'home') returning name;
 select pg_temp.act('b');
 select pg_temp.ok((select count(*) from household_categories) = 0, '6c 類別各自的，家人看不到');
@@ -150,6 +154,16 @@ grant select on _twice to authenticated;
 select pg_temp.ok((select public.save_household_entry(p) from _twice) = '44444444-0000-0000-0000-000000000001'::uuid, '8a 用手機給的 id 存');
 select public.save_household_entry(p) from _twice;
 select pg_temp.ok((select count(*) from household_entries where title = 'ZZ慢網路') = 1, '8b 重送不會變兩筆');
+select public.save_household_entry(p || '{"amount":350}' || jsonb_build_object('shares', jsonb_build_array(jsonb_build_object('member_id', pg_temp.k('a'), 'amount', 350)))) from _twice;
+select pg_temp.ok((select array_agg(amount) from household_entries where title = 'ZZ慢網路') = '{350}', '8g 重送前改了金額，存的是新的');
+select public.save_household_entry(p) from _twice;
+-- 修改也送兩遍：第二遍帶的還是舊的 updated_at
+create temp table _edit as select p - 'new_id' || jsonb_build_object('id', '44444444-0000-0000-0000-000000000001', 'title', 'ZZ慢網路改',
+  'updated_at', (select updated_at from household_entries where id = '44444444-0000-0000-0000-000000000001')) p from _twice;
+select public.save_household_entry(p) from _edit;
+select public.save_household_entry(p) from _edit;
+select pg_temp.ok((select title from household_entries where id = '44444444-0000-0000-0000-000000000001') = 'ZZ慢網路改', '8e 修改重送也當作成功');
+select pg_temp.bad($$select public.save_household_entry(p || '{"title":"ZZ別的內容"}') from _edit$$, 'HH001', '8f 內容不同還是擋下');
 select pg_temp.act('b');
 select pg_temp.bad($$select public.save_household_entry(p || jsonb_build_object('payer_member_id', pg_temp.k('b'), 'shares', jsonb_build_array(jsonb_build_object('member_id', pg_temp.k('b'), 'amount', 300)))) from _twice$$, '42501', '8c 別人不能借用同一個 id');
 select pg_temp.act('a');

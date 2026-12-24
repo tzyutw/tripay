@@ -1,0 +1,146 @@
+/* 日常（家用＋個人）才有的東西，其餘一律沿用 index.css 與 map-theme.css。
+   全部關在 .hh 底下，不會影響旅遊的畫面。顏色只用 :root 的名字，不寫色碼。 */
+.hhpage { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg) }
+.hhpage > * { flex: none }
+.hhpage > .grow { flex: 1 0 12px }
+.hhpage .btnrow { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+.hh .btnrow .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px }
+.hh .hometabs { padding: 0 14px 6px }
+.hh .pagebar { padding: calc(8px + var(--sat)) 14px 8px; gap: 8px }
+.hh .pagebar h3 { min-width: 0; text-align: center }
+.hh .pagebar-gap { width: 40px; flex: none }
+
+/* ── 首頁 ── */
+.hh .months { margin-bottom: 0 }
+.hh .months .dprow button { flex-basis: 66px; height: 72px }
+.hh .months .dprow button span { line-height: 17px }
+.hh .months .dprow button b { font-weight: inherit; font-size: 12px; line-height: 17px }
+.hh div.tot > span:first-child { margin-right: auto; min-width: 0; overflow-wrap: anywhere }
+.hh .nmclip { display: inline-block; max-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom }
+.hh .splitby { padding: 0 14px }
+.hh .splitby > div { display: flex; justify-content: space-between; align-items: baseline; line-height: 24px; font-size: var(--fs-body); color: var(--md) }
+.hh .splitby b { font-weight: 600; font-size: var(--fs-money); color: var(--ink) }
+.hh .incline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 14px 0; font-size: var(--fs-sub); color: var(--gr) }
+.hh .incline b { color: var(--ink); font-weight: 600; font-size: inherit }
+.hh .owerow { display: flex; align-items: center; gap: 8px; width: calc(100% - 28px); min-height: 48px; margin: 10px 14px 0; padding: 8px 0; border-top: 1px solid var(--ln); text-align: left; color: var(--md) }
+.hh .owerow .mid { flex: 1; min-width: 0; font-size: var(--fs-sub); line-height: 20px }
+.hh .owerow b { display: block; font-size: var(--fs-body); font-weight: 500; color: var(--ink) }
+.hh .owerow .mid span { color: var(--gr) }
+.hh .daysum { margin-left: auto; padding-right: 14px; color: var(--gr); font-weight: 500; font-variant-numeric: tabular-nums }
+.hh .sec:has(.daysum) { display: flex; align-items: center; gap: 6px; padding-right: 0 }
+.hh .elsefail { padding: 4px 14px }
+
+/* ── 一列帳 ── */
+.hh .exprow .t { overflow-wrap: anywhere }
+.hh .exprow .mtag { max-width: 100% }
+.hh .exprow .money.z { color: var(--gr); font-weight: 500 }
+.hh .exprow .money.inc { color: var(--wi) }
+.hh .exprow .n { color: var(--gr); font-weight: 400; font-size: var(--fs-sub) }
+.hh .exprow.ro { cursor: default }
+.hh .exprow.sub { width: calc(100% - 40px); margin-left: 26px; border-bottom-style: dashed }
+.hh .exprow > svg { flex: none; color: var(--gr) }
+.hh .sec.scsec { display: flex; justify-content: space-between; padding: 14px 14px 4px; font-size: var(--fs-strong); color: var(--ink) }
+.hh .exprow.bill .bm { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 9px; text-align: left }
+.hh .exprow.bill.off .bm { opacity: .45 }
+.hh .exprow .clearbtn { flex: none; margin-left: 10px }
+.hh .exprow.bill .s .pill:first-child::before, .hh .exprow.ro .s .pill:first-child::before { content: none }
+.hh .exprow .s > .pill:first-child::before { content: none }
+
+/* ── 記一筆：上面類別格子自己捲，下面金額和按鍵固定 ── */
+.hhpage.rec { height: 100dvh; min-height: 470px; padding-top: var(--sat) }
+.hh.rec > .shd { padding: 8px 14px 0 }
+.hh.rec > .shd .seg { border: 0 }
+.hh .restored { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 14px; background: var(--pl); font-size: var(--fs-sub); color: var(--md) }
+.hh .cgwrap { flex: 1 1 0; min-height: 128px; overflow: hidden auto; border-top: 1px solid var(--ln); padding: 6px 10px 10px }
+.hh .cg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px }
+.hh .cg .wide { grid-column: 1 / -1; padding-bottom: 8px }
+.hh .cg > button { position: relative; min-height: 62px; padding: 5px 2px; border: 1.5px solid transparent; border-radius: var(--r-base); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--md); font-size: var(--fs-sub); line-height: 18px }
+.hh .cg .e { height: 28px; font-size: 22px; line-height: 28px; display: flex; align-items: center }
+.hh .cg .n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hh .cg > button.on { background: var(--btn); border-color: var(--w); color: var(--btnfg); font-weight: 600 }
+.hh .cg > button.new { color: var(--wi) }
+.hh .cg > button.rm { border-color: var(--ln) }
+.hh .cg > button.rm > svg { position: absolute; right: 4px; top: 4px; color: var(--out) }
+.hh .cgfoot { display: flex; justify-content: center; gap: 8px; padding-top: 8px }
+.hh .cgfoot button { min-height: 44px; padding: 0 14px; color: var(--gr); font-size: var(--fs-sub) }
+.hh .cgfoot .danger { color: var(--dg) }
+.hh .dock { border-top: 1px solid var(--fl); padding: 4px 14px max(10px, env(safe-area-inset-bottom)); background: var(--bg) }
+.hh .amtbar { display: flex; align-items: center; gap: 8px; min-height: 52px; border-bottom: 1.5px solid var(--fl) }
+.hh .amtbar > .ic { width: 28px; flex: none; font-size: 22px; line-height: 28px; text-align: center }
+.hh .amtbar input, .hh .amtbar input:focus { flex: 1 1 90px; min-width: 0; height: 44px; padding: 0; border: 0; box-shadow: none; outline: none; background: none; font-size: var(--fs-input) }
+.hh .amtbar .x { flex: 0 1 auto; min-width: 0; max-width: 62%; text-align: right; line-height: 1.15; overflow-wrap: anywhere }
+.hh .amtbar .x b { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em }
+.hh .amtbar .x b.sm { font-size: 20px }
+.hh .amtbar .x b.xs { font-size: 16px }
+.hh .amtbar .x.no b { color: var(--ph); font-weight: 400 }
+.hh .amtbar .x small { display: block; padding-top: 2px; font-size: var(--fs-sub); color: var(--gr) }
+.hh .recrow { display: flex; align-items: center; gap: 10px }
+.hh .scope { display: flex; gap: 6px; flex: none }
+.hh .scope .chip { min-width: 48px; padding: 0 10px; justify-content: center }
+.hh .recents { flex: 1; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 7px 0 }
+.hh .recents .chip { flex: none; display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hh .recents .hint { margin: 0 }
+.hh .meta { display: flex; gap: 8px; margin-bottom: 8px }
+.hh .meta > * { height: 46px; min-width: 0; border: 1px solid var(--fl); border-radius: var(--r-chip) }
+.hh .meta .dt { display: flex; flex: none }
+.hh .meta .dt > button { width: 44px; display: flex; align-items: center; justify-content: center; color: var(--wi) }
+.hh .meta .dt label { position: relative; display: flex; align-items: center; white-space: nowrap; font-size: var(--fs-body) }
+.hh .meta .dt input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; padding: 0; border: 0 }
+.hh .meta .wh { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: var(--fs-body); color: var(--md) }
+.hh .meta .wh > svg { flex: none }
+.hh .meta .wh .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
+.hh .keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 46px; gap: 6px }
+.hh .keys button { display: flex; align-items: center; justify-content: center; border: 1px solid var(--fl); border-radius: var(--r-base); background: var(--bg); color: var(--ink); font-size: 20px; font-weight: 500; touch-action: manipulation }
+.hh .keys button.op { background: var(--sea); border-color: var(--sea); color: var(--wi) }
+.hh .keys button:active { background: var(--btn) }
+.hh .keys button.ok { grid-row: span 2; background: var(--btn); border: 1.5px solid var(--w); color: var(--btnfg); font-size: var(--fs-body); font-weight: 600; line-height: 1.35 }
+.hh .keys button.ok:disabled { opacity: .5 }
+
+/* ── 面板與對話框 ── */
+.hhsheet, .hhdlg { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center }
+.hhdlg { z-index: 70; align-items: center }
+.hh .veil { position: absolute; inset: 0; background: rgba(20, 28, 33, .45) }
+.hh .panel { position: relative; width: 100%; max-height: 88%; display: flex; flex-direction: column; background: var(--bg); border-radius: var(--r-panel) var(--r-panel) 0 0 }
+.hh .panelbody { flex: 1 1 auto; min-height: 0; overflow: hidden auto }
+.hh .panel .shd { padding: 14px 14px 6px; gap: 8px }
+.hh .panel .shd h3 { min-width: 0; overflow-wrap: anywhere }
+.hh .panel .btnrow { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+.hh .fld.first { padding-top: 18px }
+.hh .lbl.gap { margin-top: 10px }
+.hhdlg .dlg { position: relative; width: min(394px, calc(100% - 36px)); margin: 0 }
+.hh .dlgs { overflow-wrap: anywhere }
+.hh .chip { max-width: 100%; overflow-wrap: anywhere; text-align: left }
+.hh .chip.alt { gap: 4px; color: var(--wi) }
+.hh .sharedhead { margin-top: 10px }
+.hh .shareline b { font-size: var(--fs-body); font-weight: 600 }
+.hh .addrow { justify-content: flex-start; gap: 10px; border: 0; color: inherit }
+.hh .addrow .fieldrow { flex: 1; min-width: 0 }
+.hh .addrow .btn { flex: none; width: auto; padding: 0 14px }
+.hh .addrow .avatar input::placeholder { opacity: .35 }
+.hh .ownrow { display: flex; align-items: center; gap: 9px; min-height: 48px }
+.hh .ownrow .t { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.hh .fxbtn { min-height: 44px; color: var(--wi); font-size: var(--fs-body) }
+.hh .fixbox { padding-top: 6px }
+.hh .fixrow { display: flex; align-items: center; gap: 10px; min-height: 52px }
+.hh .fixrow .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body) }
+.hh .fixrow input { flex: 0 0 116px; width: 116px; height: 44px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums }
+.hh .effect { margin-top: 8px; color: var(--gr); line-height: 1.5 }
+.hh .stamt { display: flex; align-items: center; gap: 6px; border-bottom: 1.5px solid var(--fl); font-size: 28px; font-weight: 600 }
+.hh .stamt input, .hh .stamt input:focus { flex: 1; min-width: 0; height: 52px; padding: 0; border: 0; box-shadow: none; outline: none; background: none; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums }
+.hh .gapbox { padding-top: 12px }
+.hh .eff { padding-top: 12px; font-size: var(--fs-sub); color: var(--gr) }
+.hh .eff > div { display: flex; justify-content: space-between; gap: 10px; line-height: 24px }
+.hh .eff b { font-size: inherit; font-weight: 500; color: var(--ink); text-align: right }
+.hh .billtx { margin: 0 0 14px; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.7; user-select: text; -webkit-user-select: text }
+
+/* 矮螢幕（iPhone SE）：按鍵矮一點，類別還看得到一排以上 */
+@media (max-height: 640px) {
+  .hh .cgwrap { min-height: 84px }
+  .hh .keys { grid-auto-rows: 40px; gap: 5px }
+  .hh .amtbar, .hh .recents { min-height: 46px }
+  .hh .recents { padding: 4px 0 }
+}
+@media (max-width: 350px) {
+  .hh .meta .dt > button { width: 36px }
+  .hh .meta .wh { padding: 0 8px }
+}

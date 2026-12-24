@@ -268,10 +268,11 @@ begin
                                             where (x->>'member_id')::uuid = v_payer) <> 0))
   then raise exception 'bad shares' using errcode = 'HH003'; end if;
 
-  -- 新增的 id 由手機先產生：訊號慢、同一張表單送兩次，第二次直接回第一次存好的那筆
+  -- 新增的 id 由手機先產生：訊號慢、同一張表單送兩次，第二次就當作修改第一次存好的那筆（中間可能又改了金額）
   if v_id is null and exists (select 1 from household_entries where id = v_new) then
-    if exists (select 1 from household_entries where id = v_new and created_by = v_uid) then return v_new; end if;
-    raise exception 'not yours' using errcode = '42501';
+    if not exists (select 1 from household_entries where id = v_new and created_by = v_uid) then
+      raise exception 'not yours' using errcode = '42501'; end if;
+    v_id := v_new;
   end if;
   if v_id is null then
     insert into household_entries (id, household_id, kind, entry_date, category, category_emoji, title, amount,
@@ -284,6 +285,14 @@ begin
     select * into v_old from household_entries where id = v_id and deleted_at is null for update;
     if not found or not can_see_household_entry(v_id) then raise exception 'not yours' using errcode = '42501'; end if;
     if p->>'updated_at' is not null and (p->>'updated_at')::timestamptz <> v_old.updated_at then
+      -- 同一次修改送了兩遍（第一次其實存進去了）：內容一模一樣就當作成功
+      if v_old.updated_by = v_uid and (v_old.kind, v_old.entry_date, v_old.category, v_old.title, v_old.amount, v_old.payer_member_id, v_old.split_mode)
+           is not distinct from (v_kind, (p->>'entry_date')::date, p->>'category', btrim(p->>'title'), v_amount, v_payer, v_mode)
+         and (select count(*) from household_shares where entry_id = v_id) = v_n
+         and not exists (select 1 from jsonb_array_elements(v_shares) x left join household_shares s
+                          on s.entry_id = v_id and s.member_id = (x->>'member_id')::uuid
+                         where s.amount is distinct from (x->>'amount')::int
+                            or (s.member_id = v_me and s.scope <> v_scope)) then return v_id; end if;
       raise exception 'changed by someone else' using errcode = 'HH001'; end if;
     -- 已經還過錢的，不能換付錢的人，也不能把還錢的人拿掉：那筆還款會不知道算誰的
     if exists (select 1 from household_shares s where s.entry_id = v_id and (s.repaid <> 0 or s.waived <> 0)
@@ -310,6 +319,8 @@ end $$;
 create function public.delete_household_entry(p_entry uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
+  if exists (select 1 from household_entries where id = p_entry and deleted_at is not null and updated_by = auth.uid()) then
+    return; end if;                              -- 同一次刪除送了兩遍
   perform 1 from household_entries where id = p_entry and deleted_at is null for update;
   if not found or not can_see_household_entry(p_entry) then raise exception 'not yours' using errcode = '42501'; end if;
   if exists (select 1 from household_shares where entry_id = p_entry and (repaid <> 0 or waived <> 0)) then
