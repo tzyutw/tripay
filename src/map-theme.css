@@ -247,3 +247,21 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 /* ── 對話框 ──
    白底上的白對話框一定要有遮罩才看得出邊界。 */
 .scrim { position: fixed; inset: 0; z-index: 69; padding: 0 }
+
+/* ══ Phase 2 A：副卡記帳（通訊錄／卡片管理／帳單）══
+   從 Tripay_原型.html 的同名規則搬來。列與輸入框的樣子吃上面換裝的 .rowb／.fieldrow，這裡只補新的 */
+.l4 { color: var(--gr); font-weight: 400; flex: none; font-variant-numeric: tabular-nums }
+.cn { min-width: 0; overflow-wrap: anywhere }
+.cardline { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-body); font-weight: 600 }
+.rowb .s { display: block; font-size: var(--fs-sub); color: var(--gr); font-variant-numeric: tabular-nums }
+.cardsec { display: flex; align-items: center; gap: 6px; min-width: 0 }
+.cardgrp { display: flex; flex-direction: column; margin: 0 14px 14px }
+.cardgrp .subs { display: flex; flex-direction: column; margin-left: 24px; padding-left: 10px; border-left: 1px solid var(--ln) }
+.rowb.addsub { border-bottom-style: dashed; color: var(--wi); font-size: var(--fs-body); font-weight: 600 }
+.fieldrow > .unit { flex: none; font-size: var(--fs-body); color: var(--md) }
+/* 看得見的 chip 不放大，用透明的 ::after 上下撐到 44；列距配合拉開，上下兩列才不會重疊 */
+.tapchip { position: relative }
+.tapchip::after { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px }
+.chips.tapgap { row-gap: 12px }
+.tapx { position: relative }
+.tapx::after { content: ''; position: absolute; inset: -12px }

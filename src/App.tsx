@@ -15,6 +15,9 @@ import SharePage from '@/pages/SharePage';
 
 /* 後台-0　後台頁**延遲載入**：家人開 app 時不會下載這一包，主程式大小不變。
    能不能看到資料由資料庫的 `admin_*` 函式決定，不是靠這裡藏起來。 */
+const PeoplePage = lazy(() => import('@/pages/cards/PeoplePage'));
+const CardsPage  = lazy(() => import('@/pages/cards/CardsPage'));
+const BillsPage  = lazy(() => import('@/pages/cards/BillsPage'));
 const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
 
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
@@ -38,6 +41,10 @@ function PageSlide({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/** 用到才下載的頁面 */
+const Later = ({ children }: { children: React.ReactNode }) =>
+  <Suspense fallback={<div className="spin"><i /></div>}>{children}</Suspense>;
 
 function ProtectedLayout() {
   return (
@@ -82,6 +89,9 @@ export default function App() {
               <Route path="/trips/:id/delete"     element={<ExpenseListPage />} />
               <Route path="/trips/:id/settlement" element={<SettlementPage />} />
               <Route path="/settings"             element={<SettingsPage />} />
+              <Route path="/people" element={<Later><PeoplePage /></Later>} />
+              <Route path="/cards"  element={<Later><CardsPage /></Later>} />
+              <Route path="/bills"  element={<Later><BillsPage /></Later>} />
               <Route path="/admin/*" element={
                 <Suspense fallback={<div className="spin"><i /></div>}><AdminPage /></Suspense>
               } />

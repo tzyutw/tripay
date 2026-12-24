@@ -1,11 +1,11 @@
 /* 實作-C-3　量測靶的 supabase 樁：量版面不連網路，回傳形狀與真實查詢一致。
    這個檔要在任何畫面模組 evaluate 之前跑完，所以獨立成一個 import。 */
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
-         CONFIRMED_ID, noExpenses, tripMissing } from './fixtures';
+         CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
 
 /* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
-const P2 = p2Rows(new URLSearchParams(location.search).get('p2'));
+const P2 = p2Rows(new URLSearchParams(location.search).get('p2'), !membersHaveEmoji);
 
 /* `?state=settled`：讓 S-05 走到「已結算、逐筆標記付清」那一態，
    才畫得出「查看計算依據」的逐人列。預設維持 active，不動既有版面基準。 */

@@ -19,13 +19,14 @@ export interface P2Rows {
   expenses: (Expense & { expense_splits: ExpenseSplit[] })[];
 }
 
-export function p2Rows(mode: string | null): P2Rows {
+/** noEmoji：跟旅遊那邊的 `?members=noemoji` 同一個開關 */
+export function p2Rows(mode: string | null, noEmoji = false): P2Rows {
   const out: P2Rows = { people: [], cards: [], trips: [], trip_members: [], expenses: [] };
   if (!mode || mode === 'empty') return out;
   const long = mode === 'long';
 
   out.people = fx.people.map((p, i) => ({
-    id: p.id, owner_id: 'u1', emoji: p.emoji, created_at: at(i), updated_at: AT,
+    id: p.id, owner_id: 'u1', emoji: noEmoji ? '' : p.emoji, created_at: at(i), updated_at: AT,
     name: long && p.id === 'p-ming' ? '名字特別特別長的那位小明同學' : p.name,
   }));
   if (mode === 'nocard') return out;

@@ -31,6 +31,9 @@ import SharePage from '@/pages/SharePage';
 import SettingsPage from '@/pages/SettingsPage';
 import PrivacyPage from '@/pages/PrivacyPage';
 import TermsPage from '@/pages/TermsPage';
+import PeoplePage from '@/pages/cards/PeoplePage';
+import CardsPage from '@/pages/cards/CardsPage';
+import BillsPage from '@/pages/cards/BillsPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
    先前是 `retry:false, gcTime:0`——快取等於不存在，
@@ -66,6 +69,11 @@ interface ScreenDef {
   /** 一個畫面掛多個不同元件時用（S-05 會導回 S-03） */
   routes?: { path: string; el: React.ReactNode }[];
 }
+const P2_ROUTES = [
+  { path: '/settings', el: <SettingsPage /> }, { path: '/people', el: <PeoplePage /> },
+  { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> },
+  ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
+];
 const SCREENS: Record<string, ScreenDef> = {
   s00:  { route: '/login',    el: <LoginPage /> },
   /* 🔴 實作-登-4　新開的兩頁**一定要掛進量測靶**。
@@ -90,7 +98,12 @@ const SCREENS: Record<string, ScreenDef> = {
           routes: [{ path: '/trips/:id/settlement', el: <SettlementPage /> },
                    ...TRIP_PATHS.map(pt => ({ path: pt, el: <ExpenseListPage /> }))] },
   s06:  { route: '/share/tok', path: '/share/:token', el: <SharePage /> },
-  s07:  { route: '/settings', el: <SettingsPage /> },
+  s07:  { route: '/settings', routes: P2_ROUTES },
+  /* 副卡記帳。編號 s08／s09 被隱私權與條款用掉了，這三頁用名字。
+     四頁互相連得到，所以路徑一起註冊；資料要加 `&p2=1` 才有 */
+  people: { route: '/people', routes: P2_ROUTES },
+  cards:  { route: '/cards',  routes: P2_ROUTES },
+  bills:  { route: '/bills',  routes: P2_ROUTES },
   /* 實作-L-4　「⋯」改成獨立頁面之後要能單獨量它 */
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },
 };
