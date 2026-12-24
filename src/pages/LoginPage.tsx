@@ -4,6 +4,8 @@ import { supabase } from '@/lib/supabaseClient';
 import { bootAuthError } from '@/lib/authError';
 import type { AuthError } from '@/lib/authError';
 import HomeMap from '@/components/map/HomeMap';
+import { inLine, externalLoginUrl } from '@/lib/inAppBrowser';
+import { MSG_LINE_T, MSG_LINE_B, MSG_LINE_MANUAL, LABEL_OPEN_BROWSER } from '@/lib/messages';
 
 /* 裝飾用的三條航線，不是使用者的行程 */
 const SHOW = ['東京', '濟州島', '沖繩'].map(name => ({ id: name, name }));
@@ -21,6 +23,8 @@ export default function LoginPage() {
   /* 🔴 實作-登-1　開機時抓下來的 OAuth 錯誤（見 `lib/authError.ts`）。
      `signInWithOAuth` 自己回的 error 也走同一個區塊。 */
   const [authErr, setAuthErr] = useState<AuthError | null>(bootAuthError);
+
+  const line = inLine();
 
   async function handleGoogleLogin() {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -55,12 +59,27 @@ export default function LoginPage() {
             <p className="loginerr-raw">Google 的回覆：{authErr.description ?? authErr.code}</p>
           </div>
         )}
-        <button
-          onClick={handleGoogleLogin}
-          className="gbtn active:scale-[0.97] transition-transform duration-100"
-        >
-          <GoogleMark /> 用 Google 繼續
-        </button>
+        {/* 在 LINE 裡 Google 不給登入，所以這裡不放 Google 那顆，換成「用手機瀏覽器打開」 */}
+        {line ? (
+          <>
+            <div className="loginerr tip" role="note">
+              <p className="loginerr-t">{MSG_LINE_T}</p>
+              <p className="loginerr-b">{MSG_LINE_B}</p>
+              {/* 已經帶著參數還留在 LINE 裡＝自動跳轉沒有成功，才需要教手動的方法 */}
+              {line === 'stuck' && <p className="loginerr-b">{MSG_LINE_MANUAL}</p>}
+            </div>
+            <a href={externalLoginUrl()} className="gbtn active:scale-[0.97] transition-transform duration-100">
+              {LABEL_OPEN_BROWSER}
+            </a>
+          </>
+        ) : (
+          <button
+            onClick={handleGoogleLogin}
+            className="gbtn active:scale-[0.97] transition-transform duration-100"
+          >
+            <GoogleMark /> 用 Google 繼續
+          </button>
+        )}
         {/* 實作-登-2／登-3　Google 發布正式版時，同意畫面要有這兩個連結 */}
         <p className="loginlegal">
           <Link to="/privacy">隱私權政策</Link>

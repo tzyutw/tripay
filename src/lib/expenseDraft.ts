@@ -1,0 +1,67 @@
+/* 「記一筆」還沒存的內容。放在手機上（localStorage），一趟一份。
+ *
+ * 由來：碰到表單外面的灰底，打好的全部不見；手機把 App 關掉也一樣。
+ *
+ * `id` 是這一筆將來在資料庫的編號，由手機先產生。訊號慢時按了兩次「記下來」，
+ * 兩次帶的是同一個編號，所以只會有一筆。`sent`＝這個編號已經送出過（不確定有沒有成功）。
+ */
+import type { FormState } from '@/components/ExpenseFormSheet';
+
+export interface ExpenseDraft { id: string; sent: boolean; f: FormState }
+
+const key = (tripId: string) => `tripay.draft.${tripId}`;
+
+/** `crypto.randomUUID` 要 iOS 15.4 以上，舊的自己組 */
+export function newId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** 有沒有值得留的東西。只選了付款人或日期不算 */
+export function worthKeeping(f: FormState): boolean {
+  return [f.title, f.forAmt, f.twdAmt, f.note, ...Object.values(f.indiv)].some(v => v.trim() !== '');
+}
+
+export function saveDraft(tripId: string, d: ExpenseDraft): void {
+  try { localStorage.setItem(key(tripId), JSON.stringify(d)); } catch { /* 隱私模式寫不進去就算了 */ }
+}
+
+/** 只清掉自己那一份：慢了十幾秒才存成功的那次，不可以清掉使用者後來新打的 */
+export function clearDraft(tripId: string, id: string): void {
+  try { if (read(tripId)?.id === id) localStorage.removeItem(key(tripId)); } catch { /* 同上 */ }
+}
+
+function read(tripId: string): ExpenseDraft | null {
+  const raw = localStorage.getItem(key(tripId));
+  return raw ? JSON.parse(raw) as ExpenseDraft : null;
+}
+
+/**
+ * @param base    空白表單；以後多了欄位，舊的那份也補得齊
+ * @param members 這趟現在的成員；中途被移除的人要拿掉
+ * @param saved   清單上已經有的消費：上次其實有存進去，就不要再拿出來
+ */
+export function loadDraft(
+  tripId: string, base: FormState, members: string[],
+  saved: { id: string; expense_splits: unknown[] }[],
+): ExpenseDraft | null {
+  try {
+    const d = read(tripId);
+    if (!d?.id || !d.f) return null;
+    const has = (id: string | null) => id != null && members.includes(id);
+    const f: FormState = { ...base, ...d.f };
+    f.parts = f.parts.filter(has);
+    f.payer = has(f.payer) ? f.payer : null;
+    f.single = has(f.single) ? f.single : null;
+    if (f.kind === 'single' && !f.single) f.kind = 'shared';
+    if (!worthKeeping(f)) return null;
+    /* 分帳的人也要齊才算存好；只存到一半的留著，再按一次會補完 */
+    const row = d.sent ? saved.find(e => e.id === d.id) : undefined;
+    const need = f.kind === 'single' ? 1 : f.parts.length;
+    if (row && row.expense_splits.length >= need) { clearDraft(tripId, d.id); return null; }
+    return { id: d.id, sent: Boolean(d.sent), f };
+  } catch { return null; }
+}
