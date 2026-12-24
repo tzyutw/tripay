@@ -56,7 +56,7 @@ function Together({ H }: { H: Household }) {
         <button className="swchip" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起來' : '邀家人一起記'}</button></div>
       {others.filter(m => m.user_id).map(m => row(m, '已經加入'))}
       {!open && !others.some(m => m.user_id) && <p className="hint elsefail">現在只有你在記</p>}
-      {open && others.filter(m => !m.user_id).map(m => row(m, '還沒加入'))}
+      {open && others.filter(m => !m.user_id && !m.brought_by).map(m => row(m, '還沒加入'))}
       {open && <div className="fld addhome"><div className="chips"><AddChip open={adding} label="新增家人" onClick={() => setAdding(!adding)} /></div>
         {adding && <AddPanel value={item} onChange={setItem} onAdd={addIt} busy={add.isPending} label="家人的名字" placeholder="例如：阿姨" />}</div>}
     </>

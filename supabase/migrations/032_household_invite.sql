@@ -19,9 +19,13 @@ alter table public.household_invites enable row level security;
 revoke all on public.household_invites from public, anon, authenticated;
 -- 刻意不開任何政策：只有下面的函式碰得到
 
+-- 這位家人是誰加入時帶來的。開家的人不能邀他：連上的人會看到帶他來的那個人的帳
+alter table public.household_members add column brought_by uuid references public.profiles(id) on delete set null;
+
 -- ── 內部用（前端叫不到）──────────────────────────────────────────────────────
--- 把幾筆帳和結清紀錄搬到另一個家。p_self → p_new_self 是同一個人；其他人照名字對，那邊沒有就新增。
-create function public.household_move(p_entries uuid[], p_settles uuid[], p_to uuid, p_self uuid, p_new_self uuid)
+-- 把幾筆帳和結清紀錄搬到另一個家。p_self → p_new_self 是同一個人。
+-- 其他人只有「跟開家的人同名」才當作同一個，其餘一律新增（撞名就加數字）：兩邊的「媽媽」多半是兩個人，併錯會看到別人的帳。
+create function public.household_move(p_entries uuid[], p_settles uuid[], p_to uuid, p_self uuid, p_new_self uuid, p_by uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_map jsonb := jsonb_build_object(p_self, p_new_self); m household_members; v_id uuid; v_name text; i int;
 begin
@@ -29,14 +33,15 @@ begin
              and (exists (select 1 from household_shares s where s.member_id = x.id and s.entry_id = any (p_entries))
                or exists (select 1 from household_settlements s where s.id = any (p_settles) and x.id in (s.from_member_id, s.to_member_id)))
            order by x.sort_order, x.id loop
-    select id into v_id from household_members where household_id = p_to and name = m.name and id <> p_new_self;
+    select x.id into v_id from household_members x join households h on h.id = x.household_id
+      where x.household_id = p_to and x.name = m.name and x.id <> p_new_self and x.user_id = h.owner_id;
     if v_id is null then
-      v_name := m.name; i := 1;                    -- 跟他自己同名的另一個人：後面加數字，不能併成一個
+      v_name := m.name; i := 1;                    -- 同名的另一個人：後面加數字
       while exists (select 1 from household_members where household_id = p_to and name = v_name) loop
         i := i + 1; v_name := left(m.name, 36) || ' ' || i;
       end loop;
-      insert into household_members (household_id, name, emoji, sort_order)
-        values (p_to, v_name, m.emoji, (select coalesce(max(sort_order), 0) + 1 from household_members where household_id = p_to))
+      insert into household_members (household_id, name, emoji, brought_by, sort_order)
+        values (p_to, v_name, m.emoji, p_by, (select coalesce(max(sort_order), 0) + 1 from household_members where household_id = p_to))
         returning id into v_id;
     end if;
     v_map := v_map || jsonb_build_object(m.id, v_id);
@@ -69,7 +74,8 @@ returns text language plpgsql security definer set search_path = public, pg_temp
 declare v_code text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
 begin
   perform 1 from household_members m join households h on h.id = m.household_id
-    where m.id = p_member and m.user_id is null and h.owner_id = (select auth.uid()) for update of m;
+    where m.id = p_member and m.user_id is null and h.owner_id = (select auth.uid())
+      and (m.brought_by is null or m.brought_by = h.owner_id) for update of m;
   if not found then raise exception 'not invitable' using errcode = '42501'; end if;
   insert into household_invites (member_id, code_hash, expires_at) values (p_member, invite_hash(v_code), now() + interval '7 days')
     on conflict (member_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, used_by = null, created_at = now();
@@ -78,7 +84,7 @@ end $$;
 
 create function public.unlink_household_member(p_member uuid)
 returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_home uuid; v_uid uuid; v_new uuid; v_me uuid; v_entries uuid[]; v_settles uuid[]; m household_members;
+declare v_home uuid; v_uid uuid; v_new uuid; v_me uuid; v_entries uuid[]; v_settles uuid[]; m household_members; st household_settlements; v_half uuid; v_sum int;
 begin
   select h.id into v_home from households h join household_members x on x.household_id = h.id
    where x.id = p_member and h.owner_id = (select auth.uid()) for update of h;
@@ -96,6 +102,20 @@ begin
      and not exists (select 1 from household_shares s join household_members o on o.id = s.member_id
                       where s.entry_id = e.id and o.user_id is not null and o.id <> p_member);
   v_entries := coalesce(v_entries, '{}');
+  -- 一次結清裡，有的帳跟著走、有的留下：拆成兩張，各自的金額照自己的明細加總
+  for st in select x.* from household_settlements x where x.household_id = v_home and p_member in (x.from_member_id, x.to_member_id)
+             and exists (select 1 from household_settlement_items i where i.settlement_id = x.id and i.entry_id = any (v_entries))
+             and exists (select 1 from household_settlement_items i where i.settlement_id = x.id and i.entry_id <> all (v_entries)) loop
+    insert into household_settlements (household_id, from_member_id, to_member_id, amount, settled_on, created_by, created_at)
+      values (v_home, st.from_member_id, st.to_member_id, 0, st.settled_on, st.created_by, st.created_at) returning id into v_half;
+    update household_settlement_items set settlement_id = v_half where settlement_id = st.id and entry_id = any (v_entries);
+    for v_half in select unnest(array[v_half, st.id]) loop
+      select coalesce(sum(case when i.member_id = st.from_member_id then i.repaid else -i.repaid end), 0) into v_sum
+        from household_settlement_items i where i.settlement_id = v_half;
+      update household_settlements set amount = abs(v_sum), from_member_id = case when v_sum < 0 then st.to_member_id else st.from_member_id end,
+             to_member_id = case when v_sum < 0 then st.from_member_id else st.to_member_id end where id = v_half;
+    end loop;
+  end loop;
   -- 結清紀錄：對方沒有帳號，而且裡面的每一筆都跟著走的才搬
   select array_agg(s.id) into v_settles from household_settlements s where s.household_id = v_home
      and p_member in (s.from_member_id, s.to_member_id)
@@ -104,7 +124,7 @@ begin
 
   insert into households (owner_id) values (v_uid) on conflict (owner_id) do update set owner_id = excluded.owner_id returning id into v_new;
   insert into household_members (household_id, name, emoji, sort_order) values (v_new, m.name, m.emoji, 0) returning id into v_me;
-  perform household_move(v_entries, coalesce(v_settles, '{}'), v_new, p_member, v_me);
+  perform household_move(v_entries, coalesce(v_settles, '{}'), v_new, p_member, v_me, v_uid);
   update household_members set user_id = null where id = p_member;
   update household_members set user_id = v_uid where id = v_me;
   return true;
@@ -132,7 +152,8 @@ begin
   elsif v_mine.id is not null then
     select count(*), count(*) filter (where exists (
              select 1 from household_shares s join household_members o on o.id = s.member_id
-               join household_members t on t.household_id = m.household_id and t.name = o.name and t.user_id is not null
+               join household_members t on t.household_id = m.household_id and t.name = o.name
+               join households h on h.id = t.household_id and h.owner_id = t.user_id
               where s.entry_id = e.id and o.id <> v_mine.id))
       into v_n, v_shared from household_entries e where e.household_id = v_mine.household_id and e.deleted_at is null;
   end if;
@@ -161,7 +182,7 @@ begin
     if exists (select 1 from household_members where household_id = v_old and user_id <> v_uid) then return false; end if;
     select coalesce(array_agg(id), '{}') into v_entries from household_entries where household_id = v_old;
     select coalesce(array_agg(id), '{}') into v_settles from household_settlements where household_id = v_old;
-    perform household_move(v_entries, v_settles, v_home, v_me, v_member);
+    perform household_move(v_entries, v_settles, v_home, v_me, v_member, v_uid);
     delete from households where id = v_old;                                   -- 帳都搬走了，剩下的只有名單
   end if;
   update household_members set user_id = v_uid where id = v_member;
@@ -169,7 +190,7 @@ begin
   return true;
 end $$;
 
-revoke execute on function public.household_move(uuid[], uuid[], uuid, uuid, uuid), public.household_owner_name(uuid) from public, anon, authenticated;
+revoke execute on function public.household_move(uuid[], uuid[], uuid, uuid, uuid, uuid), public.household_owner_name(uuid) from public, anon, authenticated;
 revoke execute on function public.household_link_state(uuid), public.create_household_invite(uuid), public.unlink_household_member(uuid),
   public.accept_household_invite(text) from public, anon;
 revoke execute on function public.peek_household_invite(text) from public;
@@ -181,5 +202,5 @@ commit;
 
 -- rollback（已經加入的人會留在家裡，只是不能再邀）：
 -- drop function if exists public.household_link_state(uuid), public.create_household_invite(uuid), public.unlink_household_member(uuid),
---   public.peek_household_invite(text), public.accept_household_invite(text), public.household_move(uuid[], uuid[], uuid, uuid, uuid), public.household_owner_name(uuid);
--- drop table if exists public.household_invites;
+--   public.peek_household_invite(text), public.accept_household_invite(text), public.household_move(uuid[], uuid[], uuid, uuid, uuid, uuid), public.household_owner_name(uuid);
+-- drop table if exists public.household_invites; alter table public.household_members drop column if exists brought_by;

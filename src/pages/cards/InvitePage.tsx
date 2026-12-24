@@ -20,7 +20,7 @@ const KIND = {
 };
 /** 本來就自己記過的人：說清楚會搬什麼 */
 const moving = ({ moving: n = 0, shared = 0, owner }: HomePeek) => !n ? '' :
-  `你之前自己記的 ${n} 筆會一起搬過來。${shared ? `其中 ${shared} 筆是跟這個家的人分的，加入後對方也看得到；兩邊都記過的，刪掉一筆就好。` : `${owner} 看不到這些。`}`;
+  `你之前自己記的 ${n} 筆會一起搬過來。${shared ? `其中 ${shared} 筆是跟 ${owner} 分的，加入後 ${owner} 也看得到；兩邊都記過的，刪掉一筆就好。` : `${owner} 看不到這些帳，只看得到裡面家人的名字。`}`;
 
 export default function InvitePage({ kind = 'card' }: { kind?: keyof typeof KIND }) {
   const K = KIND[kind];

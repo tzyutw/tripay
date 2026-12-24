@@ -44,7 +44,7 @@ export function useHousehold() {
       const uid = await userId();
       await rpc('ensure_household');
       const [members, entries, settlements, categories, homes] = await Promise.all([
-        readAll<HMember>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order')
+        readAll<HMember>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order, brought_by')
           .order('sort_order').order('id').range(a, b).abortSignal(signal)),
         readAll<HEntry>((a, b) => supabase.from('household_entries')
           .select('id, kind, entry_date, category, category_emoji, title, amount, payer_member_id, split_mode, created_by, created_at, updated_at, household_shares(member_id, amount, fixed, repaid, waived, scope)')

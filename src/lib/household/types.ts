@@ -11,6 +11,8 @@ export interface HMember {
   emoji: string;
   user_id: string | null;
   sort_order: number;
+  /** 誰加入時帶來的（帳號）；開家的人不能邀別人帶來的人 */
+  brought_by?: string | null;
 }
 
 export interface HShare {

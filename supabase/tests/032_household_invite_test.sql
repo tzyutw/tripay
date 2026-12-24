@@ -45,7 +45,7 @@ do $$ begin perform create_household_invite(pg_temp.k('bm')::uuid); raise except
   exception when insufficient_privilege then insert into _ok values ('1b 只有開家的人能邀'); end $$;
 select pg_temp.ok(unlink_household_member(pg_temp.k('bm')::uuid) = false and household_link_state(pg_temp.k('bm')::uuid) is null, '1c 別人不能解除、看不到狀態');
 do $$ begin perform 1 from household_invites; raise exception 'FAIL 1d'; exception when insufficient_privilege then insert into _ok values ('1d 邀請那張表前端讀不到'); end $$;
-do $$ begin perform household_move('{}', '{}', null, null, null); raise exception 'FAIL 1e'; exception when insufficient_privilege then insert into _ok values ('1e 搬帳的函式前端叫不到'); end $$;
+do $$ begin perform household_move('{}', '{}', null, null, null, null); raise exception 'FAIL 1e'; exception when insufficient_privilege then insert into _ok values ('1e 搬帳的函式前端叫不到'); end $$;
 
 -- 2 點開連結
 select pg_temp.act('');
@@ -114,12 +114,60 @@ reset role; update household_invites set expires_at = now() - interval '1 second
 set local role authenticated; select pg_temp.act('d');
 select pg_temp.ok((peek_household_invite(pg_temp.k('exp'))->>'ok')::boolean = false, '7a 過期的不能用');
 
+-- 9 一次結清跨到兩邊、兩邊都有同名的人（審查退回的三點，2026-12-25）
+select pg_temp.act('b');
+insert into _k select '三人', pg_temp.put('三人晚餐', 'split', my_household_member_id(), jsonb_build_object(my_household_member_id(), 100, pg_temp.mem('ZZa'), 100, pg_temp.mem('ZZ丁'), 100));
+insert into _k select '兩人', pg_temp.put('兩人私帳', 'split', my_household_member_id(), jsonb_build_object(my_household_member_id(), 100, pg_temp.mem('ZZ丁'), 100));
+insert into _k select '丁欠', pg_temp.put('丁先付', 'lend', pg_temp.mem('ZZ丁'), jsonb_build_object(my_household_member_id(), 250, pg_temp.mem('ZZ丁'), 0));
+select settle_household(pg_temp.mem('ZZ丁'), -50, '2026-12-08', jsonb_build_array(jsonb_build_object('entry_id', pg_temp.k('三人'), 'left', 100, 'repaid', 100),
+  jsonb_build_object('entry_id', pg_temp.k('兩人'), 'left', 100, 'repaid', 100), jsonb_build_object('entry_id', pg_temp.k('丁欠'), 'left', 250, 'repaid', 250)));
+reset role;
+create function pg_temp.repaid_ok() returns boolean language sql as $$ select not exists (select 1 from household_shares s
+  where s.repaid + 1000000 * s.waived <> (select coalesce(sum(i.repaid + 1000000 * i.waived), 0) from household_settlement_items i where i.entry_id = s.entry_id and i.member_id = s.member_id))
+  and not exists (select 1 from household_settlements t where t.amount <> (select coalesce(sum(case when i.member_id = t.from_member_id then i.repaid else -i.repaid end), 0) from household_settlement_items i where i.settlement_id = t.id)) $$;
+create function pg_temp.home_ok() returns boolean language sql as $$ select not exists (select 1 from household_shares s join household_entries e on e.id = s.entry_id join household_members m on m.id = s.member_id where m.household_id <> e.household_id)
+  and not exists (select 1 from household_entries e join household_members m on m.id = e.payer_member_id where m.household_id <> e.household_id)
+  and not exists (select 1 from household_settlements t join household_members m on m.id in (t.from_member_id, t.to_member_id) where m.household_id <> t.household_id)
+  and not exists (select 1 from household_settlement_items i join household_settlements t on t.id = i.settlement_id join household_entries e on e.id = i.entry_id where e.household_id <> t.household_id) $$;
+select pg_temp.ok(pg_temp.repaid_ok() and pg_temp.home_ok(), '9a 解除前：已還＝結清明細加總');
+set local role authenticated; select pg_temp.act('a');
+select pg_temp.ok(unlink_household_member(pg_temp.k('bm')::uuid), '9b0 解除');
+reset role;
+select pg_temp.ok(pg_temp.repaid_ok() and pg_temp.home_ok(), '9b 解除後：已還仍等於明細加總，紀錄沒有不見');
+select pg_temp.ok((select array_agg(t.amount order by t.amount) from household_settlements t where t.settled_on = '2026-12-08') = array[100, 150], '9c 一張拆成兩張，方向相反也對');
+set local role authenticated; select pg_temp.act('a');
+do $$ begin perform delete_household_entry(pg_temp.k('三人')::uuid); raise exception 'FAIL 9d'; exception when sqlstate 'HH002' then insert into _ok values ('9d 結清過的還是刪不掉'); end $$;
+select delete_household_entry((select id from household_entries where title = '乙甲'));
+select pg_temp.ok(not pg_temp.sees('乙甲'), '9e 對方付、對方記的一起分，解除後這邊刪得掉');
+select pg_temp.act('b');
+select pg_temp.ok(exists (select 1 from household_settlements where settled_on = '2026-12-08' and amount = 150), '9f 對方那邊看得到自己那張結清');
+select undo_household_settlement((select id from household_settlements where settled_on = '2026-12-08'));
+select pg_temp.act('a');
+insert into _k select 'c9', create_household_invite(pg_temp.k('bm')::uuid);
+select pg_temp.act('b');
+select pg_temp.ok(accept_household_invite(pg_temp.k('c9')), '9g 再加入');
+reset role; select pg_temp.ok(pg_temp.repaid_ok() and pg_temp.home_ok(), '9h 再加入後都對得起來');
+select pg_temp.ok((select count(*) from household_members m where m.household_id = (select household_id from household_members where id = pg_temp.k('bm')::uuid) and m.name like 'ZZ丁%') = 2, '9i 同名的「丁」不自動併成一個');
+set local role authenticated; select pg_temp.act('a');
+do $$ begin perform create_household_invite((select id from household_members where name = 'ZZ丁 2')); raise exception 'FAIL 9j'; exception when insufficient_privilege then insert into _ok values ('9j 對方帶來的人，開家的人不能邀'); end $$;
+
+-- 10 舊家裡同時有「小美」「小美 2」，邀請對象也叫小美
+reset role; insert into auth.users (id, email) values ('99999999-0000-0000-0000-000000000009', 'zz-9@example.test') on conflict do nothing;
+insert into _u values ('9', '99999999-0000-0000-0000-000000000009'); insert into public.profiles (id, display_name) values ('99999999-0000-0000-0000-000000000009', 'ZZ9') on conflict (id) do update set display_name = 'ZZ9';
+set local role authenticated; select pg_temp.act('9'), ensure_household(), add_household_member('ZZ丁'), add_household_member('ZZ丁 2');
+select pg_temp.put('兩個丁', 'split', pg_temp.mem('ZZ9'), jsonb_build_object(pg_temp.mem('ZZ9'), 1, pg_temp.mem('ZZ丁'), 1, pg_temp.mem('ZZ丁 2'), 1));
+select pg_temp.act('a');
+insert into _k select 'c10', create_household_invite(pg_temp.mem('ZZ丁'));
+select pg_temp.act('9');
+select pg_temp.ok(accept_household_invite(pg_temp.k('c10')), '10a 加入得了');
+select pg_temp.ok((select count(distinct s.member_id) from household_shares s join household_entries e on e.id = s.entry_id where e.title = '兩個丁') = 3, '10b 三個人還是三個人');
+
 -- 8 旅遊、副卡、日常合起來結：資料連得起來（還沒做功能，只確認位置）
 reset role;
 insert into cards (id, owner_id, nickname, is_primary) select '55555555-0000-0000-0000-000000000001', id, 'ZZ主卡', true from _u where k = 'a';
 insert into trips (id, owner_id, name, currency, start_date, end_date, kind, card_id) select ('22222222-0000-0000-0000-00000000000' || n)::uuid, (select id from _u where k = 'a'), 'ZZ' || kd, 'TWD', '2026-12-01', '2026-12-31', kd::trip_kind, case kd when 'statement' then '55555555-0000-0000-0000-000000000001'::uuid end from (values (1, 'trip'), (2, 'statement')) x(n, kd);
 insert into trip_members (id, trip_id, name, sort_order, person_id) select ('33333333-0000-0000-0000-0000000000' || t || o)::uuid, ('22222222-0000-0000-0000-00000000000' || t)::uuid, 'ZZ' || o, o, case o when 1 then '11111111-0000-0000-0000-00000000000b'::uuid end from generate_series(1, 2) t, generate_series(0, 1) o;
-insert into settlements (id, trip_id, status) select ('44444444-0000-0000-0000-00000000000' || t)::uuid, ('22222222-0000-0000-0000-00000000000' || t)::uuid, 'confirmed' from generate_series(1, 2) t;
+insert into settlements (id, trip_id, status, created_by) select ('44444444-0000-0000-0000-00000000000' || t)::uuid, ('22222222-0000-0000-0000-00000000000' || t)::uuid, 'confirmed', (select id from _u where k = 'a') from generate_series(1, 2) t;
 insert into settlement_items (settlement_id, from_member_id, to_member_id, amount) select ('44444444-0000-0000-0000-00000000000' || t)::uuid, ('33333333-0000-0000-0000-0000000000' || t || 1)::uuid, ('33333333-0000-0000-0000-0000000000' || t || 0)::uuid, 100 * t from generate_series(1, 2) t;
 select pg_temp.ok((select jsonb_object_agg(t.kind, i.amount) from household_members h join trip_members m on m.person_id = h.person_id join settlement_items i on i.from_member_id = m.id and not i.is_cleared
   join settlements s on s.id = i.settlement_id and s.status = 'confirmed' join trips t on t.id = s.trip_id where h.id = pg_temp.k('bm')::uuid) = '{"trip":100,"statement":200}', '8a 邀請、解除、再加入之後，還是查得到同一個人在旅遊和副卡還沒付的錢');
