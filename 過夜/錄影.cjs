@@ -14,6 +14,8 @@ const H = require('../常設檢查/lib/harness.cjs');
 (async () => {
   const [out, script] = process.argv.slice(2);
   const steps = JSON.parse(fs.readFileSync(script, 'utf8'));
+  const KEYS = ['open', 'tap', 'sel', 'fill', 'scroll', 'wait', 'shot'];
+  for (const s of steps) for (const k of Object.keys(s)) if (!KEYS.includes(k)) throw new Error(`劇本裡有不認得的步驟「${k}」`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tripay-rec-'));
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   const { srv, port } = await H.serve(path.join(H.ROOT, 'dist-harness'));
