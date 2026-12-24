@@ -117,11 +117,11 @@ E("store.s05='pending'; renderS05()");
 ok(h1().includes('現在的狀況'),'標題應為「現在的狀況」');
 ok(h1().includes('還會變 —— 之後記帳會影響這裡'),'說明文案應已更新');
 ok(h1().includes('結算後金額固定，可以逐筆標記付清'),'按鈕下方應說明結算會做什麼');
-ok(d.querySelectorAll('#scr-s05 .txrow').length>0,'未結算態應顯示轉帳明細');
-console.log('   未結算轉帳列數:',d.querySelectorAll('#scr-s05 .txrow').length);
+ok(d.querySelectorAll('#scr-s05 .fpay').length>0,'未結算態應顯示轉帳明細');
+console.log('   未結算轉帳列數:',d.querySelectorAll('#scr-s05 .fpay').length);
 
 // 3：切換模式時明細變、淨額不變
-const netD=E("settleTrip('t1').net"); const txD=d.querySelectorAll('#scr-s05 .txrow').length;
+const netD=E("settleTrip('t1').net"); const txD=d.querySelectorAll('#scr-s05 .fpay').length;
 const flatD=h1().includes('txhead');
 setMode('hub'); E("renderS05()");
 const netH=E("settleTrip('t1').net");
@@ -145,7 +145,7 @@ const s1=[...d.querySelectorAll('#scr-s05 .txsec')].map(x=>x.textContent.trim())
 console.log('   中心人只收不撥 → 分段:',s1.join(' / ')||'（只有一段或無）');
 ok(s1.length<=1,'中心人只收不撥時不得留空標題');
 const hubName=E("tripOf('t1').members[0].name");
-ok(![...d.querySelectorAll('#scr-s05 .txrow')].some(r=>{
+ok(![...d.querySelectorAll('#scr-s05 .fpay')].some(r=>{
   const w=[...r.querySelectorAll('.who')].map(x=>x.textContent);
   return w.length===2 && w[0]===w[1];}),'中心人不得出現在自己給自己的列');
 E("store.expenses.t1=[]; renderS05()");

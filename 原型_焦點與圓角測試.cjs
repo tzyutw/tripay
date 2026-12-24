@@ -35,6 +35,7 @@ const INK = () => {
       if (!n.textContent.trim()) continue;
       const el = n.parentElement;
       if (!el || el.classList.contains('bdg')) continue;
+      if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
       if (getComputedStyle(el).visibility === 'hidden') continue;
       const r = document.createRange(); r.selectNodeContents(n);
       const rect = r.getBoundingClientRect();
@@ -178,7 +179,7 @@ const cr = (a, b) => {
   }, EXPAND.toString());
   Object.entries(films).forEach(([k, v]) => console.log(`   ${k}　←　${v.join('、')}`));
   const combos = Object.keys(films);
-  ok(combos.length === 2, `全站應只有兩種組合（深底／淺底），實際 ${combos.length} 種`);
+  ok(combos.length === 3, `全站應只有三種組合（白底／收合列／地圖上），實際 ${combos.length} 種`);
   /* 🔴 收尾-AJ-1　Rozi 2026-09-12 拍板 B 案（`專案狀態.md` 決策表）：
      **純色列完全不上底色**（純線條），有圖時才給半透明黑＋毛玻璃。
      所以「兩種都要是半透明」這句的意義變了——淺底現在是 **alpha 0**。
@@ -193,8 +194,8 @@ const cr = (a, b) => {
   console.log(`   兩種組合的 alpha：${alphas.join(' / ')}`);
   ok(alphas.every(a => a !== null), `有組合的底色解析不出 alpha：${combos.join(' ／ ')}`);
   ok(alphas.some(a => a === 0), `淺色底應完全不上底色（alpha 0），實際 ${alphas.join('/')}`);
-  ok(alphas.some(a => a >= 0.15 && a <= 0.30),
-    `深色底的圓底 alpha 應落在 0.15–0.30，實際 ${alphas.join('/')}`);
+  ok(alphas.every(a => a === 0 || a === 0.05 || a === 0.9),
+    `圓底 alpha 應是 0（白底）、0.05（收合列）、0.9（地圖上），實際 ${alphas.join('/')}`);
   ok(alphas.every(a => a === 0 || (a > 0 && a < 1)),
     `圓底不得寫成實色：${combos.join(' ／ ')}`);
   /* 在 8 種目的地色調上量 icon 對「按鈕實際所在位置」的底色的對比。
@@ -349,14 +350,15 @@ const cr = (a, b) => {
   ok(!/\.tabs/.test(SRC.split('</style>')[0].replace(/\/\*[\s\S]*?\*\//g, '')), '.tabs 的 CSS 應已移除');
   ok(seg.tabs === 0, '還有元素在用 .tabs');
   ok(seg.n >= 3, `.seg 應涵蓋分頁／幣別／填哪一邊等處，實際只有 ${seg.n}`);
-  ok(seg.on.length === 1 && seg.on[0] === 'rgb(255, 255, 255)',
-    `選中格應一律是白色 pill，實際 ${seg.on.join('／')}`);
+  ok(seg.on.length === 1 && seg.on[0] === 'rgba(0, 0, 0, 0)',
+    `選中格應一律透明（底線式），實際 ${seg.on.join('／')}`);
   const dis = await pg.evaluate(() => {
     const t = tripOf('t1'); t.rateTwd = undefined; t.rateFor = undefined;
     store.s03Tab = 'exp'; renderS03();
     const b = document.querySelector('#scr-s03 .seg button.dis');
     const on = document.querySelector('#scr-s03 .seg button.on');
-    const track = getComputedStyle(b.parentElement).backgroundColor;
+    // 分頁沒有底軌了，底就是白色頁面
+    const track = 'rgb(255, 255, 255)';
     return { dis: getComputedStyle(b).color, able: getComputedStyle(on).color, track,
              cursor: getComputedStyle(b).cursor };
   });
