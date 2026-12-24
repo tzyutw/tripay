@@ -32,6 +32,8 @@ return ({
         /* 正式版的 service worker 管得到 /tripay/ 底下全部，要把測試版讓出來 */
         navigateFallbackDenylist: [/^\/tripay\/beta(\/|$)/],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,txt}'],
+        /* 讀帳單的工具有 11 MB，按下匯入才載入，不能讓每個人一開 App 就先下載 */
+        globIgnores: ['billreader/**'],
         runtimeCaching: [
           {
             // Supabase API — NetworkFirst with cache fallback

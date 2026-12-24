@@ -166,6 +166,9 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
+/* `實作_讀帳單測試.cjs` 用：在真的瀏覽器裡讀檔（要畫圖、要認字，jsdom 做不到） */
+(window as unknown as { __bill: unknown }).__bill = async () => ({ ...await import('@/lib/billImport/reader'), ...await import('@/lib/billImport/engine') });
+
 function renderScreen(s: ScreenDef) {
   return (
     <>

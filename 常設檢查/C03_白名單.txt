@@ -42,3 +42,5 @@ src/components/map/TripCover.tsx
 過夜/工具/*
 # 副卡第 5 張單：帳單的日期標題（只多一個函式）
 src/lib/format.ts
+實作_讀帳單測試.cjs
+src/test/fixtures/bills/*
