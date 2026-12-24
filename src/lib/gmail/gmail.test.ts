@@ -88,9 +88,14 @@ describe('認寄件人', () => {
     expect(parseFrom('a@b.example').name).toBe('a@b.example');
     expect(decodeWords('=?UTF-8?B?5bGx5rW3?= =?UTF-8?Q?=E9=8A=80_A?=')).toBe('山海銀 A');
   });
-  it.each(['"晴天銀行" <x@evil.example> (<bill@sunny.example>)', 'a <x@evil.example>, <bill@sunny.example>', '"a \\" <bill@sunny.example>" <x@evil.example>', '<bill@sunny.example> <x@evil.example>', 'x@evil.example <bill@sunny.example', 'g: <bill@sunny.example>;'])('藏了別的地址：%s 不會變成銀行的地址，或直接當成可能是假的', from => {
+  it.each(['"晴天銀行" <x@evil.example> (<bill@sunny.example>)', 'a <x@evil.example>, <bill@sunny.example>', '"a \\" <bill@sunny.example>" <x@evil.example>', '<bill@sunny.example> <x@evil.example>', 'x@evil.example <bill@sunny.example', 'g: <bill@sunny.example>;',
+    'Sun <bill@sun\u202eny.example>', 'Sun <bill@sunny\u200b.example>', 'bill@\u200dsunny.example', 'Sun <bill@sunny.example".evil.example">', 'Sun <"x"bill@sunny.example>', 'Sun <bill@sunny(.evil).example>', 'Sun <bill@s\u0443nny.example>'])('藏了別的地址：%s 不會變成銀行的地址，或直接當成可能是假的', from => {
     const m = toMail(raw({ ...BILLS[0], from, auth: 'mx.google.com; dmarc=pass header.from=evil.example' }));
     expect(m.fake || m.addr === 'x@evil.example').toBe(true);
+  });
+  it('正常的寄件人不會被當成假的', () => {
+    for (const from of ['晴天銀行 <bill@sunny.example>', '"晴天銀行, 信用卡處" <e_bill-1+a@mail.sunny.com.example>', '=?UTF-8?B?5bGx5rW3?= <BILL@Sunny.example>', 'bill@sunny.example', '<bill@sunny.example>', '晴天銀行 (信用卡) <bill@sunny.example>', '"\\"晴天\\"" <bill@sunny.example>'])
+      expect([from, parseFrom(from).odd]).toEqual([from, false]);
   });
   it('兩個寄件人標頭：當成可能是假的', () => {
     const r = raw(BILLS[0]); r.payload!.headers!.push({ name: 'From', value: 'x@evil.example' }); expect(toMail(r).fake).toBe(true);

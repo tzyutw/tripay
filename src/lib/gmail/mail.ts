@@ -40,6 +40,8 @@ export function decodeWords(s: string): string {
     } catch { return all; }
   });
 }
+/* 地址只收一般的英數符號。看不見的字、長得像英文的外文字母、引號都不收，也不幫忙刪掉再收 */
+const ADDR = "[\\w.!#$%&'*+/=?^`{|}~-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)+";
 /** 「名稱 <地址>」。名稱、引號、括號註解裡都可以塞一個假地址，所以先把那些拿掉，
  *  剩下的要剛好是一個地址；看不出是哪一個就 `odd`，當成可能是假的。 */
 export function parseFrom(raw: string): { name: string; addr: string; odd: boolean } {
@@ -47,15 +49,15 @@ export function parseFrom(raw: string): { name: string; addr: string; odd: boole
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i];
     if (c === '\\' && (quoted || depth)) { i++; if (quoted) label += raw[i] ?? ''; continue; }
-    if (quoted) { if (c === '"') quoted = false; else label += c; continue; }
+    if (quoted) { if (c === '"') { quoted = false; bare += c; } else label += c; continue; }
     if (c === '(') { depth++; continue; }
-    if (c === ')' && depth) { depth--; continue; }
+    if (c === ')' && depth) { depth--; bare += ' '; continue; }
     if (depth) continue;
     if (c === '"') { quoted = true; continue; }
     bare += c; label += c;
   }
-  const one = /^[^<>,;:]*<\s*([^\s<>,;:@]+@[^\s<>,;:@]+)\s*>\s*$/.exec(bare) ?? /^\s*([^\s<>,;:@]+@[^\s<>,;:@]+)\s*$/.exec(bare);
-  const odd = !one || depth > 0 || quoted, addr = clean(one ? one[1] : raw).toLowerCase();
+  const one = new RegExp(`^[^<>,;:]*<\\s*(${ADDR})\\s*>\\s*$`, 'i').exec(bare) ?? new RegExp(`^\\s*(${ADDR})\\s*$`, 'i').exec(bare);
+  const odd = !one || depth > 0 || quoted, addr = (one ? one[1] : clean(raw)).toLowerCase();
   return { addr, odd, name: (!odd && bare.includes('<') && clean(decodeWords(label.slice(0, label.lastIndexOf('<'))))) || addr };
 }
 
