@@ -88,26 +88,26 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
   /* 5～9　hero */
   console.log('');
   await go('screen=s03&sat=59');
-  /* ⚠️ 實作-Z 之後，收合條是 `.herowrap`（`.hero` 只是它裡面固定高度的那一層），
+  /* ⚠️ 2026-12-24 起標題列是 `.covbar`，展開與捲動後是同一條，
      而且**不再用 `::after` 遮罩**——遮罩是給捲動驅動動畫用的，Z-2 換成門檻切換
      之後直接改底色就好。收合態的「畫出來到底是不是藍的」由
      `實作_收合與開關瘦身測試.cjs` **讀像素**驗（`background-color` 會被
      `background-image` 蓋住，只看它就是 Z-1 漏掉一整輪的原因）。
      這裡留下的是安全區那一半：**安全區與 hero／收合條必須是同一塊**。 */
   const hero = await p.evaluate(async () => {
-    const wrap = document.querySelector('.herowrap');
+    const wrap = document.querySelector('.covbar');
     if (!wrap) return null;
     const cs0 = getComputedStyle(wrap);
-    const open = { h: wrap.getBoundingClientRect().height,
+    const open = { h: wrap.getBoundingClientRect().height + document.querySelector('.herowrap').getBoundingClientRect().height,
                    img: cs0.backgroundImage,
                    e1: document.elementFromPoint(195, 4), e2: document.elementFromPoint(195, 79) };
     const openSame = (open.e1 === open.e2) || (wrap.contains(open.e1) && wrap.contains(open.e2));
     window.scrollTo(0, 400); await new Promise(r => setTimeout(r, 450));
-    const bar = document.querySelector('.stickin');
+    const bar = wrap;
     const cs = getComputedStyle(bar);
     const s1 = document.elementFromPoint(195, 4), s2 = document.elementFromPoint(195, 79);
     return { openH: open.h, openImg: open.img.includes('linear-gradient'), openSame,
-             compact: bar.classList.contains('on'),
+             compact: Math.abs(bar.getBoundingClientRect().top) < 1,
              shutBg: cs.backgroundColor, shutImg: cs.backgroundImage,
              shutSame: (s1 === s2) || (bar.contains(s1) && bar.contains(s2)) };
   });
@@ -115,7 +115,7 @@ const SCREENS = ['s00','s01','s02','s02b','s03','s04','s05','s06','s07',
               `收合條 ${hero && hero.compact}／底色 ${hero && hero.shutBg}` +
               `／background-image ${hero && String(hero.shutImg).slice(0, 12)}｜` +
               `安全區與它同一塊：展開 ${hero && hero.openSame}／收合 ${hero && hero.shutSame}`);
-  ok(hero !== null, '找不到 .herowrap，這一段等於沒驗');
+  ok(hero !== null, '找不到 .covbar，這一段等於沒驗');
   ok(hero.compact, '捲了 400px 還沒收合——下面三條沒有意義');
   ok(hero.openSame, '展開態：安全區與 hero 不是同一塊');
   ok(hero.shutSame, '收合態：安全區與收合條不是同一塊（Rozi 看到的「分兩塊」）');

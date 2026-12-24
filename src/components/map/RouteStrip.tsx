@@ -60,6 +60,9 @@ export function scrollToDay(day: string) {
   const all = [...document.querySelectorAll<HTMLElement>('[data-day]')];
   const gap = (el: HTMLElement) => Math.abs(Date.parse(el.dataset.day!) - Date.parse(day));
   const el = all.sort((a, b) => gap(a) - gap(b))[0];
+  /* 標題列黏在上緣，行程名可能一行或兩行：照當下的高度讓開 */
+  const bar = document.querySelector<HTMLElement>('.covbar.pinned');
+  if (el && bar) el.style.scrollMarginTop = `${bar.offsetHeight + 2}px`;
   const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   el?.scrollIntoView?.({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
 }

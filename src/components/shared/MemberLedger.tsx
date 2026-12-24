@@ -9,6 +9,7 @@
         「你」指誰講不通，所以用「{名字}付的」）
      ③ 底部要不要掛東西（S-03 開著「只看共同的帳」時要掛摘要行）
 */
+import CatEmoji from '@/components/shared/CatEmoji';
 import { money } from '@/lib/format';
 import type { SharedSummary, SharedExpense, MoneyOpts } from './types';
 
@@ -85,7 +86,7 @@ export default function MemberLedger(
               {rows.map(({ e, mine, paid }) => {
                 const inner = (
                   <>
-                    <span className="ic">{e.emoji}</span>
+                    <span className="ic"><CatEmoji emoji={e.emoji} /></span>
                     <span className="mid">
                       <span className="t">{e.title}</span>
                       {/* 他同時是付款人時才出現這一行小字 */}

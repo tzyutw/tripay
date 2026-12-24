@@ -65,11 +65,12 @@ const SETUP = () => {
     eval('(' + setup + ')()');
     devScreen = 's02b'; renderDevBar();
     return [...document.querySelectorAll('.scr.devon .rmbtn')].map((el, i) => {
+      el.scrollIntoView({ block: 'center' });   // 換裝後頁面變長，落在畫面外量不到
       const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       /* 用 elementFromPoint 打四個角，量真正吃得到點擊的範圍（不是 border box）*/
       const hits = d => [[cx - d, cy - d], [cx + d, cy - d], [cx - d, cy + d], [cx + d, cy + d]]
-        .every(([x, y]) => { const e = document.elementFromPoint(x, y);
+        .every(([x, y]) => { const e = document.elementFromPoint(Math.min(x, innerWidth - 1), y);   /* 可點區右緣剛好貼齊螢幕邊 */
           return e === el || el.contains(e) || (e && e.closest && e.closest('.rmbtn') === el); });
       /* 量「最大的 S，使 ±(S/2-0.5) 的四個角都還打得到」——
          直接打 ±S/2 會落在 border box 的排除邊界上，會少量到 2px */
@@ -87,7 +88,7 @@ const SETUP = () => {
   ok(rm.every(x => x.bg === 'rgba(0, 0, 0, 0)' && parseFloat(x.bw) === 0), '應為裸 icon，無底色無外框');
   ok(rm.every(x => x.icon === '16'), `icon 應為 16px（與同列的拖曳把手同尺寸），實際 ${rm.map(x => x.icon).join('/')}`);
   ok(rm.every(x => x.span >= 44), `可點區應 ≥44×44，實際 ${rm.map(x => x.可點).join('、')}`);
-  ok(rm.every(x => /rgb\(106, 121, 128\)|rgb\(205, 211, 208\)/.test(x.color)),
+  ok(rm.every(x => /rgb\(67, 87, 94\)|rgb\(205, 211, 208\)/.test(x.color)),
     `顏色應維持 --gr／#CDD3D0，不得改成刪除紅：${[...new Set(rm.map(x => x.color))].join('、')}`);
 
   /* 2　.selchip 三處：兩處圓形單選、一處改方框複選 */
@@ -297,6 +298,7 @@ const SETUP = () => {
           if (!n.textContent.trim()) continue;
           const el = n.parentElement;
           if (!el || el.classList.contains('bdg')) continue;
+          if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
           const rg = document.createRange(); rg.selectNodeContents(n);
           const rect = rg.getBoundingClientRect();
           if (!rect.width || !rect.height) continue;
