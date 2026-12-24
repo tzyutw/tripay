@@ -44,6 +44,7 @@ const INK = () => {
       if (!n.textContent.trim()) continue;
       const el = n.parentElement;
       if (!el || el.classList.contains('bdg')) continue;
+      if (el.closest('.mapsvg, .daypick')) continue;   // 地圖地名、自己可左右滑的日期路線
       if (getComputedStyle(el).visibility === 'hidden') continue;
       const r = document.createRange(); r.selectNodeContents(n);
       const rect = r.getBoundingClientRect();
