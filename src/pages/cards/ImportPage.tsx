@@ -174,7 +174,7 @@ export default function ImportPage() {
       {say(`${billName(ym)}記好了`, `新記了 ${result.added} 筆${result.dup ? `，${result.dup} 筆之前記過的沒有重複記` : ''}${result.moved ? `，${result.moved} 筆記在別的月份的搬過來了` : ''}。有哪一筆要一起分或不用還，點進帳單改那一筆就好。`)}
       <div className="fld">{[...by].map(([id, n]) => <div className="rowb stmtrow" key={id}>{face(id)}<span className="mid"><span className="t">{nameOf(id)}</span><span className="s">{id === me ? '你自己刷的' : '要還你'}</span></span><span className="money">{money(n)}</span></div>)}</div></>,
     <><button className="btn gh" onClick={() => { setData(null); setResult(null); setText(''); setView('pick'); }}>再匯入一份</button>
-      <button className="btn" onClick={() => navigate(`/trips/${result.tripId}`, { replace: true })}>看{billName(ym)}</button></>);
+      <button className="btn" onClick={() => navigate(`/trips/${result.tripId}`, { replace: true })}>看 {billName(ym)}</button></>);
   }
 
   // 0. 哪張主卡
@@ -263,12 +263,12 @@ export default function ImportPage() {
       {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}
     {closed ? <p className="err pad" role="alert">{closedText}</p> : errLine}</>,
   <button className="btn" disabled={closed || save.isPending || all.length - dup === 0} onClick={() => { setErr(''); save.mutate({ secs, ym, primaryId, counted }); }}>
-    {save.isPending ? '記錄中…' : all.length > 0 && all.length === dup ? '這些都記過了' : `沒錯，記進${billName(ym)}`}</button>);
+    {save.isPending ? '記錄中…' : all.length > 0 && all.length === dup ? '這些都記過了' : `沒錯，記進 ${billName(ym)}`}</button>);
 }
 
 function SubInput({ onOk }: { onOk: (n: number) => void }) {
   const [v, setV] = useState(''), n = num(v);
-  return <div className="fld"><label className="fieldrow"><span className="lbl">帳單上的小計</span><input type="text" inputMode="numeric" value={v} placeholder="例如 8,518" onChange={e => setV(e.target.value)} /></label>
+  return <div className="fld impsub"><label className="fieldrow"><span className="lbl">帳單上的小計</span><input type="text" inputMode="numeric" value={v} placeholder="例如 8,518" onChange={e => setV(e.target.value)} /></label>
     <button className="btn qt" style={{ marginTop: 10 }} disabled={n === null} onClick={() => onOk(n as number)}>用這個金額核對</button></div>;
 }
 function NewPerson({ onOk }: { onOk: (name: string) => void }) {

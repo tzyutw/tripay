@@ -26,7 +26,7 @@ function buildHarness(cwd = ROOT) {
   execSync('npx vite build --mode harness --logLevel error', { cwd, stdio: 'inherit' });
 }
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css',
   '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 
@@ -105,6 +105,10 @@ async function clickSel(page, sel, wait = 250) {
  * `steps` 是更複雜的觸發（例如點下去才出現的就地編輯輸入框）。
  * 新增畫面或狀態時加在這裡，四條檢查會一起涵蓋。
  * ───────────────────────────────────────────────────────────────────────── */
+/* 匯入帳單：用貼上文字走到後面幾頁（讀 PDF、截圖另外在 實作_讀帳單測試.cjs） */
+const BILL_TXT = fs.readFileSync(path.join(__dirname, '../../src/test/fixtures/bills/示範帳單.txt'), 'utf8');
+const TWIN_TXT = '03/14 03/16 海鮮餐廳 3,000 5521\n附卡本期消費 3,000';
+const pasteBill = t => [{ text: '貼上文字' }, { fill: ['#billtext', t] }, { text: '讀這些明細' }];
 const SCAN = [
   { q: 'screen=s00',                       name: 'S-00 登入' },
   { q: 'screen=s00&line=1',                name: 'S-00 登入（在 LINE 裡）' },
@@ -165,6 +169,16 @@ const SCAN = [
   { q: 'screen=bills&p2=1&members=noemoji', name: '帳單列表（全員沒 emoji）' },
   { q: 'screen=bills&p2=nocard',           name: '帳單列表（還沒有卡）' },
   { q: 'screen=bills&p2=nobill',           name: '帳單列表（還沒有帳單）' },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（選檔案）' },
+  { q: 'screen=import&p2=nocard',          name: '匯入帳單（還沒有卡）' },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（貼上，讀不到明細）', steps: [...pasteBill('今天天氣很好')] },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（少一筆，對不上）', steps: pasteBill(BILL_TXT.replace('1,620', '1,020')) },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（看明細，改一筆）', steps: [...pasteBill(BILL_TXT.replace('1,620', '1,020')), { sel: '.impmain .rowb' }, { sel: '.exprow' }] },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（沒有小計）', steps: pasteBill(BILL_TXT.replace(/附卡本期.*$/gm, '')) },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（這是誰的卡）', steps: pasteBill(BILL_TXT) },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（確認）', steps: [...pasteBill(BILL_TXT), { text: '小明' }] },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（確認，長人名）', steps: [...pasteBill(BILL_TXT), { text: '名字特別特別長' }] },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（記好了）', steps: [...pasteBill(BILL_TXT), { text: '小明' }, { text: '沒錯，記進' }] },
   { q: 'screen=s01&p2=1&tab=bill',         name: '首頁帳單分段' },
   { q: 'screen=s01&p2=nocard&tab=bill',    name: '首頁帳單分段（還沒有卡）' },
   { q: 'screen=bill&p2=1',                 name: '帳單明細' },
@@ -205,6 +219,10 @@ async function prepare(page, base, sc, opt = {}) {
   for (const s of sc.steps || []) {
     if (s.sel && await clickSel(page, s.sel, 350)) stepped.push(s.sel);
     if (s.text) stepped.push(...await clickByText(page, [s.text], 350));
+    if (s.fill) {                                   // { fill: [CSS, 內容] }：React 的輸入框要走原生 setter 才收得到
+      await page.$eval(s.fill[0], (e, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }, s.fill[1]);
+      await sleep(200); stepped.push(s.fill[0]);
+    }
   }
   return { expanded, stepped };
 }
