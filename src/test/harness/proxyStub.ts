@@ -88,7 +88,7 @@ export function pxRpc(fn: string, a: Row, all: (t: string) => Row[]): { data: un
   return { data: null, error: null };
 }
 /** save_expense 收到的代購件存成查詢會讀到的樣子 */
-export const savedItems = (id: string, L: Row[], people: Row[]) => L.map((x, sort_order) => {
-  const { person_id, ...i } = x, p = people.find(q => q.id === person_id);
-  return { ...i, expense_id: id, sort_order, expense_proxy_names: p ? { person_id, name: p.name, emoji: p.emoji, typed_by: 'u1' } : null };
+export const savedItems = (id: string, L: Row[], people: Row[], old: Row[]) => L.map((x, sort_order) => {
+  const { person_id, ...i } = x, p = people.find(q => q.id === person_id), was = old.find(o => o.id === x.id);
+  return { ...i, expense_id: id, sort_order, expense_proxy_names: p ? { person_id, name: p.name, emoji: p.emoji, typed_by: 'u1' } : x.outside ? was?.expense_proxy_names ?? null : null };
 });
