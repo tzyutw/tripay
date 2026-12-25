@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { guardedWrite } from '@/lib/messages';
 import { tripSummary } from '@/lib/summary';
+import { fetchSelfPerson } from '@/lib/self';
 import type { DailyBook } from '@/lib/billImport/plan';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 import type { Candidate, Draft, SettlePlan } from './ledger';
@@ -110,7 +111,7 @@ async function nearbyExpenses(date: string): Promise<Candidate[]> {
 const toCandidate = (e: ExpenseRow): Candidate => {
   const p = e.trips.trip_members.find(m => m.id === e.payer_member_id);
   return { id: e.id, date: e.expense_date, twd: Number(e.twd_amount), foreign: e.foreign_amount != null, what: e.title,
-    where: e.trips.kind === 'statement' ? e.trips.name : `旅遊「${e.trips.name}」`, by: p?.name ?? '', payer: p && { person: p.person_id, name: p.name, me: p.id === e.trips.owner_member_id } };
+    where: e.trips.kind === 'statement' ? e.trips.name : `旅遊「${e.trips.name}」`, by: p?.name ?? '', payer: p && { person: p.person_id, name: p.name, me: e.trips.owner_member_id ? p.id === e.trips.owner_member_id : undefined } };
 };
 
 /* ── 旅遊、帳單那邊要比對日常是不是記過同一筆 ──
@@ -148,17 +149,17 @@ export async function fetchDailyBook(): Promise<DailyBook> {
 }
 /** 記旅遊或帳單時，另外兩邊前後 3 天的帳。讀不到就不提醒，不擋存檔 */
 export const useNearbyElsewhere = (date: string, kind: 'trip' | 'statement', enabled: boolean) =>
-  useQuery<Candidate[]>({
+  useQuery<{ list: Candidate[]; /** 我是通訊錄的誰，確定才有 */ self: string | null }>({
     queryKey: ['nearby-elsewhere', kind, date], enabled: enabled && /^\d{4}-\d{2}-\d{2}$/.test(date), retry: false,
     queryFn: async () => {
-      const uid = await userId(), [a, b] = [shift(date, -3), shift(date, 3)], [other, daily, personOf] = await Promise.all([tripExpenses(a, b), dailyRows(a, b), personFinder(uid)]);
-      return [
+      const uid = await userId(), [a, b] = [shift(date, -3), shift(date, 3)], [other, daily, personOf, self] = await Promise.all([tripExpenses(a, b), dailyRows(a, b), personFinder(uid), fetchSelfPerson()]);
+      return { self, list: [
         ...other.filter(e => e.trips.kind !== kind && e.twd_amount != null && Number(e.twd_amount) > 0 && !e.is_sponsor).map(toCandidate),
         ...daily.entries.map((e): Candidate => {
           const m = daily.members.find(x => x.id === e.payer_member_id);
           return { id: e.id, date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: m?.name ?? '', payer: m && { person: personOf(m), name: m.name, me: m.user_id === uid } };
         }),
-      ];
+      ] };
     },
   });
 

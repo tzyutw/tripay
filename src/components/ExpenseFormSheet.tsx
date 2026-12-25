@@ -22,7 +22,7 @@ import { amountOf, nameOfMember, diffFacts, facts, type Diff } from '@/lib/expen
 import { amountsOf, findTwins, type Twin } from '@/lib/sameExpense';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
 import { useNearbyElsewhere } from '@/lib/household/api';
-import { findDuplicate, samePayer, type Candidate, type Payer } from '@/lib/household/ledger';
+import { findDuplicate, surelyDifferent, type Candidate, type Payer } from '@/lib/household/ledger';
 import { DUP_APART, DUP_SAME, DUP_T, dupText } from '@/lib/household/messages';
 import {
   newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, isAnother,
@@ -657,9 +657,11 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     /* 兩邊付的人不一樣就不問：例如日常記小美付的、帳單是主卡付的，兩邊各算各的剛好對，少記一邊反而會少要錢 */
     const holder = book && book.cards.find(x => x.id === f.cardId), main = holder && primaryOf(book.cards, holder).holder_person_id;
     const person = book?.people.find(p => p.id === main), mate = book ? undefined : members.find(m => m.id === row.payer_member_id);
-    const by: Payer | null = person ? { person: person.id, name: person.name }
-      : mate ? { person: mate.person_id, name: mate.name, me: mate.id === trip.owner_member_id } : null;
-    const L = (near.data ?? []).filter(x => !apart.current.has(x.id!) && !(by && x.payer && !samePayer(by, x.payer)))
+    /* 旅伴在別人開的行程裡：這趟連的是別人的通訊錄，只認得出是不是自己 */
+    const self = near.data?.self, myself = role.mate ? role.me : trip.owner_member_id;
+    const by: Payer | null = person ? { person: person.id, name: person.name, me: self ? person.id === self : undefined }
+      : mate ? { person: role.mate ? null : mate.person_id, name: mate.name, me: myself ? mate.id === myself : undefined } : null;
+    const L = (near.data?.list ?? []).filter(x => !apart.current.has(x.id!) && !(by && x.payer && surelyDifferent(by, x.payer)))
       /* 這筆有外幣：銀行換的台幣會差一點。日常只記台幣，要一樣才問 */
       .map(x => (a.foreign && x.where !== '日常' ? { ...x, foreign: true } : x));
     return findDuplicate(Math.round(a.twd), f.date, L);

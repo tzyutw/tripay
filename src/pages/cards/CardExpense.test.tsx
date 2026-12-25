@@ -8,6 +8,8 @@ import { bootStub, rows, stub, knowSelf } from '@/test/stubSupabase';
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import ExpenseListPage from '@/pages/ExpenseListPage';
 import BillsPage from './BillsPage';
+import ExpenseFormSheet from '@/components/ExpenseFormSheet';
+import type { TripWithMembers } from '@/types/database';
 import { billRow, fetchStatements, ymOf } from '@/lib/cards';
 
 const SEP = 'st-c-main-2026-09';
@@ -204,6 +206,26 @@ describe('另一邊已經記過同一筆', () => {
   it('日常記的是小美付的：她欠帳單、你欠日常，剛好對，不問直接存', async () => {
     await go('/bills', () => { daily(); rows().household_members.push({ id: 'h-mei', name: '小美', user_id: null, person_id: 'p-mei' }); rows().household_entries[0].payer_member_id = 'h-mei'; });
     const n = live().length; await add(/5521/, '2026-08-20'); await read(); press('記下來'); await saved(); expect(live()).toHaveLength(n + 1);
+  });
+  it('日常的你換了名字、沒連通訊錄：認不出是別人，照樣問', async () => {
+    await go('/bills', () => { daily(); Object.assign(rows().household_members[0], { name: '老婆', person_id: null }); });
+    await add(/5521/, '2026-08-20'); await read(); press('記下來'); await screen.findByText('這筆好像記過了');
+  });
+  it('旅伴在別人開的行程裡記：自己付的才問，開行程的人付的直接存', async () => {
+    for (const [who, asked] of [[1, true], [0, false]] as const) {
+      await bootStub('as=xiaomei'); const t = rows().trips.find(x => x.kind === 'trip')!, mates = rows().trip_members.filter(m => m.trip_id === t.id);
+      Object.assign(t, { owner_member_id: mates[0].id });
+      Object.assign(rows(), { household_members: [{ id: 'h', name: '另一個名字', user_id: 'u2', person_id: 'p-x' }],
+        household_entries: [{ id: 'd1', kind: 'out', entry_date: '2026-08-20', title: '買菜', amount: 517, payer_member_id: 'h', household_shares: [] }] });
+      const n = live().length, v = render(<ExpenseFormSheet tripId={t.id as string} trip={{ ...t, trip_members: mates } as unknown as TripWithMembers} onClose={() => {}} />);
+      await read(); type('花費', '買菜'); fireEvent.change(document.getElementById('e-twd')!, { target: { value: '517' } });
+      const pay = [...document.querySelectorAll('.fld')].find(x => x.textContent?.includes('誰付的？'))!;
+      fireEvent.click([...pay.querySelectorAll('.chip')].find(c => c.textContent?.includes(mates[who].name as string))!);
+      const date = document.querySelector('input[type=date]') as HTMLInputElement; fireEvent.change(date, { target: { value: '2026-08-20' } });
+      await read(); await read(); press('記下來');
+      if (asked) { await screen.findByText('這筆好像記過了'); expect(live()).toHaveLength(n); } else await waitFor(() => expect(live()).toHaveLength(n + 1));
+      v.unmount();
+    }
   });
   it('差 4 天、金額不一樣、日常讀不到：直接存', async () => {
     for (const prep of [() => daily('2026-08-16'), () => daily('2026-08-20', 501), () => {}]) {
