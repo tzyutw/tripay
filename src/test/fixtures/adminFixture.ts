@@ -64,8 +64,8 @@ export function demoExpenses(): ExpenseWithSplits[] {
   ];
 }
 
-/* ── 副卡帳單與家用：確認它們不會混進行程列表 ──
-   家用的種類名稱還沒定（資料庫還沒有），這裡用一個「不認得的種類」代表。 */
+/* ── 副卡帳單與不認得的種類：確認它們不會混進行程列表 ──
+   日常不在行程表裡（見 dailyHouse）；homeBook 是「不認得的種類」，確認不會被當成旅遊。 */
 const solo = (tripId: string) => [{ ...members[1], id: `${tripId}-m`, trip_id: tripId }];
 const book = (id: string, name: string, kind: string, o: Record<string, unknown> = {}) => ({
   ...baseTrip, id, name, kind, owner_id: 'u2', currency: 'TWD', owner_member_id: `${id}-m`,
@@ -84,6 +84,33 @@ export const homeExpenses = () => [
   mk({ id: 'he1', trip_id: 'h1', title: '買菜', twd_amount: 865, expense_date: '2026-12-20', payer_member_id: 'h1-m',
        parts: ['h1-m'], created_by: 'u2' }),
 ];
+
+/* ── 日常（admin_household 回的形狀）：h-me＝u1、h-mei＝u2、外婆沒有帳號 ── */
+const hshare = (member_id: string, amount: number, o: Record<string, unknown> = {}) =>
+  ({ member_id, amount, fixed: false, repaid: 0, waived: 0, scope: 'home', ...o });
+export const dailyEntry = (id: string, title: string, amount: number, shares: ReturnType<typeof hshare>[], o: Record<string, unknown> = {}) => ({
+  id, kind: 'out', entry_date: '2026-12-20', category: '食材', category_emoji: '🥬', title, amount, payer_member_id: 'h-mei',
+  split_mode: shares.length > 1 ? 'split' : 'self', created_by: 'u2', updated_by: 'u2', created_at: '2026-12-20T04:00:00Z', updated_at: '2026-12-20T04:00:00Z',
+  deleted_at: null, household_shares: shares, ...o,
+});
+export const dailyHouse = (o: { grandma?: string; more?: ReturnType<typeof dailyEntry>[] } = {}) => ({
+  id: 'home1',
+  members: [{ id: 'h-me', name: 'Rozi', emoji: '🐵', user_id: 'u1', sort_order: 0 }, { id: 'h-mei', name: '小美', emoji: '🐱', user_id: 'u2', sort_order: 1 },
+    { id: 'h-ama', name: o.grandma ?? '外婆', emoji: '', user_id: null, sort_order: 2 }],
+  entries: [
+    dailyEntry('de1', '買菜', 865, [hshare('h-mei', 433), hshare('h-me', 432)]),
+    dailyEntry('de2', '咖啡', 120, [hshare('h-mei', 120, { scope: 'personal' })], { entry_date: '2026-12-18', category: '飲品', category_emoji: '' }),
+    dailyEntry('de3', '獎金', 3000, [hshare('h-mei', 3000, { scope: 'personal' })], { kind: 'in', entry_date: '2026-12-05', category: '獎金', category_emoji: '🧧' }),
+    dailyEntry('de4', '幫外婆拿藥', 640, [hshare('h-mei', 0), hshare('h-ama', 640)], { split_mode: 'lend', entry_date: '2026-11-25', category: '醫療', category_emoji: '💊' }),
+    dailyEntry('de5', '電費', 1860, [hshare('h-mei', 930), hshare('h-me', 930, { repaid: 930 })], { entry_date: '2026-11-10', category: '水電雜費', category_emoji: '💡', updated_at: '2026-12-01T04:00:00Z' }),
+    dailyEntry('de6', 'Rozi 自己的書', 500, [hshare('h-me', 500, { scope: 'personal' })], { payer_member_id: 'h-me', created_by: 'u1', updated_by: 'u1' }),
+    dailyEntry('dd1', '衛生紙', 301, [hshare('h-mei', 151), hshare('h-me', 150)], { deleted_at: '2026-12-23T13:40:00Z', updated_by: 'u1', updated_at: '2026-12-23T13:40:00Z' }),
+    ...(o.more ?? []),
+  ],
+  settlements: [{ id: 'st1', from_member_id: 'h-me', to_member_id: 'h-mei', amount: 1430, settled_on: '2026-12-01', created_at: '2026-12-01T04:00:00Z',
+    household_settlement_items: [{ entry_id: 'de5', member_id: 'h-me', repaid: 930, waived: 0 }],
+    household_settlement_trips: [{ trip_id: 't2', name: '釜山', kind: 'trip', on_date: '2026-11-01', dir: 1, repaid: 500, waived: 0 }] }],
+});
 
 /** 刪掉的一筆：u2 刪的，三個人分 */
 export const deletedExpense = (o: Record<string, unknown> = {}) => ({

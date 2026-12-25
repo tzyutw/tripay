@@ -1,15 +1,14 @@
-/* 一本帳：旅遊、副卡帳單、家用共用同一套列法。含「刪掉的」與救回來。 */
+/* 一本帳：旅遊、副卡帳單共用同一套列法（日常在 DailyBooks.tsx）。含「刪掉的」與救回來。 */
 import { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useToast } from '@/contexts/ToastContext';
 import { calc, toSharedExpense } from '@/lib/summary';
 import { memberLabel } from '@/lib/format';
 import { familySettlementView, PAGE_STATE_LABEL } from '@/lib/admin/settlementView';
 import { payLabel } from '@/lib/admin/audit';
 import { ago, boundUserId, fmtTime, involves, recorderOf, sortForOverview } from '@/lib/admin/model';
 import type { ExpenseWithSplits } from '@/types/database';
-import { useAudit, useErrors, useRestore, type DeletedExpense } from './data';
+import { AskRestore } from './AskRestore';
+import { useAudit, useErrors, type DeletedExpense } from './data';
 import { kindOf, type Book, type Model } from './model';
 import { errorLine } from './TodoPage';
 import { AuditList, AuditStart, fnum, Head, Kv, Line, money, None, Sec } from './ui';
@@ -130,34 +129,14 @@ export function BookRows({ model, b, filterable }: { model: Model; b: Book; filt
 }
 
 function RestoreDialog({ model, b, e, onClose }: { model: Model; b: Book; e: DeletedExpense; onClose: () => void }) {
-  const restore = useRestore();
-  const { toast } = useToast();
-  const settled = b.trip.status === 'settled' || b.trip.status === 'archived';
-  const go = () => restore.mutate(e.id, {
-    onSuccess: n => { toast(n === 1 ? '救回來了' : '這筆已經在帳裡了'); onClose(); },
-    onError: () => toast('沒有救回來，等一下再按一次'),
-  });
-  return createPortal(
-    <>
-      <div className="scrim" onClick={onClose} />
-      <div className="dlgwrap">
-        <div className="dlg" role="dialog" aria-modal="true" aria-label="救回來" style={{ overflowWrap: 'anywhere', width: 'min(394px, calc(100% - 36px))' }}>
-          <p className="dlgt">救回「{e.title || '沒有品項名稱的那筆'}」？</p>
-          <p className="dlgs">{amountOf(e, b).twd} 會回到{model.userName(b.trip.owner_id)}的「{b.trip.name}」。</p>
-          {!!e.lost_members?.length && (
-            <p className="dlgs" style={{ color: 'var(--out)' }}>
-              {e.lost_members.join('、')}後來被移出這一趟，救回來不會有{e.lost_members.length > 1 ? '他們' : '這個人'}的份，金額可能對不起來。
-            </p>
-          )}
-          {settled && <p className="dlgs" style={{ color: 'var(--out)' }}>這趟已經結算過，救回來之後誰給誰多少會變，記得跟大家說一聲。</p>}
-          <div className="dlgrow">
-            <button className="btn qt" onClick={onClose}>取消</button>
-            <button className="btn" disabled={restore.isPending} onClick={go}>救回來</button>
-          </div>
-        </div>
-      </div>
-    </>,
-    document.body,
+  const settled = b.trip.status === 'settled' || b.trip.status === 'archived', lost = e.lost_members ?? [];
+  return (
+    <AskRestore what={{ id: e.id }} title={e.title || '沒有品項名稱的那筆'} onClose={onClose}
+      body={`${amountOf(e, b).twd} 會回到${model.userName(b.trip.owner_id)}的「${b.trip.name}」。`}
+      warn={[
+        ...(lost.length ? [`${lost.join('、')}後來被移出這一趟，救回來不會有${lost.length > 1 ? '他們' : '這個人'}的份，金額可能對不起來。`] : []),
+        ...(settled ? ['這趟已經結算過，救回來之後誰給誰多少會變，記得跟大家說一聲。'] : []),
+      ]} />
   );
 }
 

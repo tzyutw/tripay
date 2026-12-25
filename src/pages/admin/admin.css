@@ -26,4 +26,5 @@
 [data-admin] .info { padding: 10px 14px 4px; line-height: 1.6; color: var(--md) }
 [data-admin] .info .q { margin: 0 0 4px; font-size: var(--fs-strong); font-weight: 600; color: var(--ink) }
 [data-admin] .act { padding: 16px 14px 0; display: flex; flex-direction: column; gap: 10px }
+[data-admin] .statcard .subline { padding: 0 14px 8px; font-size: var(--fs-sub); color: var(--gr) }
 [data-admin] .statcard .warnline { padding: 0 14px 8px; font-size: var(--fs-sub); color: var(--out) }

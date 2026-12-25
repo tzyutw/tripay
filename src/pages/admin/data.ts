@@ -1,7 +1,7 @@
 /* 後台的資料層。
  *
- * 寫入只有兩種，都是資料庫函式（migration 025／026）：
- *   救回刪掉的帳（只收帳目 id，改不了內容）、標記「處理好了」。
+ * 寫入只有兩種，都是資料庫函式（migration 025／026／052）：
+ *   救回刪掉的帳（旅遊、副卡、日常；只收帳目 id，改不了內容）、標記「處理好了」。
  * Rozi 2026-12-24：「只能救回刪掉的，不能改內容」——不要在這裡加別的寫入。
  *
  * 所有跨行程的資料都走資料庫的 `admin_*` 函式（migration 018）。
@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabaseClient';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 import type { ConfirmedSettlement } from '@/lib/admin/settlementView';
 import type { AuditRow } from '@/lib/admin/audit';
+import type { HEntry, HMember, HSettlement } from '@/lib/household/types';
 
 export type AdminTrip = TripWithMembers & {
   last_activity_at: string | null;
@@ -90,7 +91,12 @@ export interface Extras {
   guests: GuestErrorRow[];
 }
 
-/** 資料庫還沒套 025／026 時，函式不存在——那不是壞掉，當作還沒有資料 */
+/** 日常的一筆。刪掉的也在裡面：deleted_at 有值時，updated_by 就是誰刪的 */
+export type DailyEntry = HEntry & { deleted_at: string | null; updated_by: string | null };
+/** 一起記日常的一個家 */
+export interface House { id: string; members: HMember[]; entries: DailyEntry[]; settlements: HSettlement[] }
+
+/** 資料庫還沒套 025／026／052 時，函式不存在——那不是壞掉，當作還沒有資料 */
 const isMissingFn = (e: { code?: string } | null) => e?.code === 'PGRST202' || e?.code === '42883';
 
 /** 這個帳號是不是管理者。函式不存在（migration 還沒套）或任何錯誤一律當「不是」。 */
@@ -168,20 +174,37 @@ export function useExtras(enabled: boolean) {
   });
 }
 
+/** 日常的帳。空的（null）＝資料庫還沒更新，跟「沒有人記過」不一樣 */
+export function useHouses(enabled: boolean) {
+  return useQuery<House[] | null>({
+    queryKey: ['admin', 'houses'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_household' as never);
+      if (error) { if (isMissingFn(error)) return null; throw error; }
+      return (data ?? []) as unknown as House[];
+    },
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+/** 要救回哪一筆 */
+export interface Gone { id: string; daily?: boolean }
 /** 救回一筆。回傳實際救回幾筆（0＝這筆已經在帳裡了） */
 export function useRestore() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (expenseId: string) => {
-      const { data, error } = await supabase.rpc('admin_restore_expense', { p_expense: expenseId });
+    mutationFn: async ({ id, daily }: Gone) => {
+      const { data, error } = await (daily ? supabase.rpc('admin_restore_household_entry' as never, { p_entry: id } as never)
+        : supabase.rpc('admin_restore_expense', { p_expense: id })) as { data: unknown; error: { message: string } | null };
       if (error) throw error;
       if (data !== 0 && data !== 1) throw new Error('救回沒有回傳筆數，無法確認是否生效');
       return data as 0 | 1;
     },
     onSuccess: () => {
-      for (const k of ['snapshot', 'extras', 'audit']) void qc.invalidateQueries({ queryKey: ['admin', k] });
-      /* 管理者自己的行程也可能剛被救回一筆，前台的快取要重抓 */
-      for (const k of ['expenses', 'trips']) void qc.invalidateQueries({ queryKey: [k] });
+      for (const k of ['snapshot', 'extras', 'houses', 'audit']) void qc.invalidateQueries({ queryKey: ['admin', k] });
+      /* 管理者自己的行程、日常也可能剛被救回一筆，前台的快取要重抓 */
+      for (const k of ['expenses', 'trips', 'household']) void qc.invalidateQueries({ queryKey: [k] });
     },
   });
 }
