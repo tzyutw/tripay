@@ -4,6 +4,7 @@
  * 所有需要登入的頁面共用的 layout wrapper。
  * - 未登入：自動 redirect 到 /login
  * - 已登入：直接把 children 畫出來
+ * - 沒網路、換不到新憑證：手機上還有登入資料就算已登入，**不送去登入頁**（見 storedSession.ts）
  *
  * 🔴 **G-01（零行程時自動跳到建立行程頁）已於 2026-09-10 拿掉**（Rozi 拍板）。
  *   她的原話：「拿掉 G-01（先看空行程頁）」。
@@ -26,23 +27,25 @@ import type { ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabaseClient';
+import { readStoredSession } from '@/lib/storedSession';
 
 interface AuthLayoutProps {
   children: ReactNode;
 }
 
 export default function AuthLayout({ children }: AuthLayoutProps) {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [session, setSession] = useState<Session | null | undefined>(
+    () => readStoredSession() ?? undefined);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
+      setSession(session ?? readStoredSession());
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
+      setSession(session ?? readStoredSession());
     });
 
     return () => subscription.unsubscribe();

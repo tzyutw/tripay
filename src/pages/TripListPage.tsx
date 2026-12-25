@@ -27,20 +27,24 @@ export default function TripListPage() {
     if (location.pathname === '/trips/new') setFormOpen(true);
   }, [location.pathname]);
 
-  const { data: trips = [], isLoading, isError, refetch } = useQuery<TripWithMembers[]>({
+  const { data: trips = [], isLoading, isLoadingError: isError, refetch } = useQuery<TripWithMembers[]>({
     queryKey: ['trips'],
     /* 🔴 修-7　`signal` 要一路交到 PostgREST：下拉重新整理逾時中止時，
        這條請求要真的斷掉，不能放著它背景跑完再默默更新畫面。 */
     queryFn: async ({ signal }) => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return [];
+      /* 不用 `getUser()`：它一定要連伺服器，沒網路時回 null。
+         拿不到帳號要當成「讀不到」，不可以回空清單——那會畫成「還沒有行程」。 */
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('拿不到登入資料');
       const { data, error } = await supabase
         .from('trips')
         .select('*, trip_members!trip_members_trip_id_fkey(*)')
         .abortSignal(signal)
+        /* React Query 已經會重試一次；這裡再各自重試的話，連不上時要轉圈 15 秒才說得出「讀不到」 */
+        .retry(false)
         // Phase 2：帳單週期（kind='statement'）不得混進旅遊列表
         .eq('kind', 'trip')
-        .eq('owner_id', user.id)
+        .eq('owner_id', session.user.id)
         // S-01 排序規則：依出發日新→舊。準備旅遊的行程日期在未來，自然排最上，
         // 不需另做置頂邏輯。同日則以建立時間新→舊作次要排序（穩定順序）。
         .order('start_date', { ascending: false })

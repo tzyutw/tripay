@@ -191,3 +191,21 @@ export function guardedWrite<A extends unknown[], R>(
 export const MSG_NO_PARTS = '一個人都沒勾。這筆只算某一個人的話：';
 /** 上面那句提示旁的按鈕 */
 export const LABEL_TO_SINGLE = '改成只算一個人';
+
+/* 從 LINE 點進來的登入頁。LINE 裡面的瀏覽器會被 Google 擋下來，要換手機自己的瀏覽器 */
+export const MSG_LINE_T = 'LINE 裡面不能用 Google 登入';
+export const MSG_LINE_B = '換成手機的瀏覽器就能登入。';
+export const MSG_LINE_MANUAL = '沒有跳過去的話，點 LINE 畫面上的選單，選「用預設瀏覽器開啟」。';
+export const LABEL_OPEN_BROWSER = '用手機瀏覽器打開';
+
+/* 記一筆：沒存就關掉，下次打開內容還在 */
+export const MSG_DRAFT_BACK = '上次記到一半的還在';
+export const LABEL_DRAFT_CLEAR = '清掉重記';
+/** 上一次說「連不上」，其實慢了一點還是存進去了 */
+export const MSG_SAVED_LATE = '剛剛那筆存好了';
+
+/* 編輯行程、移除成員：還沒讀到（或讀不到）他有沒有消費紀錄時先擋住 */
+export const MSG_USAGE_UNKNOWN = '還沒讀到這位有沒有消費紀錄，先不能移除。連上網路後再試一次。';
+
+/** 沒有任何人要轉帳。結算頁與複製的文字摘要共用 */
+export const MSG_EVEN = '大家剛好打平';

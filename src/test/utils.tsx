@@ -39,7 +39,7 @@ export function makeSupabaseMock(rows: MockRows = {}, user: { id: string } | nul
       catch: () => chain,
     };
     for (const m of ['select', 'eq', 'neq', 'in', 'is', 'not', 'order', 'limit', 'range',
-                     'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal'])
+                     'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal', 'retry'])
       chain[m] = vi.fn(() => chain);
     for (const m of ['insert', 'update', 'upsert', 'delete'])
       chain[m] = vi.fn((payload: unknown) => { supabaseWrites.push({ table, op: m, payload }); return chain; });
