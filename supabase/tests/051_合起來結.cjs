@@ -197,5 +197,27 @@ const entry = (u, amount, payer, other) => JSON.parse(run(u, `select save_househ
       const r = await Promise.all([later(A, `delete from trips where id='${g.t}'`), later(B, `select undo_household_settlement('${s}')`)]); if (r.some(x => !x.ok)) bad40++; }
     ok('刪行程和改回還沒同時按 12 次：不會互卡', bad40, 0); }
 
+  console.log('— 第二輪審查找到的：兩列都解除、手動標過的人拿得掉、解除後加入別人的家');
+  { const link = m => run(B, `select accept_household_invite('${run(A, `select create_household_invite('${m}')`)}')`), off = m => run(A, `select unlink_household_member('${m}')`);
+    fresh(); run(A, 'select ensure_household()'); const mei = who('小美'), ming = who('小明'), a = who('甲');
+    const P = trip(100); settleTrip(P, [[1, 0, 700]]); link(mei); off(mei);
+    sql(`insert into household_members(id,household_id,name) select '${id(1)}',household_id,'小美二' from household_members where id='${a}'`); const m2 = id(1); link(m2); off(m2);
+    sql(`update people set account_id=null where id='${id(12)}'`);
+    ok('兩列都解除、只連通訊錄的那一趟：還是算得到一次', left(A, mei, P) + left(A, m2, P), 700);
+    const Q = trip(200); sql(`update trip_members set user_id='${B}' where id='${Q.m[1]}'`); settleTrip(Q, [[1, 0, 90]]); ok('用帳號加入的那一趟：只算一次', left(A, mei, Q) + left(A, m2, Q), 90);
+
+    const G = trip(300), g = settleTrip(G, [[2, 0, 1000]]); run(A, `update settlement_items set is_cleared=true where settlement_id='${g}' returning id`); reopen(G); settleTrip(G, [[2, 0, 1200]]);
+    ok('只在行程裡標過付清、日常沒帳的人：拿得掉', err(A, `select remove_household_member('${ming}')`), '');
+
+    fresh(); run(A, 'select ensure_household()'); const mb = who('小美'), aa = who('甲'); link(mb);
+    const R = trip(400); sql(`update trip_members set user_id='${B}' where id='${R.m[1]}'`); settleTrip(R, [[1, 0, 1000]]); run(A, settle(A, mb, 1000, [], [T(R, 1000)])); off(mb);
+    run(D, 'select ensure_household()'); sql(`insert into household_members(household_id,name) select id,'小美' from households where owner_id='${D}'`);
+    const slot = sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${D}' and m.name='小美'`);
+    ok('解除後加入丁的家', run(B, `select accept_household_invite('${run(D, `select create_household_invite('${slot}')`)}')`), 't');
+    reopen(R); settleTrip(R, [[1, 0, 1500]]); const ja = sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${D}' and m.known_user_id='${A}'`);
+    ok('那一趟的差額兩邊都看得到', [left(A, mb, R), left(B, ja, R)], [500, -500]);
+    run(B, settle(B, ja, -500, [], [T(R, -500)])); ok('小美在丁的家也結得掉', [left(A, mb, R), left(B, ja, R)], [0, 0]);
+    ok('丁看不到那一趟', JSON.parse(run(D, 'select household_trip_dues()')).length, 0); }
+
   console.log(bad ? `${bad}／${n} 項沒過` : `全部通過（${n} 項）`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error('✗ 走到一半：' + e.message); process.exit(2); });
