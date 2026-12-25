@@ -79,7 +79,7 @@ export default function ProxyBlock({ px, payer, me, members, currency, split, on
               <span className="rowname">{name}</span>
               <span className="cur">{sym}</span>
               <ItemAmount value={i.amt} decimals={dec} label={`${name}這一件的${currencyName(currency)}`}
-                placeholder={isUnknown(i, payer) ? '還不知道' : noAmt(i) ? (auto ? formatAmount(String(Math.round(auto)), dec) : '全部') : ''} onChange={amt => setItem(i.id, { amt })} />
+                placeholder={i.was ? (i.was.twd != null ? money(i.was.twd) : `${formatAmount(String(i.was.foreign), 2)} 外幣`) : isUnknown(i, payer) ? '還不知道' : noAmt(i) ? (auto ? formatAmount(String(Math.round(auto)), dec) : '全部') : ''} onChange={amt => setItem(i.id, { amt, was: undefined })} />
               <button type="button" className="ic2" aria-label={`拿掉${name}`} onClick={() => onChange({ ...px, items: px.items.filter(x => x.id !== i.id) })}><Icon name="close" size={18} /></button>
             </div>
             <div className="buyfoot">

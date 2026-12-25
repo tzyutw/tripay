@@ -102,14 +102,16 @@ describe('審查抓到的', () => {
     expect(fromProxies(e, 'JPY').items[0].amt).toBe('2,500');
     const px = fromProxies({ ...e, foreign_amount: null }, 'JPY');
     expect(proxyRows(form(px, { forAmt: '', twdAmt: '2,000' }), 'JPY')[0]).toMatchObject({ amount_foreign: null, amount_twd: 500 });
-    expect(proxyRows(form(px, { forAmt: '10,000', twdAmt: '2,000' }), 'JPY')[0]).toMatchObject({ amount_foreign: 2500, amount_twd: null });
+    expect(proxyRows(form(px, { forAmt: '10,000', twdAmt: '2,000' }), 'JPY')[0], '補了總額也還是那 500 台幣').toMatchObject({ amount_foreign: null, amount_twd: 500 });
+    expect(proxyRows(form(fromProxies(e, 'JPY'), { forAmt: '12,000' }), 'JPY')[0], '打開時換好就固定，改總額不會跟著變').toMatchObject({ amount_foreign: 2500, amount_twd: null });
   });
   it('換成新的一筆時件的編號全換；看不到名字又不在了的，改成還沒填幫誰', () => {
     const f = form({ spare: 's', items: [it1({ id: 'h', who: { kind: 'hidden' }, amt: '100' }), it1({ who: ming })] }), g = renewIds(f);
     expect(g.px!.items.map(i => i.id).filter(id => f.px!.items.some(i => i.id === id))).toEqual([]);
     expect(g.px!.spare).not.toBe('s');
-    expect(proxyRows(dropHidden(f, new Set()), 'JPY')[0]).toMatchObject({ outside: false, amount_foreign: 100 });
-    expect(proxyRows(dropHidden(f, new Set(['h'])), 'JPY')[0]).toMatchObject({ outside: true });
+    expect(proxyRows(dropHidden(f, []), 'JPY')[0]).toMatchObject({ outside: false, amount_foreign: 100 });
+    expect(proxyRows(dropHidden(f, [{ id: 'h', outside: false } as never]), 'JPY')[0], '對方改成自己要的').toMatchObject({ outside: false });
+    expect(proxyRows(dropHidden(f, [{ id: 'h', outside: true } as never]), 'JPY')[0]).toMatchObject({ outside: true });
   });
   it('外幣整數的件存檔前四捨五入', () => expect(proxyRows(form({ items: [it1({ amt: '150.6' })] }), 'JPY')[0].amount_foreign).toBe(151));
 });
