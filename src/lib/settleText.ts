@@ -23,7 +23,7 @@ export function settleText(
     ? v.tx.map(x => {
       /* 在日常一起結過的：這串字會被照著轉帳，不能讓人再付一次 */
       const paid = v.frozen && items?.some(i => i.via_household && i.from_member_id === x.from && i.to_member_id === x.to);
-      return `${who(x.from)} 付給 ${who(x.to)}：${money(x.amount)}${paid ? '（在日常一起結了）' : ''}`;
+      return `${who(x.from)} 付給 ${who(x.to)}：${money(x.amount)}${paid ? '（記在日常一起結）' : ''}`;
     })
     : [MSG_EVEN];
   if (v.frozen) return [`${trip.name} 結算`, ...lines, ...(v.stale ? [MSG_SETTLE_CHANGED] : [])].join('\n');

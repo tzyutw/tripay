@@ -202,4 +202,5 @@ grant execute on function public.settle_household(uuid, int, date, jsonb, uuid) 
 drop function if exists public.household_trip_state(uuid, uuid, uuid), public.household_trip_visible(public.trips), public.household_trip_member(public.household_members, public.trips);
 drop table if exists public.household_settlement_trips;
 alter table public.settlement_items drop column if exists via_household;
+alter table public.household_members drop column if exists known_user_id;
 commit;

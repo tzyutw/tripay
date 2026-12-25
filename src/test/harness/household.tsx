@@ -2,7 +2,7 @@
  *   ?route=/daily/family   從哪一頁開始
  *   ?direct=1              從連結直接開到那一頁，沒有上一頁
  *   ?data=empty            一筆都沒有　　?data=long　塞爆版面的名字和金額
- *   ?dues=1               有旅遊和副卡要一起結（兩趟結算好的、一期還沒結算、一趟以前的）　　?dues=only 只有旅遊　　?dues=down 讀不到
+ *   ?dues=1               有旅遊和副卡要一起結（兩趟結算好的、一期還沒結算、一趟以前的）　　?dues=only 只有旅遊　　?dues=old|wait 只有以前的／只有還沒結算的　　?dues=down 讀不到
  *   ?as=mei                換成小美的角度　　?joined=0　小美還沒加入
  *   ?route=/daily-invite/demo&inv=ok|move|joined|self|busy|bad|late|anon   點開邀請連結
  *   ?fail=read|write|slow|changed|nearby   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到
@@ -68,6 +68,8 @@ const D = Q.get('dues'), due = (trip_id: string, name: string, kind: TripDue['ki
 let dues: TripDue[] = !D ? [] : [due('t1', long ? '名字很長的那一趟 2026 釜山慶生加上回程轉機曼谷AAAAAAAAAAAAAAAAAAAA' : '釜山慶生🎉', 'trip', 20, long ? 123456789 : 8949), due('s1', '11 月帳單', 'statement', 25, 860, { mine: as === 'me' }),
   due('t5', '九份一日', 'trip', 40, -51, { paid: 400 }), due('s2', '12 月帳單', 'statement', -6, null, { mine: as === 'me' }), due('t9', '福岡賞櫻', 'trip', 900, 32000, { old: true })];
 if (D === 'only') entries = [];
+if (D === 'old') dues = dues.filter(d => d.old);
+if (D === 'wait') dues = dues.filter(d => d.left === null);
 const paidBy: Record<string, { d: TripDue; repaid: number; waived: number }[]> = {};
 
 const trip = { id: 't1', owner_id: 'u-me', name: '宜蘭兩天一夜', kind: 'trip', currency: 'TWD', start_date: ago(10), end_date: ago(9), owner_member_id: 'tm1', cash_rate_twd: null, cash_rate_foreign: null,

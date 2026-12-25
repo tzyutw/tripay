@@ -14,6 +14,8 @@ begin;
 
 -- 這一筆是日常那邊付的，不是在行程裡按的
 alter table public.settlement_items add column via_household boolean not null default false;
+-- 解除一起記之後，旅遊還要認得出這個人是誰；只拿來對人，不給任何權限
+alter table public.household_members add column known_user_id uuid references public.profiles(id) on delete set null;
 
 create table public.household_settlement_trips (
   id             uuid primary key default gen_random_uuid(),
@@ -44,10 +46,15 @@ create policy "household_settlement_trips: involved read" on public.household_se
 create function public.household_trip_member(h public.household_members, t public.trips)
 returns uuid language sql stable security definer set search_path = public, pg_temp as $$
   select m.id from trip_members m left join people p on p.id = m.person_id
+   cross join lateral (select coalesce(h.user_id, h.known_user_id) as uid) u
    where m.trip_id = t.id
-     and (m.user_id = h.user_id or (t.owner_id = h.user_id and m.id = t.owner_member_id) or m.person_id = h.person_id or p.account_id = h.user_id)
-     and not coalesce(m.user_id <> h.user_id, false) and not coalesce(p.account_id <> h.user_id, false)
-   order by (m.user_id = h.user_id) is true desc, (t.owner_id = h.user_id and m.id = t.owner_member_id) is true desc,
+     and (m.user_id = u.uid or (t.owner_id = u.uid and m.id = t.owner_member_id) or m.person_id = h.person_id or p.account_id = u.uid)
+     and not coalesce(m.user_id <> u.uid, false) and not coalesce(p.account_id <> u.uid, false)
+     -- 名單上有兩列是同一個人（解除後又用新的一列加入）：只算在有帳號的那一列，不然同一趟會算兩次
+     and not (h.user_id is null and exists (select 1 from household_members o where o.household_id = h.household_id and o.id <> h.id
+               and (o.user_id in (m.user_id, p.account_id, case when m.id = t.owner_member_id then t.owner_id end)
+                    or (o.user_id is null and o.known_user_id = h.known_user_id and o.id < h.id))))
+   order by (m.user_id = u.uid) is true desc, (t.owner_id = u.uid and m.id = t.owner_member_id) is true desc,
             (m.person_id = h.person_id) is true desc, m.sort_order, m.id limit 1;
 $$;
 
@@ -88,6 +95,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select (select settled_at from cur), h.n, z.v, z.before + h.v,
          case when not exists (select 1 from cur) then null
               when h.n > 0 then z.v - z.before - h.v          -- 結過的，差額歸日常管
+              when not exists (select 1 from it join cur on cur.id = it.id) then -z.before     -- 這次沒有他們的帳了，之前付的要還
               when z.ticked then 0                            -- 行程裡標過付清，或兩個人之間本來就沒有
               else z.v - z.before end
     from z, h;
@@ -199,11 +207,12 @@ create or replace function public.undo_household_settlement(p_settlement uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_n int; v_items int;
 begin
+  -- 051：先鎖行程，順序跟刪行程一樣，同時按才不會互卡
+  perform 1 from trips where id in (select trip_id from household_settlement_trips where settlement_id = p_settlement) order by id for update;
   perform 1 from household_settlements where id = p_settlement
      and my_household_member_id() in (from_member_id, to_member_id) for update;
   if not found then raise exception 'not yours' using errcode = '42501'; end if;
   -- 旅遊和副卡（051）：拿掉這次付的。兩個人在這一趟都沒有別次了，行程那邊就變回還沒付清
-  perform 1 from trips where id in (select trip_id from household_settlement_trips where settlement_id = p_settlement) order by id for update;
   with gone as (delete from household_settlement_trips where settlement_id = p_settlement returning *)
   update settlement_items i set is_cleared = false, cleared_at = null, via_household = false
     from gone g, settlements s
@@ -287,6 +296,9 @@ begin
      or exists (select 1 from household_shares where member_id = p_member)
      or exists (select 1 from household_settlements where p_member in (from_member_id, to_member_id)) then     -- 051：只結過旅遊的也算有帳
     raise exception 'member in use' using errcode = 'HH002'; end if;
+  -- 051：在日常付過、還有差額的旅遊，拿掉這個人就沒地方結了
+  if exists (select 1 from jsonb_array_elements(household_trip_dues()) d where (d->>'member_id')::uuid = p_member and (d->>'paid')::int <> 0) then
+    raise exception 'member in use' using errcode = 'HH002'; end if;
   delete from household_members where id = p_member;
   if not found then raise exception 'nothing deleted' using errcode = 'HH003'; end if;
 end $$;
@@ -300,14 +312,14 @@ begin
                or exists (select 1 from household_settlements s where s.id = any (p_settles) and x.id in (s.from_member_id, s.to_member_id)))
            order by x.sort_order, x.id loop
     select x.id into v_id from household_members x join households h on h.id = x.household_id
-      where x.household_id = p_to and x.name = m.name and x.id <> p_new_self and x.user_id = h.owner_id;
+      where x.household_id = p_to and x.id <> p_new_self and x.user_id = h.owner_id and (x.name = m.name or x.user_id = m.known_user_id);     -- 051：改過名字也認得
     if v_id is null then
       v_name := m.name; i := 1;                    -- 同名的另一個人：後面加數字
       while exists (select 1 from household_members where household_id = p_to and name = v_name) loop
         i := i + 1; v_name := left(m.name, 36) || ' ' || i;
       end loop;
-      insert into household_members (household_id, name, emoji, person_id, brought_by, sort_order)   -- 051：帶著通訊錄的誰，旅遊才認得出來
-        values (p_to, v_name, m.emoji, m.person_id, p_by, (select coalesce(max(sort_order), 0) + 1 from household_members where household_id = p_to))
+      insert into household_members (household_id, name, emoji, person_id, known_user_id, brought_by, sort_order)   -- 051：帶著通訊錄的誰，旅遊才認得出來
+        values (p_to, v_name, m.emoji, m.person_id, coalesce(m.known_user_id, m.user_id), p_by, (select coalesce(max(sort_order), 0) + 1 from household_members where household_id = p_to))
         returning id into v_id;
     end if;
     v_map := v_map || jsonb_build_object(m.id, v_id);
@@ -323,6 +335,7 @@ end $$;
 create or replace function public.unlink_household_member(p_member uuid)
 returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_home uuid; v_uid uuid; v_new uuid; v_me uuid; v_entries uuid[]; v_settles uuid[]; m household_members; st household_settlements; v_half uuid; v_sum int;
+  v_peer household_members; v_name text; k int;
 begin
   select h.id into v_home from households h join household_members x on x.household_id = h.id
    where x.id = p_member and h.owner_id = (select auth.uid()) for update of h;
@@ -366,11 +379,25 @@ begin
      and not exists (select 1 from household_members o where o.id in (s.from_member_id, s.to_member_id) and o.user_id is not null and o.id <> p_member)
      and not exists (select 1 from household_settlement_items i where i.settlement_id = s.id and i.entry_id <> all (v_entries));
 
-  insert into households (owner_id) values (v_uid) on conflict (owner_id) do update set owner_id = excluded.owner_id returning id into v_new;
+  -- 051：從原本那個家開始記的那天算起，不然他之前的旅遊會全部變成「開始記日常之前的」
+  insert into households (owner_id, created_at) select v_uid, h.created_at from households h where h.id = v_home on conflict (owner_id) do update set owner_id = excluded.owner_id returning id into v_new;
   insert into household_members (household_id, name, emoji, sort_order) values (v_new, m.name, m.emoji, 0) returning id into v_me;
   perform household_move(v_entries, coalesce(v_settles, '{}'), v_new, p_member, v_me, v_uid);
-  update household_members set user_id = null where id = p_member;
+  update household_members set user_id = null, known_user_id = v_uid where id = p_member;
   update household_members set user_id = v_uid where id = v_me;
+  -- 051：一起結過旅遊的家人，他那邊也留一列。之後那一趟改帳，差額兩邊的日常都接得住
+  for v_peer in select * from household_members x where x.household_id = v_home and x.id <> p_member and x.user_id is not null
+             and not exists (select 1 from household_members y where y.household_id = v_new and x.user_id in (y.user_id, y.known_user_id))
+             and exists (select 1 from household_settlements s join household_settlement_trips g on g.settlement_id = s.id
+                          where p_member in (s.from_member_id, s.to_member_id) and x.id in (s.from_member_id, s.to_member_id))
+           order by x.sort_order, x.id loop
+    v_name := v_peer.name; k := 1;
+    while exists (select 1 from household_members where household_id = v_new and name = v_name) loop
+      k := k + 1; v_name := left(v_peer.name, 36) || ' ' || k;
+    end loop;
+    insert into household_members (household_id, name, emoji, known_user_id, brought_by, sort_order)
+      values (v_new, v_name, v_peer.emoji, v_peer.user_id, v_uid, (select coalesce(max(sort_order), 0) + 1 from household_members where household_id = v_new));
+  end loop;
   return true;
 end $$;
 

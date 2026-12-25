@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Household } from '@/lib/household/types';
-import { allClear, duesWith, invitable, netAll, openWith, settlementsWith } from '@/lib/household/ledger';
+import { allClear, duesWith, invitable, netAll, openWith, restText, settlementsWith } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import { useAddMember } from '@/lib/household/api';
 import { errorText, MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
@@ -15,17 +15,17 @@ export default function FamilyPage({ H }: { H: Household }) {
   const navigate = useNavigate(), back = useBack('/daily');
   const rows = H.members.filter(m => m.id !== H.me).map(m => {
     const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id);
-    return { m, open: L.length + T.length, net: netAll(L, T, H.me, m.id), done: settlementsWith(H.settlements, H.me, m.id).length };
-  }).filter(r => r.open || r.done).sort((a, b) => b.open - a.open);
+    return { m, open: L.length + T.length, net: netAll(L, T, H.me, m.id), done: settlementsWith(H.settlements, H.me, m.id).length, rest: restText(H, [m.id]) };
+  }).filter(r => r.open || r.done || r.rest).sort((a, b) => b.open - a.open);
   return (
     <div className="hh hhpage">
       <TitleBar title="跟家人的帳" onBack={back} />
-      {rows.map(({ m, open, net }) => (
+      {rows.map(({ m, open, net, done, rest }) => (
         <button className="exprow" key={m.id} onClick={() => navigate(`/daily/family/${m.id}`)}>
           <span className="ic"><Face H={H} id={m.id} /></span>
           <span className="mid"><span className="t">{m.name}</span>
-            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結` : allClear(H)}</span></span>
-          <span className="a"><span className={`money${net ? '' : ' z'}`}>{twd(Math.abs(net))}</span></span>
+            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結` : done ? allClear(H) : rest}</span></span>
+          {open + done > 0 && <span className="a"><span className={`money${net ? '' : ' z'}`}>{twd(Math.abs(net))}</span></span>}
         </button>
       ))}
       {H.dues === null && <p className="hint elsefail">{MSG_ELSEWHERE_FAIL}</p>}
