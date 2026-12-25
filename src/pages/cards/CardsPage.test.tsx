@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { render } from '@/test/utils';
-import { bootStub, rows, setFail, stub, writes } from '@/test/stubSupabase';
+import { bootStub, rows, setFail, stub, writes, knowSelf } from '@/test/stubSupabase';
 import { periodFor } from '@/lib/statement';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
@@ -175,6 +175,7 @@ describe('改結帳日，每一筆重新落到月份', () => {
 
 describe('打開某個月的帳單', () => {
   it('補上主卡人之後，回傳的那份也帶著主卡人，不是只有資料庫裡有', async () => {
+    knowSelf();
     const card = rows().cards.find(c => c.id === 'c-main') as unknown as Card;
     const go = () => openStatement(card, '2027-01', rows().cards as unknown as Card[], rows().people as unknown as Person[]);
     const made = await go();

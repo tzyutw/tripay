@@ -12,6 +12,8 @@ export const stub = () => w.__SUPABASE_STUB__;
 /** 樁裡現在真正的資料 */
 export const rows = () => w.__ROWS__;
 export const writes = () => w.__WRITES__;
+/** 日常已經知道登入的人是通訊錄裡的 Rozi */
+export const knowSelf = () => { rows().household_members = [{ id: 'h-rozi', name: 'Rozi', emoji: '', user_id: 'u1', person_id: 'p-rozi' }]; };
 export const setFail = (v: string | null) => { w.__FAIL__ = v; };
 
 export async function bootStub(query: string) {

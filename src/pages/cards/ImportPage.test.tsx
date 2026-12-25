@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { render } from '@/test/utils';
-import { bootStub, rows, stub } from '@/test/stubSupabase';
+import { bootStub, rows, stub, knowSelf } from '@/test/stubSupabase';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import { billRow, fetchCards, fetchPeople, fetchStatements, ymOf } from '@/lib/cards';
@@ -33,7 +33,7 @@ const go = async () => { press(/^沒錯，記進/); await waitFor(() => expect(t
 
 describe('匯入一份帳單', () => {
   it('只問一次不認得的卡；附卡都記進去、正卡不記；每個人要還的等於帳單上的小計', async () => {
-    await paste();
+    await paste(undefined, knowSelf);
     expect(text()).toContain('這張附卡是誰在用？');
     expect(text()).toContain('陳O明');
     await ready();
@@ -247,7 +247,7 @@ describe('旅遊已經記過的', () => {
     expenses: [{ id: 'x', title: '晚餐', expense_date: '2026-11-20', twd_amount: 3000, foreign_amount: null, is_sponsor: false, deleted_at: null, payer_member_id: payer, ...o }], ...t }] as unknown as TripWithBook[];
   const find = async (tr: TripWithBook[], line = '11/20 11/22 海鮮餐廳 3,000 5521') => {
     await bootStub('p2=1'); const x = await load(`${line}\n附卡本期消費 ${line.split(' ')[3]}`);
-    const t = findTwins(x.secs, '2026-12', 'p-rozi', x.people, tr, new Map()); return [t.ask.size, t.other.size, t.unknown];
+    const t = findTwins(x.secs, '2026-12', 'p-rozi', x.people, tr, new Map(), undefined, 'p-rozi'); return [t.ask.size, t.other.size, t.unknown];
   };
   it('旅遊記你付的才問；記他自己付的不問；記別人付的只提醒', async () => {
     expect(await find(trip({}))).toEqual([1, 0, 0]);
@@ -321,6 +321,28 @@ describe('日常已經記過的', () => {
     expect(await twins(() => daily('h-ming'))).toEqual({ ask: [], other: ['小明'] });
     expect(await twins(() => daily('h-rozi', { 'h-rozi': 0, 'h-mei': 1200 }))).toEqual({ ask: [['日常', 1200]], other: [] });
     expect(await twins(() => daily('h-rozi', { 'h-rozi': 1200 }))).toEqual({ ask: [['日常', 0]], other: [] });
+  });
+  /* 真正同一筆是 11/21 的「買菜」，11/20 剛好還有一筆一樣金額的 */
+  const two = (payer: string) => () => { daily(undefined, undefined, { entry_date: '2026-11-21' });
+    rows().household_entries.push({ id: 'd2', kind: 'out', entry_date: '2026-11-20', title: '現金買米', amount: 1200, payer_member_id: payer, household_shares: [] }); };
+  it('比較近的那筆說「不是」：接著問下一筆，認了就不再要', async () => {
+    await paste(VEG, two('h-rozi')); expect(text()).toContain('現金買米');
+    press('不是'); press('選好了'); expect(text()).toContain('買菜'); expect(text()).not.toContain('現金買米');
+    press('是同一筆'); press('選好了'); expect(text()).toContain('家人要還你$ 0');
+  });
+  it('比較近的那筆是小明或小美付的：還是先問你付的那筆', async () => {
+    for (const p of ['h-ming', 'h-mei']) expect((await twins(two(p))).ask).toEqual([['日常', 600]]);
+  });
+  it('兩筆帳單、日常兩筆：認過的那筆不會被別筆搶走', async () => {
+    await paste('11/20 11/22 晴天超市 1,200 5521\n11/21 11/22 海鮮餐廳 1,200 5521\n附卡本期消費 2,400', two('h-rozi'));
+    const pick = (t: string, i: number) => fireEvent.click(screen.getAllByText(t)[i]);
+    pick('是同一筆', 0); pick('不是', 1); press('選好了');
+    expect(text()).toContain('家人要還你$ 1,200');
+  });
+  it('還不知道哪一位是你、主卡是小明的：你付的不會當成小明付的', async () => {
+    await bootStub('p2=1'); daily(); rows().household_members[0].person_id = null;
+    const x = await load(VEG), t = findTwins(x.secs, '2026-12', 'p-ming', x.people, [], new Map(), await fetchDailyBook(), null);
+    expect([t.ask.size, t.other.size]).toEqual([0, 1]);
   });
   it('差 3 天問、4 天不問；差 1 塊不問', async () => {
     expect((await twins(() => daily(undefined, undefined, { entry_date: '2026-11-23' }))).ask).toHaveLength(1);
