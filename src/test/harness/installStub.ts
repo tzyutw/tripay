@@ -503,7 +503,8 @@ const stub = {
          不是 fixtures 匯入的原始 `trip`——原本分享頁永遠看到 `status:'active'`，
          於是「已結算的行程在分享頁不標約」這件事在量測靶上**根本量不到**。 */
       trip: rows.trips[0], members,
-      expenses: expenses2.map(({ expense_splits: _s, ...e }) => e),
+      expenses: expenses2.map(({ expense_splits: _s, expense_proxy_items: _p, ...e }) => e),
+      proxies: expenses2.flatMap(e => (e.expense_proxy_items ?? []).map(({ expense_proxy_names: _n, ...i }) => i)),
       splits: expenses2.flatMap(e => e.expense_splits),
       /* RPC 回的是這趟**所有**結算與**所有** items——分享頁自己挑 */
       settlements: noExpenses ? [] : settlements,

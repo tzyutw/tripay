@@ -306,3 +306,34 @@ describe('G-①　只畫 confirmed 那一次的轉帳', () => {
     ])!.id, 'superseded 再新也不能選').toBe('b');
   });
 });
+
+describe('代購', () => {
+  const px = (o: object) => ({ id: 'x', expense_id: 'ex', buyer_member_id: null, for_member_id: null, outside: true, amount_foreign: null, amount_twd: 600, cash: false, sort_order: 0, ...o });
+  const base = () => {
+    const { e, splits } = mk({ title: '百貨公司', twd_amount: 1000, payer_member_id: M[0], parts: [M[0], M[1]] });
+    return { trip: { ...trip, status: 'active' }, members, expenses: [{ ...e, id: 'ex' }], splits: splits.map((x: object) => ({ ...x, expense_id: 'ex' })), settlements: [] as object[], settlement_items: [] as object[] };
+  };
+  const tx = () => [...document.querySelectorAll('[data-tx]')].map(x => (x.textContent ?? '').replace(/\s+/g, ''));
+  it('沒同行的那一件不分給大家，只說「別人」；名字就算混進來也不顯示', async () => {
+    payload.v = { ...base(), proxies: [{ ...px({}), expense_proxy_names: { person_id: 'p', name: '隔壁阿姨', emoji: '🐻', typed_by: 'u' } }] };
+    await show();
+    /* 1,000 扣掉 600，剩 400 兩個人分：小美給 Rozi 200 */
+    expect(tx().join()).toContain('200');
+    expect(flat()).toContain('幫別人買');
+    expect(flat()).not.toContain('隔壁阿姨'); expect(document.body.innerHTML).not.toContain('隔壁阿姨');
+  });
+  it('幫同行的人買的：算到他頭上，計算依據加總一樣', async () => {
+    payload.v = { ...base(), proxies: [px({ outside: false, for_member_id: M[2] })] };
+    await show();
+    expect(tx().join('|')).toMatch(/600/); expect(flat()).toContain('幫阿明買');
+  });
+  it('付清後才補代購：只剩差額，不把付過的再要一次', async () => {
+    payload.v = { ...base(), proxies: [px({ outside: false, for_member_id: M[1] })],
+      settlements: [{ id: 's1', trip_id: 't1', status: 'confirmed', settled_at: '2026-03-20T00:00:00Z', created_at: '2026-03-20T00:00:00Z', carries: false }],
+      settlement_items: [{ id: 'i', settlement_id: 's1', from_member_id: M[1], to_member_id: M[0], amount: 500, is_cleared: true }] };
+    await show();
+    /* 小美現在該給 600＋200＝800，付過 500，還差 300 */
+    expect(tx()).toHaveLength(1); expect(tx()[0]).toContain('300'); expect(flat()).toContain('付清後的差額');
+  });
+  it('資料庫還沒更新（沒有代購那一袋）照樣能看', async () => { payload.v = base(); await show(); expect(tx().join()).toContain('500'); });
+});

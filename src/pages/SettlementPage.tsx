@@ -751,7 +751,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 }
 
 /** 轉帳下面跟代購有關的：這筆錢裡有多少是代購、之前付清過哪些、還缺什麼 */
-function SettleProxies({ trip, expenses, me, tx, paid }: { trip: TripWithMembers; expenses: ExpenseWithSplits[]; me: string | null; tx: Tx[]; paid: Paid[] }) {
+export function SettleProxies({ trip, expenses, me, tx, paid, share = false }: { /** 分享頁：不列要跟誰收錢 */ share?: boolean; trip: TripWithMembers; expenses: ExpenseWithSplits[]; me: string | null; tx: Tx[]; paid: Paid[] }) {
   if (!paid.length && !expenses.some(e => e.expense_proxy_items?.length)) return null;
   const v = viewerOf(trip, me), px = proxyShare(expenses, trip), noTwd = expenses.filter(e => !e.settled_on_spot && e.twd_amount == null).length;
   const you = (id: string) => (id === me ? '你' : v.name(id)), pair = (a: string, b: string) => spaced(`${v.name(a)} 給 ${v.name(b)}`);
@@ -767,7 +767,7 @@ function SettleProxies({ trip, expenses, me, tx, paid }: { trip: TripWithMembers
     {noTwd > 0 && <p className="hint pxline">還有 {noTwd} 筆台幣沒填，上面少算了它。</p>}
     {paid.length > 0 && <><div className="listhd"><span>已經付清</span></div>
       {paid.map(p => <div className="pxline paidline" key={`${p.from}>${p.to}`}><span>{pair(p.from, p.to)}</span><span className="money">{money(p.amount)}</span></div>)}</>}
-    <ProxyDues tripId={trip.id} expenses={expenses} />
+    {!share && <ProxyDues tripId={trip.id} expenses={expenses} />}
   </>;
 }
 

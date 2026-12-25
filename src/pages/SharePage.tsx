@@ -18,15 +18,16 @@ import MemberLedger from '@/components/shared/MemberLedger';
 import SettleBreakdown from '@/components/shared/SettleBreakdown';
 import ReadError from '@/components/shared/ReadError';
 import { MSG_READ_FAIL_EXP_T, MSG_SETTLE_CHANGED } from '@/lib/messages';
-import { settlementView } from '@/lib/settlementView';
-import { breakdownFor } from '@/pages/SettlementPage';
+import { pastFor, settlementView } from '@/lib/settlementView';
+import { buysOf, viewerOf } from '@/lib/proxyView';
+import { breakdownFor, SettleProxies } from '@/pages/SettlementPage';
 import { Icon } from '@/components/Icon';
 import TransferView from '@/components/shared/TransferView';
 import { dateRange } from '@/lib/format';
 import NotFound from '@/components/shared/NotFound';
 import { StatCardTotal, StatCardPerList, StatCardFoot } from '@/components/shared/StatCard';
 import { useState } from 'react';
-import type { Trip, TripMember, ExpenseWithSplits } from '@/types/database';
+import type { Trip, TripMember, ExpenseProxyItem, ExpenseWithSplits } from '@/types/database';
 
 interface SharedPayload {
   trip: Trip;
@@ -34,7 +35,9 @@ interface SharedPayload {
   expenses: Omit<ExpenseWithSplits, 'expense_splits'>[];
   splits: ExpenseWithSplits['expense_splits'];
   /* RPC 回的是**這趟全部的結算**：superseded／draft／confirmed 都在裡面 */
-  settlements: { id: string; trip_id: string; status: string; settled_at: string | null }[];
+  settlements: { id: string; trip_id: string; status: string; settled_at: string | null; created_at?: string; carries?: boolean }[];
+  /* 代購件（060 起）。幫誰買只到「同行的誰」或「別人」，名字資料庫就不給 */
+  proxies?: Omit<ExpenseProxyItem, 'expense_proxy_names'>[];
   settlement_items: {
     id: string; settlement_id: string;
     from_member_id: string; to_member_id: string; amount: number;
@@ -99,6 +102,7 @@ export default function SharePage() {
   const expenses: ExpenseWithSplits[] = data.expenses.map(e => ({
     ...e,
     expense_splits: data.splits.filter(s => s.expense_id === e.id),
+    expense_proxy_items: (data.proxies ?? []).filter(p => p.expense_id === e.id).map(p => ({ ...p, expense_proxy_names: null })),
   })) as ExpenseWithSplits[];
 
   const trip = { ...data.trip, trip_members: data.members };
@@ -112,7 +116,12 @@ export default function SharePage() {
   /* null ＝ 沒有 confirmed；[] ＝ confirmed 但 0 筆轉帳（大家打平） */
   const frozenItems = confirmed
     ? data.settlement_items.filter(i => i.settlement_id === confirmed.id) : null;
-  const live = settleTrip(S, expenses, trip as never);
+  /* 付清過的要扣掉，跟結算頁同一套 */
+  const done = (data.settlements ?? []).filter(x => x.status === 'confirmed').map(x => ({ created_at: x.created_at ?? x.settled_at ?? '', carries: x.carries,
+    settlement_items: data.settlement_items.filter(i => i.settlement_id === x.id).map(i => ({ ...i, is_cleared: Boolean(i.is_cleared) })) }))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const live = settleTrip(S, expenses, trip as never, pastFor(data.trip.status, done));
+  S.buys = Object.fromEntries(expenses.map(e => [e.id, buysOf(e, trip as never, viewerOf(trip as never, null))]));
   /* 🔴 修-11　凍結值還是即時值由 `settlementView()` 決定（結算頁同一支）。
      原本「歷史上有過 confirmed 就用凍結值」——重新計算之後照這頁轉帳會少給錢。 */
   const view = settlementView(data.trip.status, frozenItems, live, S.t.members.map(m => m.id));
@@ -178,6 +187,7 @@ export default function SharePage() {
           兩處分開寫遲早會走鐘，理由與 statCard()／expenseGroups() 相同。 */}
       <div className="sec">誰付給誰</div>
       <TransferView t={t} tx={tx} variant="arrows" clearedIds={clearedIds} />
+      <SettleProxies trip={trip as never} expenses={expenses} me={null} tx={tx} paid={live.paid} share />
       {/* 修-11　已結算之後帳又被改過：與結算頁同一句；分享頁不放按鈕（訪客沒有帳號） */}
       {view.stale && (
         <p className="note warn" style={{ margin: '0 14px 8px' }}>
@@ -195,7 +205,7 @@ export default function SharePage() {
       {breakdownOpen && (
         <div className="fld">
           {/* `net` 一律即時（與 S-05 同一套理由），`tx` 已確認時用凍結值 */}
-          <SettleBreakdown t={t} tx={tx} net={live.net} breakdownOf={id => breakdownFor(expenses, trip as never, id)} />
+          <SettleBreakdown t={t} tx={tx} net={live.net} breakdownOf={id => breakdownFor(expenses, trip as never, id, live.paid)} />
           <p className="hint">待填的筆不進結算，所以這裡的數字可能小於總花費</p>
         </div>
       )}

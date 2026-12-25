@@ -383,3 +383,4 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .pxline b { font-weight: 500; color: var(--md) }
 p.pxline { display: block }
 .paidline { justify-content: space-between; font-size: var(--fs-body); color: var(--md) }
+.paidline + .detailtoggle { margin-top: 8px }
