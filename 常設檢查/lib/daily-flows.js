@@ -192,6 +192,10 @@
       await click('家用', $('.subseg')); await until(() => has('月家用實際付了'), '回家用'); eq(total(), h, '家用沒變');
       await click('看各類花多少'); await until(() => has('月家用各類花多少'), '家用類別'); ok(!has('收入'), '家用類別沒有收入'); await audit('家用類別');
     } },
+    '新類別沒按加入就記': { async run() {
+      await home(); await openNew(); await click('房租'); await click('新增類別'); await type('類別名稱', '管理費'); await keys('900'); await click('記下來'); await home();
+      const a = calls('save_household_entry').at(-1); eq(JSON.stringify(a).match(/"scope":"(\w+)"/)?.[1], 'home', '從房租加的新類別，這筆存成家用');
+    } },
     '空帳本停在個人': { q: 'data=empty&direct=1&route=' + encodeURIComponent('/daily?f=personal'), async run() { await until(() => $('.empty'), '空的'); ok(has('月實際付了') && !has('個人實際付了'), '沒有帳就一律看全部'); } },
     '空的': { q: 'data=empty', async run() { await until(() => $('.empty'), '空的'); ok(has('付了就記一筆') && !$('.months') && !$('.owerow'), '空的首頁'); await audit('空的首頁'); await openNew(); await keys('100'); await click('記下來'); await home(); eq(total(), 100, '第一筆'); } },
     '空的家人帳': { q: 'data=empty&route=/daily/family', async run() { await until(() => $('.empty'), '空的'); ok(has('還沒有跟家人分的帳'), '空的家人帳'); await audit('空的家人帳'); } },
