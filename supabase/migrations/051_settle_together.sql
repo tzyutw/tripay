@@ -53,7 +53,8 @@ returns uuid language sql stable security definer set search_path = public, pg_t
      -- 名單上有兩列是同一個人（解除後又用新的一列加入）：只算在有帳號的那一列，不然同一趟會算兩次
      and not (h.user_id is null and exists (select 1 from household_members o where o.household_id = h.household_id and o.id <> h.id
                and (o.user_id in (m.user_id, p.account_id, case when m.id = t.owner_member_id then t.owner_id end)
-                    or (o.user_id is null and o.known_user_id = h.known_user_id and o.id < h.id))))
+                    or (o.user_id is null and o.known_user_id = h.known_user_id and o.id < h.id       -- 被留下的那一列也要真的對得上這位旅伴
+                        and (u.uid in (m.user_id, p.account_id, case when m.id = t.owner_member_id then t.owner_id end) or o.person_id = m.person_id)))))
    order by (m.user_id = u.uid) is true desc, (t.owner_id = u.uid and m.id = t.owner_member_id) is true desc,
             (m.person_id = h.person_id) is true desc, m.sort_order, m.id limit 1;
 $$;
@@ -297,7 +298,10 @@ begin
      or exists (select 1 from household_settlements where p_member in (from_member_id, to_member_id)) then     -- 051：只結過旅遊的也算有帳
     raise exception 'member in use' using errcode = 'HH002'; end if;
   -- 051：在日常付過、還有差額的旅遊，拿掉這個人就沒地方結了
-  if exists (select 1 from jsonb_array_elements(household_trip_dues()) d where (d->>'member_id')::uuid = p_member and (d->>'paid')::int <> 0) then
+  if exists (select 1 from jsonb_array_elements(household_trip_dues()) d join trips t on t.id = (d->>'trip_id')::uuid
+              join household_members m on m.id = p_member
+              join household_settlement_trips g on g.trip_id = t.id and household_trip_member(m, t) in (g.from_member_id, g.to_member_id)
+              where (d->>'member_id')::uuid = p_member) then
     raise exception 'member in use' using errcode = 'HH002'; end if;
   delete from household_members where id = p_member;
   if not found then raise exception 'nothing deleted' using errcode = 'HH003'; end if;
@@ -309,10 +313,15 @@ declare v_map jsonb := jsonb_build_object(p_self, p_new_self); m household_membe
 begin
   for m in select * from household_members x where x.id <> p_self
              and (exists (select 1 from household_shares s where s.member_id = x.id and s.entry_id = any (p_entries))
-               or exists (select 1 from household_settlements s where s.id = any (p_settles) and x.id in (s.from_member_id, s.to_member_id)))
+               or exists (select 1 from household_settlements s where s.id = any (p_settles) and x.id in (s.from_member_id, s.to_member_id))
+               -- 051：整個家搬過去時，解除後留著對旅遊差額的那幾列也要帶著，不然那一趟就沒地方結
+               or (x.known_user_id is not null and x.user_id is null
+                   and exists (select 1 from household_members me join households o on o.id = me.household_id
+                                where me.id = p_self and me.household_id = x.household_id and o.owner_id = p_by)
+                   and not exists (select 1 from household_members y where y.household_id = p_to and y.user_id = x.known_user_id)))
            order by x.sort_order, x.id loop
     select x.id into v_id from household_members x join households h on h.id = x.household_id
-      where x.household_id = p_to and x.id <> p_new_self and x.user_id = h.owner_id and (x.name = m.name or x.user_id = m.known_user_id);     -- 051：改過名字也認得
+      where x.household_id = p_to and x.id <> p_new_self and x.user_id = h.owner_id and x.name = m.name;
     if v_id is null then
       v_name := m.name; i := 1;                    -- 同名的另一個人：後面加數字
       while exists (select 1 from household_members where household_id = p_to and name = v_name) loop
