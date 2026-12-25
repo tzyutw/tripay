@@ -31,6 +31,13 @@ returns boolean language sql volatile security definer set search_path = public,
                        and (t.owner_id = (select auth.uid()) or (t.status <> 'settled' and is_trip_companion(t.id)))));
 $$;
 
+/* 旅伴從第一個人加入之後開始看：你一個人記的時候刪掉、改掉的，不給別人翻。開行程的人全部看得到（null） */
+create function public.trip_shared_since(p_trip uuid)
+returns timestamptz language sql stable security definer set search_path = public, pg_temp as $$
+  select case when can_access_trip(p_trip) then null else (select min(j.joined_at) from trip_joins j where j.trip_id = p_trip) end;
+$$;
+revoke execute on function public.trip_shared_since(uuid) from public, anon, authenticated;
+
 create function public.can_see_expense(p_expense uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from expenses e where e.id = p_expense and e.deleted_at is null and can_see_trip(e.trip_id));
@@ -83,6 +90,24 @@ end $$;
 revoke execute on function public.trip_together(uuid[]), public.clear_settlement_item(uuid) from public, anon;
 grant execute on function public.trip_together(uuid[]), public.clear_settlement_item(uuid) to authenticated;
 
+/* 023 用的是開始的時間；排隊等很久才存進去的那筆，看起來會比結算早。改成真的寫進去的那一刻，新增的也算 */
+create or replace function public.expense_version()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare n public.expenses;
+begin
+  if tg_op = 'INSERT' then new.version := 1; new.updated_at := clock_timestamp(); return new; end if;
+  new.created_by := old.created_by;
+  new.version := old.version; new.updated_at := old.updated_at; new.updated_by := old.updated_by;
+  /* 整列一起比，之後加的欄位自動算進去。持卡人是另一個觸發器跟著卡片算的，不是使用者改的 */
+  n := new; n.card_holder_id := old.card_holder_id;
+  if n is distinct from old or current_setting('tripay.touch', true) = old.id::text then
+    new.version := old.version + 1;
+    new.updated_at := clock_timestamp();
+    new.updated_by := coalesce((select auth.uid()), old.updated_by);     -- 服務身分沒有 uid，不能把原本的人洗掉
+  end if;
+  return new;
+end $$;
+
 -- ── 024 的三支改用新的判斷，其他一字未動 ─────────────────────────────────────
 -- expense_gate、save_expense：看不到的照舊說找不到；看得到但不能記（結算後的旅伴、封存）丟 trip_locked
 -- save_expense：旅伴不能把帳掛到別人的卡上　confirm_settlement：算完之後有人改過帳就要重算
@@ -101,11 +126,13 @@ begin
   if not public.can_see_trip(e.trip_id) or (p_create and e.created_by <> v_uid) then
     raise exception 'expense_not_found' using errcode = 'P0002';
   end if;
-  perform 1 from public.trips where id = e.trip_id for share;      -- 正在按結算的話等它做完，才不會結算後又混進一筆
-  if not public.can_book_trip(e.trip_id) then raise exception 'trip_locked' using errcode = '42501'; end if;
+  if e.deleted_at < public.trip_shared_since(e.trip_id) then raise exception 'expense_not_found' using errcode = 'P0002'; end if;
   select * into s from public.expense_saves where expense_id = p_id and writer = p_writer;
   if found and p_seq < s.seq then return jsonb_build_object('status', 'stale', 'version', e.version, 'seq', s.seq); end if;
   if found and p_seq = s.seq then return jsonb_build_object('status', 'saved', 'version', e.version); end if;
+  /* 排在「同一次存檔」後面：存成功但沒等到回應、這時行程被結算了，再送一次要說存好了 */
+  perform 1 from public.trips where id = e.trip_id for share;      -- 正在按結算的話等它做完，才不會結算後又混進一筆
+  if not public.can_book_trip(e.trip_id) then raise exception 'trip_locked' using errcode = '42501'; end if;
   if p_version is not null and p_version <> e.version and s.version is distinct from e.version then
     return jsonb_build_object('status', case when e.deleted_at is null then 'conflict' else 'deleted' end, 'version', e.version,
       'current', to_jsonb(e) || jsonb_build_object('expense_splits', coalesce(
@@ -233,11 +260,12 @@ begin
     raise exception 'settlement_superseded';
   end if;
 
-  /* 有旅伴一起記的行程：算完到按下確認之間有人改了帳，金額就不對了，要重算。
-     往前多抓 2 秒：讀帳到寫下結算之間也有空隙。沒邀過人的行程不檢查，跟以前一樣 */
+  /* 有旅伴一起記的行程：算完到按下確認之間旅伴改了帳，金額就不對了，要重算。
+     往前多抓 10 秒：讀帳到寫下結算之間也有空隙。自己改的不算，沒邀過人的行程不檢查，都跟以前一樣 */
   if exists (select 1 from trip_joins where trip_id = v_trip_id)
      and exists (select 1 from expenses e join settlements s on s.id = p_settlement_id
-                  where e.trip_id = v_trip_id and greatest(e.updated_at, e.created_at) > s.created_at - interval '2 seconds') then
+                  where e.trip_id = v_trip_id and coalesce(e.updated_by, e.created_by) <> p_user_id
+                    and e.updated_at > s.created_at - interval '10 seconds') then
     raise exception 'settlement_superseded';
   end if;
 
