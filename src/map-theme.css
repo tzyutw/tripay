@@ -111,7 +111,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .hero { padding: 0; color: var(--ink); transition: none }
 .hero { --ic2-bg: rgba(0, 0, 0, .05); --ic2-fg: var(--ink); --ic2-blur: none }
 .hero .pv-strip { padding: 11px 14px 7px; background: #fff }
-.formmap .fieldrow.datefield { box-shadow: 0 2px 10px rgba(40, 90, 110, .1) }
 
 /* 清單上還沒認出類別的那幾筆：線條圖示，淡一階 */
 .exprow .ic svg { display: inline-block; vertical-align: middle; color: var(--gr) }
@@ -164,9 +163,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 
 /* ── S-04 記一筆 ── */
 .formmap { position: relative; margin-bottom: 0 }
-.formmap .fieldrow.datefield { position: absolute; left: 14px; top: 20px; width: auto; height: 44px; padding: 0 12px; background: #fff; border: 0; border-radius: var(--r-base) }
-.formmap .fieldrow.datefield > .lbl { width: auto }
-.formmap .fieldrow.datefield > .v { flex: none }
 .daypick { overflow-x: auto; margin-bottom: 14px; position: relative }
 .dprow { display: flex; min-width: max-content; width: 100% }
 .dprow button { flex: 1 0 48px; height: 54px; position: relative; display: flex; flex-direction: column; align-items: center; font-size: var(--fs-tag); color: var(--gr); font-variant-numeric: tabular-nums }
@@ -219,8 +215,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .txempty { border: 0; background: none }
 .progbox { border: 0; background: none; padding: 0 }
 .donemap { position: relative }
-.donemap .plate, .doneplate { padding: 7px 14px 9px; background: #fff; border-radius: var(--r-base) }
-.donemap .plate { position: absolute; left: 14px; top: 16px }
+.doneplate { padding: 7px 14px 9px; background: #fff; border-radius: var(--r-base) }
 .donetitle { font-size: var(--fs-title); font-weight: 500 }
 .donesub { font-size: var(--fs-sub); color: var(--gr) }
 .recap, .netcard, .detailtable { border-color: var(--ln) }
@@ -228,16 +223,17 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 
 /* ── S-00 登入：整頁一張地圖 ── */
 .s00wrap { position: relative; padding: 0; align-items: stretch; background: #fff; color: var(--ink); overflow: hidden }
-.s00map { flex: 1; min-height: 146px }
+/* 地圖只在字標與登入鈕之間，上下都淡出；字和按鈕不壓在線條上 */
+.s00map { position: relative; flex: 1; min-height: 146px; overflow: hidden }
 .s00map .homemap { position: absolute; inset: 0 }
-.s00map .mapsvg { -webkit-mask-image: linear-gradient(transparent, #000 24%); mask-image: linear-gradient(transparent, #000 24%) }
+.s00map .mapsvg { -webkit-mask-image: linear-gradient(transparent, #000 24%, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(transparent, #000 24%, #000 calc(100% - 24px), transparent) }
 .s00brand, .s00act { position: relative; z-index: 1 }
 .s00brand { padding: calc(72px + var(--sat)) 26px 0 }
 .s00logo { color: var(--wi); font-weight: 500 }
 .s00slogan, .s00tag { color: var(--md) }
 .s00tag { margin-top: 18px }
 .s00col { width: min(280px, calc(100% - 28px)) }
-.s00act { padding: 0 0 calc(24px + var(--sab)) }
+.s00act { padding: 12px 0 calc(24px + var(--sab)) }
 .gbtn { border: 1.5px solid var(--fl); box-shadow: none; font-weight: 500 }
 .loginerr { background: #fff; border-color: var(--out); color: var(--ink) }
 /* 換瀏覽器是指路，不是出錯，不用紅框 */

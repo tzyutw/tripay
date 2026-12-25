@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { bootAuthError } from '@/lib/authError';
@@ -9,7 +9,7 @@ import { MSG_LINE_T, MSG_LINE_B, MSG_LINE_MANUAL, LABEL_OPEN_BROWSER } from '@/l
 
 /* 裝飾用的三條航線，不是使用者的行程 */
 const SHOW = ['東京', '濟州島', '沖繩'].map(name => ({ id: name, name }));
-const PAD = { x: 62, t: 380, b: 370 };
+const PAD = { x: 62, t: 56, b: 36 };
 
 /* 實作-B-2　S-00 登入（4 項）
  *   S-00-1 App icon — 已移除：App 未設計 logo，不放代用圖示
@@ -25,6 +25,18 @@ export default function LoginPage({ tag, external }: { /** 在 LINE 裡要改用
   const [authErr, setAuthErr] = useState<AuthError | null>(bootAuthError);
 
   const line = inLine();
+  /* 地圖跟著中間那塊剩下的高度畫：LINE 版的提示框比較高，矮手機也要看得到台灣 */
+  const mapBox = useRef<HTMLDivElement>(null);
+  const [mapH, setMapH] = useState(420);
+  useLayoutEffect(() => {
+    const el = mapBox.current!;
+    const measure = () => { if (el.clientHeight) setMapH(el.clientHeight); };
+    measure();
+    if (!window.ResizeObserver) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   async function handleGoogleLogin() {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -46,7 +58,7 @@ export default function LoginPage({ tag, external }: { /** 在 LINE 裡要改用
         </div>
       </div>
 
-      <div className="s00map"><HomeMap trips={SHOW} H={1000} pad={PAD} zoom={0.8} dx={26} /></div>
+      <div className="s00map" ref={mapBox}><HomeMap trips={SHOW} H={mapH} pad={PAD} zoom={0.8} dx={26} /></div>
 
       <div className="s00col s00act">
         {/* 🔴 實作-登-1　訊息在按鈕**上方**、同一欄之內。
