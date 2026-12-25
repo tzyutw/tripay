@@ -123,7 +123,7 @@ const DEFAULTS: Record<string, Row> = {
 const EXPENSE_DEFAULTS: Row = { foreign_amount: null, twd_amount: null, exchange_rate: null, foreign_pending: false,
   twd_pending: false, expense_type: 'shared', card_id: null, deleted_at: null, settled_on_spot: false,
   is_sponsor: false, split_fill_currency: 'TWD', individual_member_id: null, payment_label: null, category_emoji_manual: false,
-  updated_by: null, twd_from_rate: false, note: null, category_emoji: '➕' };
+  updated_by: null, version: 1, twd_from_rate: false, note: null, category_emoji: '➕' };
 DEFAULTS.expenses = EXPENSE_DEFAULTS;
 DEFAULTS.expense_splits = { is_participating: true, split_amount: null, split_amount_foreign: null, split_pending: false };
 const STATEMENT_DEFAULTS: Row = { emoji: '✈️', currency: 'TWD', status: 'planned', owner_member_id: null, collab_enabled: false, cover_path: null, settlement_mode: 'direct',
@@ -396,13 +396,61 @@ function billFunction(name: string, body: Row) {
   if (name === 'reopen-settlement' && t) t.status = body.mode === 'unarchive' ? 'settled' : 'active';
   return null;
 }
+/* 存、刪、補算匯率的資料庫函式（024）。跟資料庫一樣：全部成功或全部不做、人要屬於這一趟、沒有人分的不收 */
+type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[] };
+const dbErr = (code: string, message: string) => ({ data: null, error: { code, message } });
+const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbError | null }> = {
+  save_expense: ({ p_id, p_row, p_splits, p_create }) => {
+    const cur = all('expenses').find(e => e.id === p_id);
+    if (!cur && !p_create) return dbErr('P0002', 'expense_not_found');
+    if (cur?.deleted_at && !p_create) return { data: { status: 'deleted' }, error: null };
+    const bad = Object.keys(p_row).find(k => ['id', 'created_by', 'updated_by', 'version', 'deleted_at', 'expense_splits'].includes(k));
+    if (bad) return dbErr('22023', `unknown_field ${bad}`);
+    const next: Row = { ...cur, ...p_row };
+    if (next.expense_type !== 'personal' && !p_splits.some(x => x.is_participating)) return dbErr('22023', 'no_splits');
+    const mine = new Set(all('trip_members').filter(m => m.trip_id === next.trip_id).map(m => m.id));
+    if ([next.payer_member_id, next.individual_member_id, ...p_splits.map(x => x.member_id)].some(x => x != null && !mine.has(x)))
+      return dbErr('22023', 'member_not_in_trip');
+    const at = new Date().toISOString(), splits = p_splits.map(x => ({ created_at: at, ...DEFAULTS.expense_splits, ...x, expense_id: p_id }));
+    const list = all('expense_splits');
+    for (const g of list.filter(x => x.expense_id === p_id)) list.splice(list.indexOf(g), 1);
+    list.push(...splits);
+    if (cur) Object.assign(cur, p_row, { deleted_at: null, expense_splits: [...splits], updated_at: at, updated_by: 'u1', version: Number(cur.version ?? 1) + 1 });
+    else all('expenses').push({ ...EXPENSE_DEFAULTS, ...p_row, id: p_id, created_by: 'u1', created_at: at, updated_at: at, expense_splits: [...splits] });
+    return { data: { status: 'saved' }, error: null };
+  },
+  delete_expense: ({ p_id }) => {
+    const cur = all('expenses').find(e => e.id === p_id);
+    if (!cur) return dbErr('P0002', 'expense_not_found');
+    cur.deleted_at ??= new Date().toISOString();
+    return { data: { status: 'saved' }, error: null };
+  },
+  apply_trip_rate: ({ p_trip, p_rows }) => {
+    const hit = p_rows.map(r => ({ r, e: all('expenses').find(e => e.id === r.id && e.trip_id === p_trip && e.deleted_at == null
+      && e.foreign_amount === r.foreign_amount && (e.twd_amount == null || e.twd_from_rate)) })).filter(x => x.e);
+    for (const { r, e } of hit) Object.assign(e as Row, { twd_amount: r.twd_amount, exchange_rate: r.exchange_rate, twd_pending: false, twd_from_rate: true });
+    return { data: hit.length, error: null };
+  },
+};
+/** 真的 rpc() 回的東西可以接 `.abortSignal()`；而且要等到有人 await 才送出 */
+function writeRpc(fn: string, args: WriteArgs) {
+  const q = {
+    abortSignal: () => q,
+    then: (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => {
+      writes.push(`rpc:${fn}`);
+      if (isHang()) return hangForever();
+      return Promise.resolve(isFailWrite() ? failResult('寫入') : WRITE_RPC[fn](args)).then(ok, no);
+    },
+  };
+  return q;
+}
 const stub = {
   from: (t: string) => chain(t),
   /* 實作-W-1b　**把 rpc 真正端出去的那一份露出來**。
      原本斷言讀的是 `__HARNESS_FIXTURE__.trip`（＝`rows.trips[0]`，一律套用過
      `?state=`），所以 rpc 回原始 `trip` 的時候它照樣是 settled——
      那條斷言在量「別人」，不是在量分享頁拿到什麼。 */
-  rpc: (fn: string, args?: { p_token?: string }) => MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : isFailRead()
+  rpc: (fn: string, args?: { p_token?: string }) => fn in WRITE_RPC ? writeRpc(fn, args as never) : MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : isFailRead()
     ? Promise.resolve(failResult('讀取') as unknown as { data: unknown; error: null })
     : Promise.resolve(recordRpc({
     /* 分享頁的 RPC 查不到 token 時回 null（get_shared_trip 的實際行為） */

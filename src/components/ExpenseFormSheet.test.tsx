@@ -33,17 +33,11 @@ vi.mock('@/lib/supabaseClient', async () => {
   return {
     supabase: {
       ...base,
-      from: (table: string) => {
-        const chain = base.from(table) as Record<string, unknown>;
-        if (table === 'expenses') {
-          chain.insert = vi.fn((r: never) => { captured.expenses.push(r); return chain; });
-          /* insert().select().single() 要回得出新列的 id，否則 mutation 在這裡就炸了，
-             後面的 expense_splits 永遠不會被寫入——測試會看起來像「splits 沒產生」。 */
-          chain.single = vi.fn(() => Promise.resolve({ data: { id: 'new-exp' }, error: null }));
-        }
-        if (table === 'expense_splits')
-          chain.insert = vi.fn((r: never[]) => { captured.splits.push(...r); return chain; });
-        return chain;
+      /* 存檔走資料庫函式（024）：消費和分帳一起送 */
+      rpc: (fn: string, a: { p_row: never; p_splits: never[] }) => {
+        if (fn === 'save_expense') { captured.expenses.push(a.p_row); captured.splits.push(...a.p_splits); }
+        const r = Promise.resolve({ data: { status: 'saved' }, error: null });
+        return Object.assign(r, { abortSignal: () => r });
       },
     },
   };

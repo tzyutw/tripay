@@ -286,7 +286,7 @@ export function buildRows(
   f: FormState,
   trip: TripWithMembers,
   members: TripWithMembers['trip_members'],
-  ctx: { tripId: string; userId: string },
+  ctx: { tripId: string },
 ): {
   row: Record<string, unknown>;
   splitRows: Record<string, unknown>[];
@@ -310,7 +310,8 @@ export function buildRows(
                : null;
 
   const row: Record<string, unknown> = {
-    trip_id: ctx.tripId, created_by: ctx.userId,
+    /* 誰記的由資料庫認登入的人，這裡不送：編輯時送了，別人記的帳會變成自己記的 */
+    trip_id: ctx.tripId,
     payer_member_id: f.payer,
     title: f.title.trim(), category_emoji: f.emoji,
     category_emoji_manual: f.emojiManual,
@@ -604,9 +605,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
       const rows = async () => {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error('未登入');
-        const r = buildRows(f, trip, members, { tripId, userId: user.id });
+        const r = buildRows(f, trip, members, { tripId });
         return book ? placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null) : r;
       };
       const sent = snapshot(f);
@@ -615,7 +614,6 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         mixedRef.current ||= sentRef.current !== null && sentRef.current !== sent;
       }
       const eid = expenseId ?? idRef.current;
-      const again = sentRef.current !== null;
       if (!isEdit) {
         sentRef.current = sent;
         dateTouched.current = true;   // 送出後日期不可以再自己變，否則會被當成改過
@@ -623,7 +621,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
-        const kept = await writeExpense(eid, { rows, sent }, { create: !isEdit, again });
+        const kept = await writeExpense(eid, { rows, sent }, { create: !isEdit });
         if (!isEdit && kept !== 'deleted') draftSaved(tripId, eid, kept.sent);
       } finally {
         qc.invalidateQueries({ queryKey: ['expenses', tripId] });

@@ -87,7 +87,8 @@ export interface Expense {
                                            // FK on delete restrict：有帳款紀錄的成員不能刪
   payment_label: string | null;            // 行程自訂的支付方式（Linepay），enum 塞不下
   category_emoji_manual: boolean;          // 手動改過的類別 emoji 不被標題覆蓋（S-04-3）
-  updated_by: string | null;               // 共編前置，之後才加補不回歷史
+  updated_by: string | null;               // 最後改的人。created_by、updated_*、version 都由資料庫的觸發器寫（023），前端不送
+  version: number;                         // 023　內容改過幾次＋1
   card_id: string | null;
   deleted_at: string | null;
   created_at: string;

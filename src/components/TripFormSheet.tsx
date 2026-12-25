@@ -331,23 +331,28 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
   ) {
     const r = tripRate(rates as never);
     if (!r) return;
-    /* 兩批都撈回來：沒台幣的（要補）＋ 台幣是系統算的（要重算）。
-       篩選由 `backfillRows()` 再做一次——那一層才是「不准動手打的」的權威。 */
-    const { data: pend, error: sErr } = await supabase
-      .from('expenses').select('*')
-      .eq('trip_id', id).is('deleted_at', null)
-      .not('foreign_amount', 'is', null)
-      .or('twd_amount.is.null,twd_from_rate.is.true');
-    if (sErr) throw sErr;
-    if (!pend?.length) return;
-    const rows = backfillRows(pend, rates);
-    if (!rows.length) return;
-    /* **一次 upsert 送出＝單一敘述**，要嘛全部成功要嘛全部不做，不會補一半。
-       逐筆 update 在中途失敗時會留下一半補好一半沒補的狀態。 */
-    const { data: done, error: uErr } = await supabase.from('expenses').upsert(rows).select();
-    if (uErr) throw uErr;
-    if ((done ?? []).length !== rows.length)
-      throw new Error(`匯率補算沒有全部生效（要動 ${rows.length} 筆，實際 ${(done ?? []).length} 筆）`);
+    /* 讀出來到寫回去之間，可能有人改了外幣金額；那幾筆資料庫不會套用舊的換算，重讀再算一次 */
+    for (let i = 0; i < 3; i++) {
+      /* 兩批都撈回來：沒台幣的（要補）＋ 台幣是系統算的（要重算）。
+         篩選由 `backfillRows()` 再做一次——那一層才是「不准動手打的」的權威。 */
+      const { data: pend, error: sErr } = await supabase
+        .from('expenses').select('*')
+        .eq('trip_id', id).is('deleted_at', null)
+        .not('foreign_amount', 'is', null)
+        .or('twd_amount.is.null,twd_from_rate.is.true');
+      if (sErr) throw sErr;
+      const rows = backfillRows(pend ?? [], rates);
+      if (!rows.length) return;
+      /* 只送台幣那幾欄：整列寫回去會蓋掉別人剛改的標題、付款人。
+         一次送出＝單一敘述，要嘛全部成功要嘛全部不做，不會補一半。 */
+      const { data: done, error: uErr } = await supabase.rpc('apply_trip_rate', {
+        p_trip: id,
+        p_rows: rows.map(({ id: eid, foreign_amount, twd_amount, exchange_rate }) => ({ id: eid, foreign_amount, twd_amount, exchange_rate })),
+      });
+      if (uErr) throw uErr;
+      if (done === rows.length) return;
+    }
+    throw new Error('匯率補算沒有全部生效');
   }
 
   // ── Mutations ─────────────────────────────────────────────────────────────────
@@ -499,6 +504,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
     },
     onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ['trips'] });
+      qc.invalidateQueries({ queryKey: ['people'] });     // 新的旅伴會進通訊錄（022）
       if (!isEdit) onCreated(id);
       else {
         qc.invalidateQueries({ queryKey: ['trip', tripId] });
