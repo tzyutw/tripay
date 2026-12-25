@@ -33,7 +33,8 @@
     ok(rows.length > 0, `${m}：有 ${rows.length} 列`);
     eq(rows.reduce((a, b) => a + b, 0), total(), `${m}：每列加起來＝大數字`);
     eq(h + p, total(), `${m}：家用＋個人＝大數字`);
-    const R = $$('.tot .money,.splitby .money,.exprow .money').map(e => e.getBoundingClientRect().right);
+    /* 家用、個人並排一行：比最右邊那個 */
+    const R = [...$$('.tot .money,.exprow .money'), $$('.splitby .money').pop()].map(e => e.getBoundingClientRect().right);
     ok(Math.max(...R) - Math.min(...R) <= 1, `${m}：${R.length} 個金額右緣對齊，差 ${(Math.max(...R) - Math.min(...R)).toFixed(1)}`);
   };
   /** 版面：不能左右滑、按得到、沒有被蓋住、輸入框字級 16 */
@@ -58,6 +59,8 @@
     $$('.cgwrap,.panelbody,.recents').forEach(x => { x.scrollTop = 0; x.scrollLeft = 0; }); scrollTo(0, 0);
     ok(L.length > 0 && !bad.length, `版面 ${m}：掃 ${L.length} 個控制項${bad.length ? '，' + bad.join('；') : ''}`);
   };
+  /* 個人又自己出的帳不問誰付：要改先點家用 */
+  const openWh = async () => { if (!$('.meta .wh')) await click('家用', $('.scope')); await click('.meta .wh'); };
   const openNew = async () => { await home(); await click('記一筆'); await until(() => $('.keys'), '記一筆'); };
   const D = n => new Date(Date.parse(new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)) - n * 864e5).toISOString().slice(0, 10);
 
@@ -84,7 +87,7 @@
       ok(at() === '/daily', '回到首頁');
     } },
     '不平分': { q: '', async run() {
-      await openNew(); await keys('1500'); await click('.meta .wh'); await audit('誰付的');
+      await openNew(); await keys('1500'); await openWh(); await audit('誰付的');
       await click('一起分'); await click('好了'); ok(has('選一下跟誰分'), '沒選人會提醒'); await click('.chips [aria-pressed="false"]', $$('.hhsheet .chips')[1]);
       await click('不是平分？填每個人出多少'); await type('小美出多少', '1700'); ok(has('多了 $ 200'), '超過總額會提醒'); await click('好了'); ok($('.hhsheet'), '超過就關不掉');
       await type('小美出多少', '300'); ok(has('你出 $ 1,200'), '沒填的人出剩下的'); await audit('不平分'); await click('好了'); await click('記下來'); await home();
@@ -92,7 +95,7 @@
       sums('不平分之後');
     } },
     '家人先付': { q: '', async run() {
-      await home(); const before = total(), o = owe(); await openNew(); await keys('500'); await click('.meta .wh'); await click('小美');
+      await home(); const before = total(), o = owe(); await openNew(); await keys('500'); await openWh(); await click('小美');
       ok(!$$('.hhsheet [role=tab]').some(b => b.textContent === '自己出'), '別人付就沒有自己出'); await click('幫我先付'); ok(has('給了才會算進'), '說清楚什麼時候算');
       await click('好了'); await click('記下來'); await home(); eq(total(), before, '還沒給之前不算進大數字'); ok(owe() !== o, '還沒結的帳有變：' + owe()); sums('家人先付之後');
     } },
@@ -140,7 +143,7 @@
     } },
     '小美不能亂改': { q: 'as=mei', async run() {
       await home(); await click('冬至吃湯圓'); await until(() => $('.keys'), '修改'); ok(!$$('button').some(b => b.textContent === '刪除這筆'), '別人付的不能刪');
-      await click('.meta .wh'); await click('小美', $$('.hhsheet .chips')[0]); await click('一起分'); await click('Rozi', $$('.hhsheet .chips')[1]).catch(() => 0); await click('好了');
+      await openWh(); await click('小美', $$('.hhsheet .chips')[0]); await click('一起分'); await click('Rozi', $$('.hhsheet .chips')[1]).catch(() => 0); await click('好了');
       if ($('.hhsheet')) { await click('Rozi', $$('.hhsheet .chips')[1]); await click('好了'); }
       await click('記下來'); await until(() => has('要請付錢或記帳的人來改'), '提示'); ok(true, '不能改成自己付的'); await click('關閉'); await home();
       await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill:not(.past)'), '明細'); await click('結清'); await type('實際轉帳金額', '3000'); ok(!has('不用補了') && has('留到下次算'), '欠錢的人不能自己說不用補');
@@ -167,7 +170,7 @@
       await openNew(); await click('新增類別'); await audit('新增類別'); await click('加入'); ok(has('先填名字'), '沒填名字會提醒'); await type('類別名稱', '樂器'); await click('加入'); await until(() => $('.cg .on')?.textContent.includes('樂器'), '新類別選起來');
       await click('拿掉用不到的類別'); await audit('拿掉類別'); ok(!$$('.cg button').some(b => b.getAttribute('aria-label') === '拿掉其他'), '其他拿不掉'); await click('拿掉酒類'); await until(() => !has('酒類'), '酒類不見');
       await click('好了'); await click('新增類別'); await type('類別名稱', '酒類'); await click('加入'); await until(() => $('.cg .on')?.textContent.includes('酒類'), '打同名就回來'); ok($('.cg .on').textContent.includes('🍷'), '圖示也回來');
-      await click('.meta .wh'); await click('一起分'); await click('新增家人', $$('.hhsheet .chips')[1]); await audit('新增家人'); await type('家人的名字', '阿姨'); await click('加入'); await until(() => $$('.hhsheet .chip.on').some(b => b.textContent.includes('阿姨')), '新家人選起來');
+      await openWh(); await click('一起分'); await click('新增家人', $$('.hhsheet .chips')[1]); await audit('新增家人'); await type('家人的名字', '阿姨'); await click('加入'); await until(() => $$('.hhsheet .chip.on').some(b => b.textContent.includes('阿姨')), '新家人選起來');
       await click('阿姨', $$('.hhsheet .chips')[1]); await click('新增家人', $$('.hhsheet .chips')[1]); await click('拿掉阿姨'); await until(() => !$$('.hhsheet .chip').some(b => b.textContent.includes('阿姨')), '打錯可以拿掉'); ok(true, '家人可以拿掉');
     } },
     '收入和刪除': { q: '', async run() {
@@ -176,9 +179,22 @@
       await click('珍珠奶茶'); await until(() => $('.keys'), '修改'); await click('刪除這筆'); await audit('刪除詢問'); await click('刪掉'); await home(); ok(!has('珍珠奶茶'), '刪掉了'); eq(total(), before - 60, '數字跟著少');
       await click('.months button', document); await sleep(80); await click('房租'); await until(() => $('.keys'), '修改'); await click('刪除這筆'); await click('刪掉'); await until(() => has('這筆結清過了'), '提示'); ok($('.keys'), '結清過的刪不掉，會說怎麼辦');
     } },
+    '個人和家用': { async run() {
+      await home(); const all = total();
+      await click('個人', $('.subseg')); await until(() => has('月個人實際付了'), '個人頁'); const me = total(); await audit('個人頁');
+      ok(!$('.splitby') && !$('.incline') && !$('.owerow'), '個人頁不放兩行小計、收入、家人的帳');
+      eq($$('.rt-row .money').reduce((a, e) => a + num(e.textContent), 0), me, '個人每列加起來＝大數字');
+      await openNew(); ok(norm($('.scope .on').textContent) === '個人' && !$('.meta .wh'), '個人頁記一筆：選好個人、不問誰付'); await audit('個人記一筆');
+      await click('房租'); ok(norm($('.scope .on').textContent) === '個人', '換類別不跳成家用'); await click('關閉'); await home();
+      await click('家用', $('.subseg')); await until(() => has('月家用實際付了'), '家用頁'); eq(me + total(), all, '個人＋家用＝全部'); await audit('家用頁');
+      const h = total(); await openNew(); ok(norm($('.scope .on').textContent) === '家用' && !!$('.meta .wh'), '家用頁記一筆：選好家用、有誰付');
+      await click('個人', $('.scope')); await keys('50'); await click('記下來'); await until(() => has('月個人實際付了'), '記到另一邊就切過去'); eq(total(), me + 50, '個人多 50');
+      await click('家用', $('.subseg')); await until(() => has('月家用實際付了'), '回家用'); eq(total(), h, '家用沒變');
+      await click('看各類花多少'); await until(() => has('月家用各類花多少'), '家用類別'); ok(!has('收入'), '家用類別沒有收入'); await audit('家用類別');
+    } },
     '空的': { q: 'data=empty', async run() { await until(() => $('.empty'), '空的'); ok(has('付了就記一筆') && !$('.months') && !$('.owerow'), '空的首頁'); await audit('空的首頁'); await openNew(); await keys('100'); await click('記下來'); await home(); eq(total(), 100, '第一筆'); } },
     '空的家人帳': { q: 'data=empty&route=/daily/family', async run() { await until(() => $('.empty'), '空的'); ok(has('還沒有跟家人分的帳'), '空的家人帳'); await audit('空的家人帳'); } },
-    '長名字': { q: 'data=long', async run() { await home(); sums('長名字'); await audit('長名字首頁'); await openNew(); await keys('123456789'); await click('.meta .wh'); await click('一起分'); for (const b of $$('.chip', $$('.hhsheet .chips')[1]).slice(0, 4)) { b.click(); await sleep(30); } await click('不是平分'); await audit('長名字分帳'); } },
+    '長名字': { q: 'data=long', async run() { await home(); sums('長名字'); await audit('長名字首頁'); await openNew(); await keys('123456789'); await openWh(); await click('一起分'); for (const b of $$('.chip', $$('.hhsheet .chips')[1]).slice(0, 4)) { b.click(); await sleep(30); } await click('不是平分'); await audit('長名字分帳'); } },
     '長名字結清': { q: 'data=long&route=/daily/family/ama', async run() { await until(() => $('.exprow.bill:not(.past)'), '明細'); await audit('長名字的帳'); await click('結清'); await audit('長名字結清'); } },
     '一起結': { q: 'dues=1&route=/daily/family/mei', async run() {
       const row = t => $$('.exprow.bill:not(.past)').find(r => r.textContent.includes(t)), on = () => $$('.which .chip.on').map(b => b.textContent), money = t => num(row(t).querySelector('.money').textContent);

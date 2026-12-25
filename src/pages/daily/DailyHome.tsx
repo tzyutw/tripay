@@ -3,16 +3,18 @@ import { Fragment } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
-import { allClear, monthList, monthSum, duesWith, netAll, openWith, restText, spaced, ymOf } from '@/lib/household/ledger';
+import { allClear, monthList, monthSum, duesWith, netAll, openWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
 import { useToday } from '@/lib/household/hooks';
 import EntryRow from '@/components/household/EntryRow';
 import MonthTrail from '@/components/household/MonthTrail';
-import { day, Face, memberOf, twd } from '@/components/household/bits';
+import { SCOPE } from '@/components/household/EntryRow';
+import { Chip, day, Face, memberOf, twd } from '@/components/household/bits';
 import HomeTop from './HomeTop';
 
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
+const VIEWS: [View, string][] = [['all', '全部'], ['personal', SCOPE.personal], ['home', SCOPE.home]];
 
 /** 跟家人的帳那一行：有沒有、要說什麼 */
 function owe(H: Household): { text: string; open: boolean } | null {
@@ -32,10 +34,12 @@ function owe(H: Household): { text: string; open: boolean } | null {
 }
 
 export default function DailyHome({ H }: { H: Household }) {
-  const navigate = useNavigate(), [q, setQ] = useSearchParams(), today = useToday();
+  const navigate = useNavigate(), [q] = useSearchParams(), today = useToday();
   const ym = YM.test(q.get('m') ?? '') ? q.get('m')! : ymOf(today), n = +ym.slice(5);
-  const M = monthSum(H.entries, H.me, ym), oweText = owe(H), other = useElsewhere(ym);
-  const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(H.entries, H.me, k).paid })) : [];
+  const view = viewOf(q.get('f')), all = view === 'all', side = view === 'all' ? '' : SCOPE[view], shown = inView(H.entries, H.me, view);
+  const M = monthSum(shown, H.me, ym), oweText = view === 'personal' ? null : owe(H), other = useElsewhere(ym);
+  const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(shown, H.me, k).paid })) : [];
+  const go = (m: string, v: View) => navigate(homeUrl(m, today, v), { replace: true });
   const days = [...new Set(M.all.map(e => e.entry_date))];
   const back = Object.entries(M.back);
   const open = (id: string) => navigate(`/daily/e/${id}`);
@@ -43,10 +47,17 @@ export default function DailyHome({ H }: { H: Household }) {
   return (
     <div className="hh hhpage">
       <HomeTop />
-      {months.length > 0 && <MonthTrail months={months} value={ym} onPick={k => setQ(k === ymOf(today) ? {} : { m: k }, { replace: true })} />}
+      {months.length > 0 && (
+        <>
+          <div className="chips subseg" role="group" aria-label="看哪一種">
+            {VIEWS.map(([v, t]) => <Chip key={v} on={view === v} onClick={() => go(ym, v)}>{t}</Chip>)}
+          </div>
+          <MonthTrail months={months} value={ym} onPick={k => go(k, view)} />
+        </>
+      )}
       <div className="statcard">
-        <div className="tot"><span>{n} 月實際付了</span><span className="totright"><b className="money">{twd(M.paid)}</b></span></div>
-        {M.out.length > 0 && (
+        <div className="tot"><span>{n} 月{side}實際付了</span><span className="totright"><b className="money">{twd(M.paid)}</b></span></div>
+        {all && M.out.length > 0 && (
           <div className="splitby">
             <div><span>家用</span><b className="money">{twd(M.home)}</b></div>
             <div><span>個人</span><b className="money">{twd(M.personal)}</b></div>
@@ -65,7 +76,7 @@ export default function DailyHome({ H }: { H: Household }) {
         </button>
       )}
       <div className="listhd"><span>{n} 月 · {M.all.length} 筆</span>
-        {M.all.length > 0 && <button className="swchip" onClick={() => navigate(`/daily/categories?m=${ym}`)}>看各類花多少</button>}
+        {M.all.length > 0 && <button className="swchip" onClick={() => navigate(homeUrl(ym, '', view, '/daily/categories'))}>看各類花多少</button>}
       </div>
       {days.map((d, i) => {
         const L = M.all.filter(e => e.entry_date === d), mine = L.filter(e => e.kind === 'out' && e.payer_member_id === H.me);
@@ -74,7 +85,7 @@ export default function DailyHome({ H }: { H: Household }) {
             <div className={`sec rt-stn${i ? '' : ' rt-first'}${d === today ? ' rt-now' : ''}`}>{day(d)}{d === today && <em>今天</em>}
               {mine.length > 1 && <span className="daysum">{twd(mine.reduce((a, e) => a + e.amount, 0))}</span>}
             </div>
-            {L.map(e => <EntryRow key={e.id} e={e} H={H} onOpen={open} />)}
+            {L.map(e => <EntryRow key={e.id} e={e} H={H} view={view} onOpen={open} />)}
           </Fragment>
         );
       })}
@@ -91,18 +102,18 @@ export default function DailyHome({ H }: { H: Household }) {
         );
       })}
       {!M.all.length && (
-        <div className="empty">{H.entries.length ? <p>{n} 月還沒有記帳</p> : <><p>付了就記一筆</p><p>吃飯、房租、水電都算，月底就知道自己實際付了多少。</p></>}</div>
+        <div className="empty">{H.entries.length ? <p>{n} 月還沒有{side ? `${side}的帳` : '記帳'}</p> : <><p>付了就記一筆</p><p>吃飯、房租、水電都算，月底就知道自己實際付了多少。</p></>}</div>
       )}
-      {(other.isError || !!other.data?.length) && <div className="listhd"><span>沒有算在上面的</span></div>}
-      {other.isError && <p className="hint elsefail">{MSG_ELSEWHERE_FAIL}</p>}
-      {other.data?.map(o => (
+      {all && (other.isError || !!other.data?.length) && <div className="listhd"><span>沒有算在上面的</span></div>}
+      {all && other.isError && <p className="hint elsefail">{MSG_ELSEWHERE_FAIL}</p>}
+      {all && other.data?.map(o => (
         <div className="exprow ro" key={o.id}>
           <span className="mid"><span className="t">{o.name}</span><span className="s">{o.note}</span></span>
           <span className="a"><span className="money">{twd(o.amount)}</span></span>
         </div>
       ))}
       <div className="grow" />
-      <div className="btnrow sticky"><button className="btn" onClick={() => navigate(ym === ymOf(today) ? '/daily/new' : `/daily/new?m=${ym}`)}><Icon name="add" size={16} /> 記一筆</button></div>
+      <div className="btnrow sticky"><button className="btn" onClick={() => navigate(homeUrl(ym, today, view, '/daily/new'))}><Icon name="add" size={16} /> 記一筆</button></div>
     </div>
   );
 }
