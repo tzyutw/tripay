@@ -671,10 +671,10 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         return book ? placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null) : r;
       };
       const sent = snapshot(f);
+      let before: { sent: string | null; mixed: boolean } = { sent: null, mixed: false };
       if (!isEdit) {
         if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) newDraftId();
-        const same = await sameByOthers();
-        if (same.length) { keepDraft(); throw new AskSame(same); }
+        before = { sent: sentRef.current, mixed: mixedRef.current };
         mixedRef.current ||= sentRef.current !== null && sentRef.current !== sent;
       }
       const eid = expenseId ?? idRef.current;
@@ -682,6 +682,13 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         sentRef.current = sent;
         dateTouched.current = true;   // 送出後日期不可以再自己變，否則會被當成改過
         keepDraft();
+        /* 送出的記號要在查之前就寫好：查的時候離開再回來改打別的，才知道這個編號用過了 */
+        const same = await sameByOthers();
+        if (same.length) {   // 要先問，等於這次沒有送出：記號退回去
+          sentRef.current = before.sent; mixedRef.current = before.mixed;
+          saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
+          throw new AskSame(same);
+        }
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
