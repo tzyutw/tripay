@@ -1,0 +1,29 @@
+/* 後台才有的排法。列、分頁、按鈕、總花費一律用全站同一套（index.css／map-theme.css），
+   這裡只補後台原型裡多出來的東西；全部鎖在 [data-admin] 底下，不影響其他頁。 */
+[data-admin] { padding-bottom: 28px; overflow-wrap: anywhere }
+[data-admin] .adm-tabs { padding: 0 14px }
+[data-admin] .adm-tabs .seg { gap: 18px }
+[data-admin] .adm-tabs .cnt { margin-left: 4px; font-weight: 600 }
+[data-admin] .bar .ttl { flex: 1; min-width: 0; padding: 0 8px; white-space: normal; overflow-wrap: anywhere }
+
+/* 一列：跟家人看到的消費列同一個 .exprow，只把副標改成可換行 */
+[data-admin] .exprow { min-height: 56px; gap: 10px; line-height: 1.45 }
+[data-admin] .exprow > .ic svg { display: block; margin: auto }
+[data-admin] .exprow > .ic:has(.avatar) { width: 28px }
+[data-admin] .exprow > svg { flex: none; color: var(--gr) }
+[data-admin] .exprow .s { display: block }
+[data-admin] .exprow .bad { color: var(--out); font-weight: 600 }
+[data-admin] .exprow .gone { color: var(--gr); text-decoration: line-through }
+[data-admin] .exprow .chg { color: var(--md) }
+[data-admin] .exprow .chg b { color: var(--ink); font-weight: 600 }
+[data-admin] .exprow .a { max-width: 46% }
+[data-admin] .exprow .clearbtn { min-height: 44px; min-width: 64px }
+
+[data-admin] .kvs { padding: 4px 14px 6px }
+[data-admin] .kv { display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--ln); font-size: var(--fs-body) }
+[data-admin] .kv > span { flex: none; width: 76px; color: var(--gr) }
+[data-admin] .kv > b { flex: 1; min-width: 0; font-weight: 500; color: var(--ink) }
+[data-admin] .info { padding: 10px 14px 4px; line-height: 1.6; color: var(--md) }
+[data-admin] .info .q { margin: 0 0 4px; font-size: var(--fs-strong); font-weight: 600; color: var(--ink) }
+[data-admin] .act { padding: 16px 14px 0; display: flex; flex-direction: column; gap: 10px }
+[data-admin] .statcard .warnline { padding: 0 14px 8px; font-size: var(--fs-sub); color: var(--out) }
