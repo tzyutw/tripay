@@ -16,7 +16,7 @@ export const pxPeople: Row[] = !pxOn ? [] : [
   { id: 'p-ming', name: long ? '住在隔壁巷子的阿明叔叔一家' : '阿明', emoji: long ? '' : '🐻' },
   { id: 'p-hua', name: '小華', emoji: '' }, { id: 'p-zwj', name: '👨‍👩‍👧', emoji: '' },
   ...(long ? ['大姑', '二姑', '辦公室的雅婷', '樓下早餐店老闆娘', '國中同學小君', '表妹', '表妹的室友'].map((name, i) => ({ id: `p-l${i}`, name, emoji: '' })) : []),
-].map((p, i) => ({ owner_id: 'u1', sort_order: i, created_at: '2026-03-01', user_id: null, ...p }));
+].map((p, i) => ({ owner_id: 'u1', sort_order: i, created_at: '2026-03-01', user_id: null, ...p, ...(new URLSearchParams(location.search).get('members') === 'noemoji' ? { emoji: '' } : {}) }));
 
 let n = 0;
 const it = (o: Partial<ExpenseProxyItem> & { p?: string }): ExpenseProxyItem => {

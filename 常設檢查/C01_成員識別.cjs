@@ -33,7 +33,7 @@ module.exports = {
         if (inject) await inject(page, sc);
         const m = await page.evaluate(noemoji => {
           const fx = window.__HARNESS_FIXTURE__ || {};
-          const mem = fx.members || [];
+          const mem = [...(fx.members || []), ...(fx.people || [])];   // 代購還會列通訊錄的人
           const seg = s => { try { return [...new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(s)][0]?.segment || ''; } catch { return s[0] || ''; } };
           const firsts = new Set(mem.map(x => seg((x.name || '').trim())));
           const emojis = new Set(mem.map(x => x.emoji).filter(Boolean));

@@ -175,3 +175,15 @@ src/lib/self.test.ts
 supabase/migrations/052_admin_household.sql
 supabase/rollback/052.sql
 supabase/tests/052_admin_household_test.sql
+
+# 代購（單 1～6）
+src/lib/proxy*
+src/lib/settlements.ts
+src/pages/owed/*
+supabase/functions/_shared/proxy.ts
+supabase/functions/_shared/settlement-engine.ts
+supabase/functions/calculate-settlement/index.ts
+supabase/migrations/060_purchasing_agent.sql
+supabase/tests/060_*
+# proxy.ts 前後端共用，Deno 要寫副檔名
+tsconfig.json
