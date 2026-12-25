@@ -55,6 +55,22 @@ describe('匯入一份帳單', () => {
     expect(rows().people).toHaveLength(4);
   });
 
+  it('只登記一張主卡、末四碼都不認得（可能是家人的帳單）：先問是哪張卡，不直接當成你的；答過一次就不再問', async () => {
+    const strange = () => { const r = rows(), gone = r.cards.filter(c => !c.parent_card_id && c.id !== 'c-main').map(c => c.id);
+      r.cards = r.cards.filter(c => !gone.includes(c.id) && !gone.includes(c.parent_card_id as string)); for (const c of r.cards) c.last4 = null; };
+    await paste(BILL, strange);
+    expect(rows().cards.filter(c => !c.parent_card_id)).toHaveLength(1);
+    expect(text()).toContain('這是哪張卡的帳單？'); expect(text()).toContain('4417');
+    expect(screen.queryByRole('button', { name: /^沒錯/ })).toBeNull();
+    screen.getByRole('button', { name: /都不是，先加那張主卡/ });
+    press(/Rozi的卡/);
+    while (screen.queryByText('這張附卡是誰在用？')) press(text().includes('4088') ? /小明/ : /小美/);
+    pickMonth('2026-12'); await go();
+    press('再匯入一份'); press('貼上文字');
+    fireEvent.change(screen.getByLabelText('明細'), { target: { value: BILL } }); press('讀這些明細');
+    await waitFor(() => expect(text()).toContain('記在哪個月')); expect(text()).not.toContain('這是哪張卡的帳單？');
+  });
+
   it('同一份再匯入一次：一筆都不會重複', async () => {
     await paste(); await ready(); await go();
     press('再匯入一份'); press('貼上文字');

@@ -8,6 +8,7 @@ import Avatar from '@/components/shared/Avatar';
 import ReadError from '@/components/shared/ReadError';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
 import Bar from './Bar';
+import GmailPick from './GmailPick';
 import { fetchTripBooks, isClosed, primaryCards, refreshCards, useCards, usePeople, useStatements, ymOf } from '@/lib/cards';
 import { money } from '@/lib/format';
 import { billName } from '@/lib/statement';
@@ -16,9 +17,12 @@ import { billMonth, mergeShots, parseLine, parseText, type Ev } from '@/lib/bill
 import {
   bmOf, findTwins, gapOf, guessPrimary, importedElsewhere, markRows, needsLook, NEW, sumOf, splitShared, toImport, ymText, type ImportRow, type ImportSection,
 } from '@/lib/billImport/plan';
+import { GMAIL_CLIENT_ID } from '@/lib/gmail/config';
+import { dropGmail, gmailBack } from '@/lib/gmail/session';
+import { markDone } from '@/lib/gmail/banks';
 import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/write';
 
-type View = 'pick' | 'paste' | 'pw' | 'read' | 'check' | 'done';
+type View = 'pick' | 'gmail' | 'paste' | 'pw' | 'read' | 'check' | 'done';
 interface Data { ev: Ev[]; shots: Ev[][]; ym: string; primaryId: string; secs: ImportSection[] }
 const TITLE = '匯入帳單';
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
@@ -33,7 +37,11 @@ export default function ImportPage() {
   const navigate = useNavigate(), [sp] = useSearchParams(), qc = useQueryClient();
   const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
   const qTrips = useQuery({ queryKey: ['trip-books'], queryFn: fetchTripBooks });
-  const [view, setView] = useState<View>('pick');
+  /* 剛從 Google 的同意畫面回來，直接接著找帳單 */
+  const [fromGoogle] = useState(() => gmailBack() !== null);
+  const [view, setView] = useState<View>(fromGoogle ? 'gmail' : 'pick');
+  /* 這份是從哪裡選的：打不開、不輸密碼、想換一份時回到那裡 */
+  const [home, setHome] = useState<'pick' | 'gmail'>(fromGoogle ? 'gmail' : 'pick'), mailId = useRef<string | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState({ text: '', slow: false });
@@ -47,18 +55,22 @@ export default function ImportPage() {
 
   const stop = () => { run.current++; pwDone.current?.(null); pwDone.current = null; };
   useEffect(() => () => { stop(); void import('@/lib/billImport/reader').then(m => m.closeReader()); }, []);
+  /* 離開匯入頁就丟掉 Gmail 通行證。等一拍再看：開發模式會假裝離開一次又馬上回來 */
+  const here = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; setTimeout(() => { if (!here.current) dropGmail(); }); }; }, []);
   /* 換一題就回到最上面，不然長明細看完，下一題會停在頁面中間 */
   useEffect(() => { window.scrollTo(0, 0); }, [view, at]);
 
   const save = useMutation({
     mutationFn: importBill,
-    onSuccess: r => { setResult(r); setView('done'); },
+    onSuccess: r => { if (mailId.current) markDone(mailId.current); setResult(r); setView('done'); },
     onError: e => setErr((e as Error).message === ERR_CLOSED ? closedText : '沒有全部記進去，記好的都還在。連上網路後再按一次，會接著記完，不會重複。'),
     onSettled: () => refreshCards(qc),
   });
 
   const qs = [qPeople, qCards, qSts, qTrips];
-  const leave = () => { stop(); navigate(-1); };
+  /* 從 Google 回來的，上一頁是 Google，不能退回去 */
+  const leave = () => { stop(); if (fromGoogle) navigate('/bills', { replace: true }); else navigate(-1); };
   const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean) => (
     <div className="min-h-screen bg-bg flex flex-col">
       {bar}<main className="impmain">{body}</main>
@@ -83,7 +95,7 @@ export default function ImportPage() {
     setData({ ev, shots, primaryId, ym: old?.ym ?? ymText(billMonth(ev, name, today())), secs: toImport(ev, cards, primaryId, old?.secs) });
     setSame({}); setTwinsOk(false); setAt(null); setEd(null); setErr(''); setView('check');
   };
-  const start = async (files: File[], add: boolean) => {
+  const start = async (files: File[], add: boolean, from = home) => {
     if (!files.length) return;
     if (files.length > 1 && files.some(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name))) { setErr('PDF 一次選一份就好。不同月份的帳單要分開記。'); return; }
     const my = ++run.current, old = add ? data : null, shots = old ? old.shots.slice() : [];
@@ -91,6 +103,7 @@ export default function ImportPage() {
     setErr('');
     try {
       const R = await import('@/lib/billImport/reader');
+      if (my !== run.current) return;
       for (const [i, f] of files.entries()) {
         const isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name), readingPdf = { text: '正在讀 PDF', slow: false };
         name ||= f.name; setProg(0); setView('read');
@@ -108,26 +121,31 @@ export default function ImportPage() {
           shots.push(ev);
         }
       }
-      review(sawPdf ? pdf : mergeShots(shots).ev, sawPdf ? [] : shots, name, old ? 'check' : 'pick', old);
+      review(sawPdf ? pdf : mergeShots(shots).ev, sawPdf ? [] : shots, name, old ? 'check' : from, old);
     } catch (e) {
       console.error(e);
       if (my !== run.current) return;
       setErr(e instanceof Error && e.name === 'ToolError' ? '讀檔要用的工具載不下來。連上網路後再試一次。' : '這個檔案打不開。換一份 PDF，或改用截圖試試看。');
-      setView(old ? 'check' : 'pick');
+      setView(old ? 'check' : from);
     }
   };
   const fileBtn = (label: string, add: boolean, ghost?: boolean) => (
     <label className={`btn filebtn${ghost ? ' gh' : ''}`}><Icon name="add" size={16} /> {label}
-      <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; void start(fs, add); }} /></label>
+      <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; if (!add) mailId.current = null; void start(fs, add); }} /></label>
   );
+
+  if (view === 'gmail') return <GmailPick wrap={wrap} say={say} err={errLine} card={sp.get('card')} manual={(ghost = true) => fileBtn('自己選檔', false, ghost)}
+    onBack={() => { setErr(''); setHome('pick'); setView('pick'); }} clearErr={() => setErr('')}
+    onFile={(f, id) => { mailId.current = id; setHome('gmail'); setMsg({ text: '正在讀 PDF', slow: false }); setProg(0); setView('read'); void start([f], false, 'gmail'); }} />;
 
   if (view === 'pick') return wrap(top, <>
     {say('選這個月的信用卡帳單', '帳單只在這支手機上讀，不會上傳。')}{errLine}
     <div className="fld">
+      {GMAIL_CLIENT_ID && <button className="rowb" onClick={() => { setErr(''); setHome('gmail'); setView('gmail'); }}><span className="mid"><span className="t">從 Gmail 找</span><span className="s">自動列出銀行寄來的信用卡帳單</span></span><Icon name="next" size={16} /></button>}
       <div className="rowb"><span className="mid"><span className="t">整份 PDF</span><span className="s">一次讀完，店名不會認錯</span></span></div>
       <div className="rowb"><span className="mid"><span className="t">截圖</span><span className="s">可以一次選好幾張，要拍到每張附卡的小計</span></span></div>
     </div></>,
-  <><button className="btn gh" onClick={() => { setErr(''); setView('paste'); }}>貼上文字</button>{fileBtn('選檔案', false)}</>);
+  <><button className="btn gh" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}>貼上文字</button>{fileBtn('選檔案', false)}</>);
 
   if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
     <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
@@ -135,8 +153,8 @@ export default function ImportPage() {
   <button className="btn" onClick={() => review(parseText(text, known), [], '', 'paste', null)}>讀這些明細</button>);
 
   if (view === 'pw') {
-    const go = () => { const f = pwDone.current; pwDone.current = null; f?.(pw); };
-    return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView('pick'); }} />, <>
+    const go = () => { const f = pwDone.current; pwDone.current = null; f?.(pw); setPw(''); };
+    return wrap(<Bar title={TITLE} close onBack={() => { stop(); setPw(''); setView(home); }} />, <>
       {say('這份 PDF 有密碼', '銀行多半設成身分證字號，寄帳單的信裡會寫。')}
       <div className="fld"><label className="fieldrow"><span className="lbl">密碼</span>
         <input type="text" className="secret" value={pw} placeholder="輸入密碼" autoComplete="off" autoCorrect="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="go"
@@ -145,7 +163,7 @@ export default function ImportPage() {
         <p className="hint">只用來打開這份檔案，不會存下來。</p></div></>, <button className="btn" onClick={go}>打開</button>);
   }
 
-  if (view === 'read') return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView(data ? 'check' : 'pick'); }} />, <>
+  if (view === 'read') return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView(data ? 'check' : home); }} />, <>
     {say(msg.text, msg.slow && '第一次讀截圖要先準備一下，之後會快很多')}
     <div className="track" role="progressbar" aria-label="讀取進度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(prog * 100)}><i style={{ width: `${Math.round(prog * 100)}%` }} /></div></>);
 
@@ -162,7 +180,7 @@ export default function ImportPage() {
     return <T key={r.id} className={`exprow${cls}`} onClick={onClick}><span className="mid"><span className="t">{r.name || '沒讀到店名'}</span><span className="s">{sub}</span></span>
       <span className="a"><span className="money">{r.amt === null ? '?' : money(r.amt)}</span></span></T>;
   };
-  const back = <Bar title={TITLE} close onBack={() => { setData(null); setErr(''); setView('pick'); }} />;
+  const back = <Bar title={TITLE} close onBack={() => { setData(null); setErr(''); setView(home); }} />;
 
   const closed = sts.some(s => s.card_id === primaryId && ymOf(s) === ym && isClosed(s));
   const closedText = `${billName(ym)}已經結算過了。要再加帳，先到那份帳單按「重新開啟帳單」。`;
@@ -174,14 +192,16 @@ export default function ImportPage() {
     return wrap(top, <>
       {say(`${billName(ym)}記好了`, `新記了 ${result.added} 筆${result.dup ? `，${result.dup} 筆之前記過的沒有重複記` : ''}${result.moved ? `，${result.moved} 筆記在別的月份的搬過來了` : ''}。有哪一筆要一起分或不用還，點進帳單改那一筆就好。`)}
       <div className="fld">{[...by].map(([id, n]) => <div className="rowb stmtrow" key={id}>{face(id)}<span className="mid"><span className="t">{nameOf(id)}</span><span className="s">{id === me ? '你自己刷的' : '要還你'}</span></span><span className="money">{money(n)}</span></div>)}</div></>,
-    <><button className="btn gh" onClick={() => { setData(null); setResult(null); setText(''); setView('pick'); }}>再匯入一份</button>
+    <><button className="btn gh" onClick={() => { setData(null); setResult(null); setText(''); setView(home); }}>再匯入一份</button>
       <button className="btn" onClick={() => navigate(`/trips/${result.tripId}`, { replace: true })}>看 {billName(ym)}</button></>);
   }
 
   // 0. 哪張主卡
-  if (!primary) return wrap(back, <>{say('這是哪張卡的帳單？', '帳單上的末四碼還沒登記過，選一下是哪張主卡。')}
+  const codes = [...new Set(secs.flatMap(s => s.codes))];
+  if (!primary) return wrap(back, <>{say('這是哪張卡的帳單？', codes.length ? `帳單上的末四碼 ${codes.join('、')} 還沒登記過，選一下是哪張主卡。` : '帳單上沒有卡號末四碼，選一下是哪張主卡。')}
     <div className="fld">{ps.map(p => <button className="rowb" key={p.id} onClick={() => setData({ ...data, primaryId: p.id, secs: toImport(data.ev, cards, p.id) })}>
-      <PersonAvatar id={p.holder_person_id} people={people} /><span className="mid"><span className="t"><CardName card={p} /></span></span><Icon name="next" size={16} /></button>)}</div></>);
+      <PersonAvatar id={p.holder_person_id} people={people} /><span className="mid"><span className="t"><CardName card={p} /></span><span className="s">{nameOf(p.holder_person_id ?? '')}的卡</span></span><Icon name="next" size={16} /></button>)}
+      <button className="rowb" onClick={() => navigate('/cards')}><span className="mid"><span className="t">都不是，先加那張主卡</span><span className="s">家人的主卡要選家人當持卡人，加好再匯入一次</span></span><Icon name="next" size={16} /></button></div></>);
 
   // 看某一段的明細
   if (at !== null && secs[at]) {
@@ -257,6 +277,7 @@ export default function ImportPage() {
         <span className="s">刷了 {s.rows.length} 筆{s.who === me ? '，你自己的，不用還' : '，點開看明細'}</span></span><span className="money">{money(sumOf(s))}</span></button>)}
       {off.map(({ s, k }) => <div className="rowb stmtrow off" key={k}>{face(s.who)}<span className="mid"><span className="t">{s.kind === '正卡' ? '你自己的正卡' : nm(s)}</span>
         <span className="s">{s.rows.length} 筆，{money(sumOf(s))}，這次不記</span></span>{s.kind !== '正卡' && <button className="clearbtn" onClick={() => up(n => { n[k].on = true; })}>也要記</button>}</div>)}</div>
+    {!on.length && off.every(x => x.s.kind === '正卡') && <p className="hint" style={{ padding: '0 14px' }}>這份帳單沒有附卡消費，沒有要記的。</p>}
     {on.length > 0 && <div className="fld"><div className="cmp ok"><span>每個人的金額都和帳單一樣</span><span className="d"><Icon name="check" size={14} /></span></div>
       {dup - shut > 0 && <p className="hint">其中 {dup - shut} 筆你之前記過，不會再記一次。</p>}
       {shut > 0 && <p className="hint">有 {shut} 筆你記在別的月份，那個月已經結算過，不會再記一次。</p>}

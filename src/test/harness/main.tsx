@@ -20,6 +20,7 @@ import { trip, expenses, members, settlementItems, allSettlementItems, settlemen
 /* 樁必須在任何畫面模組被 evaluate 之前掛上 window——
    所以它住在獨立的模組裡，並且排在所有畫面 import 之前。 */
 import './installStub';
+import './gmailStart';
 
 import LoginPage from '@/pages/LoginPage';
 import TripListPage from '@/pages/TripListPage';

@@ -338,3 +338,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .cmpt th { padding: 6px 6px 6px 0; border-bottom: 1px solid var(--ln); font-size: var(--fs-sub); font-weight: 400; color: var(--gr); text-align: left; vertical-align: bottom; overflow-wrap: anywhere }
 .cmpt td { padding: 9px 6px 9px 0; border-bottom: 1px solid var(--ln); overflow-wrap: anywhere; vertical-align: top; font-variant-numeric: tabular-nums }
 .cmpt th:first-child, .cmpt td:first-child { width: 58px; color: var(--gr) }
+
+/* S-12 從 Gmail 找：小標籤跟箭頭不被長地址擠掉 */
+.gmailrows .rowb > .pill, .gmailrows .rowb > .ic { flex: none }
