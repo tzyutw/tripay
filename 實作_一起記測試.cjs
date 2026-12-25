@@ -262,6 +262,24 @@ async function landed() {
   ok(await s.rows() === n && !(await s.p.evaluate(() => window.__HARNESS_FIXTURE__.expenses.find(e => e.title === '黑豬肉晚餐').deleted_at)), '戊9c 選「是」：自己先存進去的拿掉，只剩對方那筆', [n, await s.rows()]);
   await s.close();
 }
+/* 查別人的帳很慢的時候 */
+const slow = (s, ms) => s.p.evaluate(ms => { const c = window.__SUPABASE_STUB__, f = c.from.bind(c); c.from = t => { const q = f(t), e = q.eq; q.eq = (k, v) => { const r = e(k, v); if (k === 'expense_date') { const then = r.then; r.then = (a, b) => new Promise(z => setTimeout(z, ms)).then(() => new Promise(z => then(z))).then(a, b); } return r; }; return q; }; }, ms);
+async function slowLook() {
+  let s = await twin(), n = await s.rows(); await slow(s, 1500);
+  await s.tap('記下來');
+  const shutBtns = () => s.p.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.innerText.trim() === '取消' || b.getAttribute('aria-label') === '關閉').map(b => b.disabled));
+  const off = await shutBtns(); ok(off.length === 2 && off.every(Boolean), '戊13 還在查的時候不能關', off);
+  await s.p.mouse.click(195, 20); await H.sleep(200); ok(await s.see('存檔中'), '戊13b 點灰底也不會關掉');
+  ok(await s.see(ASK) && await s.rows() === n, '戊13c 查完照樣會問'); await s.tap('不是，照記'); await H.sleep(2000);
+  ok(await s.see('存檔中', false) && await s.rows() === n + 1, '戊13d 選了就存'); await s.close();
+
+  s = await twin(); n = await s.rows(); await slow(s, 1500); await s.tap('記下來'); await s.p.evaluate(() => window.__GO__('/')); await H.sleep(2000);
+  ok(await s.rows() === n + 1, '戊14 查到一半整頁離開：照存，不會悄悄不見', [n, await s.rows()]); await s.close();
+
+  s = await twin(); n = await s.rows(); await s.p.evaluate(() => window.__QC__.removeQueries({ queryKey: ['expenses'] })); await slow(s, 60000); await s.tap('記下來'); await H.sleep(5000);
+  ok(await s.rows() === n + 1 && await s.see('記下來', false), '戊15 一直查不到：4 秒後放行', [n, await s.rows()]); await s.close();
+}
+
 /* 己：刪除有旅伴的行程 */
 async function tripDelete() {
   for (const [q, want] of [['tg=1', true], ['tg=alone', false]]) {
@@ -273,7 +291,7 @@ async function tripDelete() {
 
 (async () => {
   const { srv, port } = await H.serve(process.env.DIST || `${H.ROOT}/dist-harness`); start.base = `http://127.0.0.1:${port}`;
-  const only = process.argv[2], jobs = { whole, leave, clashes, off, twins, apart, landed, tripDelete };
+  const only = process.argv[2], jobs = { whole, leave, clashes, off, twins, apart, landed, slowLook, tripDelete };
   await Promise.all(Object.entries(jobs).filter(([k]) => !only || k === only).map(async ([k, f]) => { try { await f(); } catch (e) { ok(false, `${k} 走到一半壞了：${e.message.slice(0, 300)}`); } }));
   srv.close(); console.log(`一起記：${pass} 過、${bad.length} 沒過`); process.exit(bad.length ? 1 : 0);
 })();

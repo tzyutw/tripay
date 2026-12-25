@@ -10,14 +10,18 @@ export interface Amounts {
   fromRate: boolean;
 }
 
-const num = (v: unknown): number | null => (v == null || v === '' ? null : Number(v));
+/** 兩位小數以內當作一樣：0.1＋0.2 要等於 0.3 */
+const num = (v: unknown): number | null => (v == null || v === '' ? null : Math.round(Number(v) * 100) / 100);
 
 /** 主檔有寫就用主檔；總額空白但每個人都填了，用加起來的那個 */
-export const amountsOf = (row: { foreign_amount?: unknown; twd_amount?: unknown; twd_from_rate?: unknown }, c: ExpenseCalc): Amounts => ({
-  foreign: num(row.foreign_amount) ?? c.forTotalEff,
-  twd: num(row.twd_amount) ?? c.twdTotal,
-  fromRate: Boolean(row.twd_from_rate) || c.twdFromRate,
-});
+export const amountsOf = (row: { foreign_amount?: unknown; twd_amount?: unknown; twd_from_rate?: unknown; is_sponsor?: unknown }, c: ExpenseCalc): Amounts => {
+  /* 贊助在資料庫是負的，加總出來的沒有帶負號 */
+  const sum = (v: number | null) => (v == null ? null : num(row.is_sponsor ? -Math.abs(v) : v));
+  return {
+    foreign: num(row.foreign_amount) ?? sum(c.forTotalEff), twd: num(row.twd_amount) ?? sum(c.twdTotal),
+    fromRate: Boolean(row.twd_from_rate) || c.twdFromRate,
+  };
+};
 
 /** 哪一種錢一樣。沒填和 0 不算一樣 */
 export function sameAmount(a: Amounts, b: Amounts): 'FOR' | 'TWD' | null {
