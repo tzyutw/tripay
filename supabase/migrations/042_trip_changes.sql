@@ -10,13 +10,14 @@ begin;
    gone＝現在是刪掉的那幾筆，畫面才知道哪一則可以還原。more＝前面還有 */
 create function public.trip_changes(p_trip uuid, p_before timestamptz default null)
 returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
-declare v_from timestamptz := '-infinity'; v_out jsonb;
+declare v_from timestamptz; v_out jsonb;
 begin
   if not can_see_trip(p_trip) then return jsonb_build_object('rows', '[]'::jsonb, 'gone', '[]'::jsonb, 'more', false); end if;
-  if not can_access_trip(p_trip) then select min(joined_at) into v_from from trip_joins where trip_id = p_trip; end if;
+  v_from := coalesce(trip_shared_since(p_trip), '-infinity');
   with a as (
     select * from audit_log x where x.trip_id = p_trip and x.table_name in ('expenses', 'expense_splits')
-       and x.at >= coalesce(v_from, 'infinity') and (p_before is null or x.at < p_before)
+       and x.at >= v_from and (p_before is null or x.at < p_before)
+       and not exists (select 1 from expenses e where e.id = x.expense_id and e.deleted_at < v_from)      -- 之後連帶動到的也不列
   ), saves as (
     select at from a group by at order by at desc limit 41
   ), page as (

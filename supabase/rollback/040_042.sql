@@ -16,7 +16,8 @@ drop trigger if exists trip_member_guard_account on public.trip_members;
 drop trigger if exists trip_member_left on public.trip_members;
 drop function if exists public.trip_member_guard_account(), public.trip_member_left();
 update public.trip_members set user_id = null where user_id is not null;
+alter table public.trip_members drop constraint if exists trip_members_user_id_fkey;
 drop table if exists public.trip_invites, public.trip_joins;
 commit;
--- 接著一定要重跑 024：expense_gate、save_expense、confirm_settlement 現在還在用下面這幾支。重跑完再刪：
---   drop function if exists public.can_see_expense(uuid), public.can_see_settlement(uuid), public.can_book_trip(uuid), public.can_see_trip(uuid), public.is_trip_companion(uuid);
+-- 接著一定要重跑 023、024：expense_gate、save_expense、confirm_settlement 現在還在用下面這幾支。重跑完再刪：
+--   drop function if exists public.can_see_expense(uuid), public.can_see_settlement(uuid), public.can_book_trip(uuid), public.can_see_trip(uuid), public.is_trip_companion(uuid), public.trip_shared_since(uuid);

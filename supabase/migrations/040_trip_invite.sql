@@ -16,6 +16,8 @@ do $$ begin
     raise exception '已經有成員連著帳號，先確認是誰再套用';
   end if;
 end $$;
+/* 帳號整個刪掉時，那個名字要空出來 */
+alter table public.trip_members add constraint trip_members_user_id_fkey foreign key (user_id) references public.profiles(id) on delete set null;
 
 create table public.trip_invites (
   id         uuid primary key default gen_random_uuid(),
@@ -96,14 +98,15 @@ returns setof trip_members language sql stable security definer set search_path 
 $$;
 
 -- 連過副卡的人直接認得，不用選。認錯的後果是用別人的名字記帳，所以寧可多問一次：
--- 成員改過名（person_id 可能還連著原來那位）、同時對得上兩位、被移出或退出過的，都不自動認
+-- 成員改過名或表情（person_id 可能還連著原來那位）、同名的不只一位、被移出或退出過的，都不自動認
 create function public.trip_known_member(p_trip uuid, p_uid uuid)
 returns uuid language sql stable security definer set search_path = public, pg_temp as $$
   select min(m.id::text)::uuid
     from trip_open_members(p_trip) m join trips t on t.id = m.trip_id
     join people p on p.id = m.person_id and p.owner_id = t.owner_id
    where p.account_id = p_uid and btrim(p.name) = btrim(m.name)
-     and (p.emoji = m.emoji or p.emoji = '' or m.emoji = '')
+     and (p.emoji = m.emoji or ((p.emoji = '' or m.emoji = '')
+          and (select count(*) from people q where q.owner_id = t.owner_id and btrim(q.name) = btrim(m.name)) = 1))
      and not exists (select 1 from trip_joins j where j.trip_id = p_trip and j.user_id = p_uid)
   having count(*) = 1;
 $$;
@@ -195,6 +198,7 @@ begin
   select * into m from trip_open_members(v_trip) x where x.id = p_member;
   if m.id is null then return jsonb_build_object('status', 'taken'); end if;
   update trip_members set user_id = v_uid where id = m.id;
+  if not found then return jsonb_build_object('status', 'taken'); end if;      -- 開行程的人剛好把這位拿掉
   insert into trip_joins (trip_id, user_id, member_id, member_name) values (v_trip, v_uid, m.id, m.name);
   return jsonb_build_object('status', 'ok', 'trip_id', v_trip);
 end $$;
