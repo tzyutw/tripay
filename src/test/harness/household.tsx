@@ -3,6 +3,7 @@
  *   ?direct=1              從連結直接開到那一頁，沒有上一頁
  *   ?data=empty            一筆都沒有　　?data=long　塞爆版面的名字和金額
  *   ?dues=1               有旅遊和副卡要一起結（兩趟結算好的、一期還沒結算、一趟以前的）　　?dues=only 只有旅遊　　?dues=old|wait 只有以前的／只有還沒結算的　　?dues=down 讀不到
+ *   ?who=ask               推不出哪一位是自己：開日常之前先問
  *   ?as=mei                換成小美的角度　　?joined=0　小美還沒加入
  *   ?route=/daily-invite/demo&inv=ok|move|joined|self|busy|bad|late|anon   點開邀請連結
  *   ?fail=read|write|slow|changed|nearby   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到
@@ -147,9 +148,12 @@ Object.assign(RPC, {
   accept_household_invite: () => ok(inv !== 'late'),
   my_card_books: () => ok([]),
 });
+/* 哪一位是你：以前的行程沒標過，成員也沒連到通訊錄 */
+const whoAsk = Q.get('who') === 'ask';
+if (whoAsk) Object.assign(trip, { owner_member_id: null });
 const TABLE: Record<string, () => unknown[]> = {
   households: () => [{ owner_id: 'u-me' }], trips: () => trips.length ? [trip] : [],
-  household_members: () => members, household_entries: () => entries.filter(seen),
+  household_members: () => whoAsk && !calls.some(c => c.fn === 'ensure_household') ? [] : members, household_entries: () => entries.filter(seen),
   household_settlements: () => settlements.filter(s => [s.from_member_id, s.to_member_id].includes(as)),
   household_categories: () => categories[uid], expenses: () => trips,
 };
@@ -180,6 +184,7 @@ const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
       lte: (k: string, v: string) => { rows = (rows ?? (TABLE[t]?.() ?? []) as Record<string, unknown>[]).filter(r => String(r[k]) <= v); return q; },
       range: (a: number, b: number) => { page = [a, b]; return q; },
     };
+    q.update = (row: Record<string, unknown>) => { calls.push({ fn: 'update ' + t, args: row }); if (fail === 'write') { rows = null; q.then = (res: (v: unknown) => unknown) => Promise.resolve(READ_DOWN).then(res); } else if (t === 'trips') Object.assign(trip, row); return q; };
     q.eq = (k: string, v: string) => { if (t === 'trips' && k === 'kind') rows = (TABLE.trips() as Record<string, unknown>[]).filter(r => r.kind === v); return q; };
     for (const m of ['select', 'is', 'order', 'abortSignal', 'retry', 'in', 'not', 'limit']) q[m] = () => q;
     return q;

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { guardedWrite } from '@/lib/messages';
 import { tripSummary } from '@/lib/summary';
+import type { DailyBook } from '@/lib/billImport/plan';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 import type { Candidate, Draft, SettlePlan } from './ledger';
 import { draftShares } from './ledger';
@@ -37,9 +38,9 @@ async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T
   return data as T;
 }
 
-export function useHousehold() {
+export function useHousehold(enabled = true) {
   return useQuery<Household>({
-    queryKey: KEY,
+    queryKey: KEY, enabled,
     queryFn: async ({ signal }) => {
       const uid = await userId();
       await rpc('ensure_household');
@@ -104,12 +105,57 @@ const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000)
 export const useNearby = (date: string, enabled: boolean) =>
   useQuery<Candidate[]>({ queryKey: ['household-nearby', date], enabled, queryFn: () => nearbyExpenses(date) });
 async function nearbyExpenses(date: string): Promise<Candidate[]> {
-  return (await tripExpenses(shift(date, -3), shift(date, 3))).filter(e => e.twd_amount != null && !e.is_sponsor).map(e => ({
-    date: e.expense_date, twd: Number(e.twd_amount), foreign: e.foreign_amount != null, what: e.title,
-    where: e.trips.kind === 'statement' ? e.trips.name : `旅遊「${e.trips.name}」`,
-    by: e.trips.trip_members.find(m => m.id === e.payer_member_id)?.name ?? '',
-  }));
+  return (await tripExpenses(shift(date, -3), shift(date, 3))).filter(e => e.twd_amount != null && !e.is_sponsor).map(toCandidate);
 }
+const toCandidate = (e: ExpenseRow): Candidate => ({
+  id: e.id, date: e.expense_date, twd: Number(e.twd_amount), foreign: e.foreign_amount != null, what: e.title,
+  where: e.trips.kind === 'statement' ? e.trips.name : `旅遊「${e.trips.name}」`,
+  by: e.trips.trip_members.find(m => m.id === e.payer_member_id)?.name ?? '',
+});
+
+/* ── 旅遊、帳單那邊要比對日常是不是記過同一筆 ──
+   不呼叫 ensure_household：只是比對，不能順手幫人開一本日常的帳 */
+type DailyRow = Pick<HEntry, 'id' | 'entry_date' | 'title' | 'amount' | 'payer_member_id'> & { household_shares: { member_id: string; amount: number }[] };
+async function dailyRows(from?: string, to?: string): Promise<{ members: (HMember & { person_id: string | null })[]; entries: DailyRow[] }> {
+  const [members, entries] = await Promise.all([
+    readAll<HMember & { person_id: string | null }>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order, person_id').order('id').range(a, b)),
+    readAll<DailyRow>((a, b) => {
+      let q = supabase.from('household_entries').select('id, entry_date, title, amount, payer_member_id, household_shares(member_id, amount)').eq('kind', 'out');
+      if (from && to) q = q.gte('entry_date', from).lte('entry_date', to);
+      return q.order('id').range(a, b);
+    }),
+  ]);
+  return { members, entries };
+}
+/** 匯入帳單用：整本日常，成員對到我的通訊錄 */
+export async function fetchDailyBook(): Promise<DailyBook> {
+  const uid = await userId();
+  const [{ members, entries }, p] = await Promise.all([dailyRows(), supabase.from('people').select('id, account_id').eq('owner_id', uid)]);
+  if (p.error) throw p.error;
+  const people = p.data as unknown as { id: string; account_id: string | null }[];
+  /* 加入別人開的家時，person_id 是對方的通訊錄，不是我的；改用帳號認 */
+  const personOf = (m: HMember & { person_id: string | null }) => people.find(x => x.id === m.person_id)?.id
+    ?? (m.user_id ? people.find(x => x.account_id === m.user_id)?.id : undefined) ?? null;
+  return {
+    me: members.find(m => m.user_id === uid)?.id ?? null,
+    members: members.map(m => ({ id: m.id, name: m.name, person_id: personOf(m) })),
+    entries: entries.map(e => ({ date: e.entry_date, title: e.title, amount: e.amount, payer: e.payer_member_id,
+      shares: Object.fromEntries(e.household_shares.map(s => [s.member_id, s.amount])) })),
+  };
+}
+/** 記旅遊或帳單時，另外兩邊前後 3 天的帳。讀不到就不提醒，不擋存檔 */
+export const useNearbyElsewhere = (date: string, kind: 'trip' | 'statement', enabled: boolean) =>
+  useQuery<Candidate[]>({
+    queryKey: ['nearby-elsewhere', kind, date], enabled: enabled && /^\d{4}-\d{2}-\d{2}$/.test(date), retry: false,
+    queryFn: async () => {
+      const [a, b] = [shift(date, -3), shift(date, 3)], [other, daily] = await Promise.all([tripExpenses(a, b), dailyRows(a, b)]);
+      return [
+        ...other.filter(e => e.trips.kind !== kind && e.twd_amount != null && Number(e.twd_amount) > 0 && !e.is_sponsor).map(toCandidate),
+        ...daily.entries.map(e => ({ id: e.id, date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常',
+          by: daily.members.find(m => m.id === e.payer_member_id)?.name ?? '' })),
+      ];
+    },
+  });
 
 /* ── 寫入 ── */
 
@@ -123,7 +169,7 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, apply?: (H: Household, a: A, r
     onSuccess: (r, a) => { if (apply) qc.setQueryData<Household>(KEY, H => H && apply(H, a, r)); },
     /* 失敗也重讀：可能是家人剛改過，或其實已經存進去只是沒等到回應 */
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: KEY });
+      for (const k of ['household', 'daily-book', 'nearby-elsewhere']) void qc.invalidateQueries({ queryKey: [k] });
       for (const k of alsoStale) void qc.invalidateQueries({ queryKey: [k] });
     },
   });

@@ -3,6 +3,7 @@
 import { myRpc } from './myCardsRows';
 import { isTogether, makeTogether, nowUid, raceOnSettle, session, tgAny, tgOn } from './togetherStub';
 import { settleTrip } from '@/lib/summary';
+import { localToday } from '@/lib/tripDays';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
@@ -82,6 +83,12 @@ const rows = {
   settlements: noExpenses ? [] : [{ id: CONFIRMED_ID, trip_id: 't1', status: 'confirmed',
                   created_at: '2026-03-20', settlement_items: allCleared(settlementItems) }],
 };
+/* `?daily=1`：日常裡已經有同一筆（小美的 3,000，今天和 03/14 各一筆），匯入帳單、記一筆都會先問 */
+if (new URLSearchParams(location.search).get('daily')) Object.assign(rows, {
+  household_members: [{ id: 'h-rozi', name: 'Rozi', user_id: 'u1', person_id: 'p-rozi' }, { id: 'h-mei', name: '小美', user_id: null, person_id: 'p-mei' }],
+  household_entries: [localToday(), '2026-03-14'].map((entry_date, i) => ({ id: `d${i}`, kind: 'out', entry_date, title: '全家一起吃的海鮮餐廳', amount: 3000, payer_member_id: 'h-rozi',
+    household_shares: ['h-rozi', 'h-mei'].map(member_id => ({ member_id, amount: 1500 })) })),
+});
 /* 記下有沒有真的送出寫入。「必填沒填就不該送出」這種斷言，
    光看畫面沒變是不夠的——畫面沒變也可能是送出了但回來的資料一樣。 */
 const writes: string[] = [];
@@ -209,6 +216,10 @@ function chain(table: string) {
   const embed = (x: Row): Row => {
     const o = { ...x };
     if (table === 'expenses' && !/\bexpense_splits\b/.test(cols)) delete o.expense_splits;
+    if (table === 'expenses' && /\btrips!/.test(cols)) {
+      const t = all('trips').find(y => y.id === x.trip_id);
+      o.trips = t && { ...t, trip_members: t.trip_members ?? all('trip_members').filter(m => m.trip_id === t.id) };
+    }
     if (table === 'settlements' && !x.settlement_items && /\bsettlement_items\b/.test(cols))
       o.settlement_items = all('settlement_items').filter(i => i.settlement_id === x.id).map(i => ({ ...i }));
     if (table !== 'trips' || (x.kind !== 'statement' && !/\bexpenses\(\*/.test(cols))) return o;
@@ -273,7 +284,12 @@ function chain(table: string) {
   for (const m of ['not', 'limit', 'range',
                    'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal', 'retry'])
     c[m] = () => c;
-  c.eq = (col: string, v: unknown) => { conds.push([col, v]); return c; };
+  const tripOf = (x: Row) => all('trips').find(t => t.id === x.trip_id);
+  c.eq = (col: string, v: unknown) => {
+    if (table === 'expenses' && col.startsWith('trips.')) tests.push(x => String(tripOf(x)?.[col.slice(6)]) === String(v));
+    else conds.push([col, v]);
+    return c;
+  };
   c.in = (col: string, vs: unknown[]) => { tests.push(x => vs.map(String).includes(String(x[col]))); return c; };
   c.is = (col: string, v: unknown) => {
     if (col === 'expenses.deleted_at') liveOnly = v === null;

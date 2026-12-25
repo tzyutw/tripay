@@ -17,7 +17,7 @@ export default function MyCardsPage() {
   const navigate = useNavigate(), [sp, setSp] = useSearchParams(), q = useMyBooks();
   const wrap = (title: string, onBack: () => void, body: React.ReactNode) =>
     <div className="min-h-screen bg-bg flex flex-col"><Bar title={title} onBack={onBack} />{body}</div>;
-  const home = () => navigate('/');
+  const home = () => navigate('/?tab=bill');
   if (q.isError) return wrap('我的副卡', home, <ReadError title={MSG_READ_FAIL_MYCARDS_T} onRetry={() => q.refetch()} />);
   if (!q.data) return wrap('我的副卡', home, <div className="spin"><i /></div>);
   const book = q.data.find(b => b.person_id === sp.get('who')), month = book?.months.find(m => m.ym === sp.get('month'));

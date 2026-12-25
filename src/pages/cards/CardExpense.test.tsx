@@ -184,3 +184,28 @@ describe('改既有的一筆', () => {
     expect([e.payer_member_id, ...rows().expense_splits.filter(s => s.expense_id === e.id).map(s => s.member_id)].every(i => ms.has(i as string))).toBe(true);
   });
 });
+
+describe('另一邊已經記過同一筆', () => {
+  const daily = (date = '2026-08-20', amount = 500) => Object.assign(rows(), {
+    household_members: [{ id: 'h-rozi', name: 'Rozi', user_id: 'u1', person_id: 'p-rozi' }],
+    household_entries: [{ id: 'd1', kind: 'out', entry_date: date, title: '買菜', amount, payer_member_id: 'h-rozi', household_shares: [] }],
+  });
+  const read = () => new Promise(r => setTimeout(r, 50));
+  it('日常記過：先問；不用再記就不會多一筆，是另一筆就照記、而且只問一次', async () => {
+    await go('/bills', () => daily()); const n = live().length;
+    await add(/5521/, '2026-08-20'); await read(); press('記下來');
+    await screen.findByText('這筆好像記過了');
+    expect(text()).toContain('日常裡有一筆8/20的「買菜」，也是$500，Rozi付的。');
+    expect(live()).toHaveLength(n);
+    press('不用再記'); await saved(); expect(live()).toHaveLength(n);
+    await add(/5521/, '2026-08-20'); await read(); press('記下來'); await screen.findByText('這筆好像記過了');
+    press('是另一筆'); await saved(); expect(live()).toHaveLength(n + 1);
+  });
+  it('差 4 天、金額不一樣、日常讀不到：直接存', async () => {
+    for (const prep of [() => daily('2026-08-16'), () => daily('2026-08-20', 501), () => {}]) {
+      await go('/bills', prep); const n = live().length;
+      await add(/5521/, '2026-08-20'); await read(); press('記下來'); await saved();
+      expect(live()).toHaveLength(n + 1); document.body.innerHTML = '';
+    }
+  });
+});

@@ -12,7 +12,8 @@ import { dateRange, money } from '@/lib/format';
 import { MSG_NO_BILL_B, MSG_NO_BILL_T, MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_BILLS_T } from '@/lib/messages';
 import type { Person } from '@/types/database';
 
-export default function BillList({ noMoney }: { noMoney?: boolean }) {
+/* holder＝上面已經有「我的副卡」：自己沒有卡也不說「還沒有卡片」，只留加卡的入口 */
+export default function BillList({ noMoney, holder }: { noMoney?: boolean; holder?: boolean }) {
   const navigate = useNavigate(), [adding, setAdding] = useState(false);
   const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
   const qs = [qPeople, qCards, qSts];
@@ -20,6 +21,7 @@ export default function BillList({ noMoney }: { noMoney?: boolean }) {
   if (!qPeople.data || !qCards.data || !qSts.data) return <div className="spin"><i /></div>;
   const people = qPeople.data, sts = qSts.data, ps = primaryCards(qCards.data);
 
+  if (!ps.length && holder) return <div className="fld"><button className="addrow" onClick={() => navigate('/cards')}><Icon name="add" size={16} /> 加一張自己的卡</button></div>;
   if (!ps.length) return (
     <div className="empty">
       <p>{MSG_NO_CARD_T}</p><p>{MSG_NO_CARD_B}</p>

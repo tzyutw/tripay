@@ -8,6 +8,7 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from './deriveStatus';
+import { fetchSelfPerson } from './self';
 import { settlementView } from './settlementView';
 import { settleTrip, tripSummary } from './summary';
 import { billName, periodFor, periodOfYm, ymOfStatementEnd } from './statement';
@@ -191,7 +192,9 @@ export async function ensureMembers(st: Pick<Trip, 'id'>, ids: (string | null)[]
   return map;
 }
 
-/** 找某張主卡某個月的帳單；沒有就建一份，成員先帶主卡人和所有副卡持卡人 */
+/** 找某張主卡某個月的帳單；沒有就建一份，成員先帶主卡人和所有副卡持卡人。
+ *  owner_member_id 是「登入的這個人在這份帳單裡是誰」，不是主卡人：家人的主卡也會在這裡記，
+ *  標成主卡人的話，日常會把該還給那位家人的錢算成還你 */
 export async function openStatement(primary: Card, ym: string, cards: Card[], people: Person[]): Promise<{ st: Trip; made: boolean }> {
   const find = async () => (check(await db().from('trips').select('*')
     .eq('kind', 'statement').eq('card_id', primary.id)) as Trip[]).find(s => ymOf(s) === ym);
@@ -199,9 +202,9 @@ export async function openStatement(primary: Card, ym: string, cards: Card[], pe
   const fill = async (st: Trip): Promise<Trip> => {
     if (st.owner_member_id) return st;
     const m = await ensureMembers(st, [primary.holder_person_id, ...subCardsOf(cards, primary.id).map(c => c.holder_person_id)], people);
-    const me = primary.holder_person_id && m.get(primary.holder_person_id);
-    if (!me) return st;
-    expectRows(check(await db().from('trips').update({ owner_member_id: me }).eq('id', st.id).select()) as unknown[], 1, '記下主卡人');
+    const self = await fetchSelfPerson(), me = self && m.get(self);
+    if (!me) return st;                              // 還不知道、或這張卡沒有我的份：留空，之後 useSelf 會補
+    expectRows(check(await db().from('trips').update({ owner_member_id: me }).eq('id', st.id).select()) as unknown[], 1, '記下哪一位是自己');
     return { ...st, owner_member_id: me };
   };
   const had = await find();

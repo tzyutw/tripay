@@ -6,14 +6,13 @@ import { useToast } from '@/contexts/ToastContext';
 import { Icon, type IconName } from '@/components/Icon';
 import Seg from '@/components/shared/Seg';
 import { localToday } from '@/lib/tripDays';
-import { md } from '@/lib/format';
 import type { HEntry, Household, Kind } from '@/lib/household/types';
 import { categoriesOf, defaultOf, OTHER, type Category } from '@/lib/household/categories';
 import { evaluate, press, pretty, tokens } from '@/lib/household/calc';
 import { draftOf, draftScope, findDuplicate, hasFix, homeUrl, isOver, isSolo, mayDeleteEntry, needsWho, recentTitles, spaced, toggleWho, viewOf, withPayer, ymOf, type Candidate, type Draft, type View } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import { keepDraft, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
-import { codeOf, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
+import { codeOf, DUP_APART, DUP_SAME, DUP_T, dupText, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
 import { SCOPE } from '@/components/household/EntryRow';
 import { AddPanel, EMPTY, type NewItem } from '@/components/household/AddPanel';
 import { Dialog } from '@/components/household/BottomSheet';
@@ -247,12 +246,12 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
       {sheet && <ShareSheet H={H} d={d} amount={amount} set={x => setD(x)} onDone={() => void closeSheet()} error={sheetErr} adding={adding} setAdding={setAdding}
         item={item} setItem={setItem} onAdd={() => void addIt()} busy={addMember.isPending || rmMember.isPending} onRemoveMember={id => void removeMember(id)} />}
       {dup && (
-        <Dialog label="這筆好像記過了">
-          <p className="dlgt">這筆好像記過了</p>
-          <p className="dlgs">{dup.where}裡有一筆 {md(dup.date)} 的「{dup.what}」，{dup.foreign ? `台幣是 ${twd(dup.twd)}` : `也是 ${twd(dup.twd)}`}{dup.by && `，${spaced(dup.by)}付的`}。</p>
+        <Dialog label={DUP_T}>
+          <p className="dlgt">{DUP_T}</p>
+          <p className="dlgs">{dupText(dup)}</p>
           <div className="dlgrow">
-            <button className="btn gh" onClick={() => void submit(true)}>是另一筆</button>
-            <button className="btn" onClick={() => { left.current = true; keepDraft(H.me, null); leave(); }}>不用再記</button>
+            <button className="btn gh" onClick={() => void submit(true)}>{DUP_APART}</button>
+            <button className="btn" onClick={() => { left.current = true; keepDraft(H.me, null); leave(); }}>{DUP_SAME}</button>
           </div>
         </Dialog>
       )}

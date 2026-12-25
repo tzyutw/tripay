@@ -110,36 +110,59 @@ export function importedElsewhere(secs: ImportSection[], ym: string, cards: Card
   return best?.n ? best : null;
 }
 
-// ── 旅遊已經記過的 ────────────────────────────────────────────────────────────
+// ── 旅遊或日常已經記過的 ──────────────────────────────────────────────────────
 export type TripWithBook = Pick<Trip, 'id' | 'name' | 'owner_member_id' | 'cash_rate_twd' | 'cash_rate_foreign'> & { trip_members: TripMember[]; expenses: Expense[] };
-export interface Twin { trip: string; title: string; date: string; payer: string }
+/** 日常那本帳。每筆都是台幣整數；shares＝每個人該出多少 */
+export interface DailyBook {
+  /** 我是哪一位 */
+  me: string | null;
+  members: { id: string; name: string; person_id: string | null }[];
+  entries: { date: string; title: string; amount: number; payer: string; shares: Record<string, number> }[];
+}
+export const NO_DAILY: DailyBook = { me: null, members: [], entries: [] };
+export type Place = '旅遊' | '日常';
+export interface Twin {
+  place: Place;
+  /** 在哪裡：「釜山」或 日常 */
+  where: string;
+  title: string; date: string; payer: string;
+  /** 日常才有：那一筆要他出多少 */
+  owes?: number;
+}
+/** 寫在帳單那一筆的備註，之後看得出為什麼不用還 */
+export const countedNote = (t: Pick<Twin, 'place' | 'where'>) => `${t.place === '旅遊' ? t.place : ''}${t.where}算過了`;
 export interface Twins {
-  /** 旅遊記「你付的」：同一筆的話，家人已經在旅遊那邊還了，這裡再要就是多收一次 */
+  /** 那邊記的是持卡人（主卡）付的：同一筆的話，家人已經在那邊還了，這裡再要就是多收一次 */
   ask: Map<number, Twin>;
-  /** 旅遊記別人付的：照常匯入，提醒去看旅遊那筆 */
+  /** 那邊記別人付的：照常匯入，提醒去看那筆 */
   other: Map<number, Twin>;
   /** 日期相近、但旅遊那筆算不出台幣，沒辦法比 */
   unknown: number;
 }
 const dayNo = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86400000;
 
-/** 附卡的消費，旅遊那邊是不是已經記過。日期差 3 天內、一對一；都是台幣要一樣，旅遊是外幣容許差 8% */
-export function findTwins(secs: ImportSection[], ym: string, me: string, people: Person[], trips: TripWithBook[], skip: Map<number, Mark>): Twins {
+/** 附卡的消費，旅遊或日常是不是已經記過。日期差 3 天內、一對一；都是台幣要一樣，旅遊是外幣容許差 8%。
+ *  me＝主卡持卡人（錢要還給誰），self＝登入的人（家人的主卡也會在這裡匯入，兩個可能不同人；還不知道就當作同一人） */
+export function findTwins(secs: ImportSection[], ym: string, me: string, people: Person[], trips: TripWithBook[], skip: Map<number, Mark>,
+  daily: DailyBook = NO_DAILY, self: string | null = null): Twins {
   const out: Twins = { ask: new Map(), other: new Map(), unknown: 0 };
   const nameOf = (id: string) => id.startsWith(NEW) ? id.slice(NEW.length) : people.find(p => p.id === id)?.name ?? '';
-  const isPerson = (t: TripWithBook, m: TripMember | undefined, id: string) => Boolean(m) && (m!.person_id ? m!.person_id === id
-    : id === me && t.owner_member_id ? t.owner_member_id === m!.id : m!.name === nameOf(id));
-  const book = trips.flatMap(t => t.expenses.filter(e => !e.deleted_at && !e.is_sponsor).map(e => {
+  type Who = { id: string; name: string; person_id: string | null };
+  const isPerson = (mine: string | null, m: Who | undefined, id: string) => Boolean(m) && (m!.person_id ? m!.person_id === id
+    : id === (self ?? me) && mine ? mine === m!.id : m!.name === nameOf(id));
+  type Entry = { place: Place; where: string; mine: string | null; members: Who[]; title: string; date: string; payer: string | null; twd: number | null; foreign: boolean; shares?: Record<string, number> };
+  const book: Entry[] = trips.flatMap(t => t.expenses.filter(e => !e.deleted_at && !e.is_sponsor).map((e): Entry => {
     const rate = Number(t.cash_rate_twd) > 0 && Number(t.cash_rate_foreign) > 0 ? Number(t.cash_rate_twd) / Number(t.cash_rate_foreign) : null;
     const twd = e.twd_amount !== null ? Number(e.twd_amount) : e.foreign_amount !== null && rate !== null ? Number(e.foreign_amount) * rate : null;
-    return { t, e, twd, foreign: e.foreign_amount !== null };
+    return { place: '旅遊', where: `「${t.name}」`, mine: t.owner_member_id, members: t.trip_members, title: e.title, date: e.expense_date, payer: e.payer_member_id, twd, foreign: e.foreign_amount !== null };
   }));
+  for (const e of daily.entries) book.push({ place: '日常', where: '日常', mine: daily.me, members: daily.members, title: e.title, date: e.date, payer: e.payer, twd: e.amount, foreign: false, shares: e.shares });
   const pairs: { r: ImportRow; who: string; k: number; far: number }[] = [], near = new Set<number>();
   for (const s of secs) if (s.on && s.who !== me) for (const r of s.rows) {
     if (skip.has(r.id) || r.amt === null || r.amt <= 0) continue;
     const day = dayNo(fullDate(r.date, bmOf(ym)));
     book.forEach((b, k) => {
-      const days = Math.abs(dayNo(b.e.expense_date) - day);
+      const days = Math.abs(dayNo(b.date) - day);
       if (days > 3) return;
       if (b.twd === null) { near.add(k); return; }
       const off = Math.abs(b.twd - r.amt!) / r.amt!;
@@ -151,10 +174,11 @@ export function findTwins(secs: ImportSection[], ym: string, me: string, people:
   for (const { r, who, k } of pairs.sort((a, b) => a.far - b.far)) {
     if (used.has(k) || done.has(r.id)) continue;
     used.add(k); done.add(r.id);
-    const { t, e } = book[k], payer = t.trip_members.find(m => m.id === e.payer_member_id);
-    if (isPerson(t, payer, who)) continue;                       // 旅遊記的就是他自己付的：兩邊各算各的，剛好對
-    const twin: Twin = { trip: t.name, title: e.title, date: e.expense_date, payer: payer?.name ?? '' };
-    (isPerson(t, payer, me) ? out.ask : out.other).set(r.id, twin);
+    const b = book[k], payer = b.members.find(m => m.id === b.payer);
+    if (isPerson(b.mine, payer, who)) continue;                  // 那邊記的就是他自己付的：兩邊各算各的，剛好對
+    const twin: Twin = { place: b.place, where: b.where, title: b.title, date: b.date, payer: payer?.name ?? '' };
+    if (b.shares) twin.owes = b.shares[b.members.find(m => isPerson(b.mine, m, who))?.id ?? ''] ?? 0;
+    (isPerson(b.mine, payer, me) ? out.ask : out.other).set(r.id, twin);
   }
   return out;
 }

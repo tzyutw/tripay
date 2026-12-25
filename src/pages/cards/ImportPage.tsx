@@ -10,16 +10,18 @@ import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
 import Bar from './Bar';
 import GmailPick from './GmailPick';
 import { fetchTripBooks, isClosed, primaryCards, refreshCards, useCards, usePeople, useStatements, ymOf } from '@/lib/cards';
-import { money } from '@/lib/format';
 import { billName } from '@/lib/statement';
 import { MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_BILLS_T } from '@/lib/messages';
 import { billMonth, mergeShots, parseLine, parseText, type Ev } from '@/lib/billImport/engine';
 import {
-  bmOf, findTwins, gapOf, guessPrimary, importedElsewhere, markRows, needsLook, NEW, sumOf, splitShared, toImport, ymText, type ImportRow, type ImportSection,
+  bmOf, countedNote, findTwins, gapOf, guessPrimary, importedElsewhere, markRows, needsLook, NEW, sumOf, splitShared, toImport, ymText, type ImportRow, type ImportSection,
 } from '@/lib/billImport/plan';
 import { GMAIL_CLIENT_ID } from '@/lib/gmail/config';
 import { dropGmail, gmailBack } from '@/lib/gmail/session';
 import { markDone } from '@/lib/gmail/banks';
+import { fetchDailyBook } from '@/lib/household/api';
+import { useSelf } from '@/lib/self';
+import { gap as spaced, money } from '@/lib/format';
 import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/write';
 
 type View = 'pick' | 'gmail' | 'paste' | 'pw' | 'read' | 'check' | 'done';
@@ -37,6 +39,8 @@ export default function ImportPage() {
   const navigate = useNavigate(), [sp] = useSearchParams(), qc = useQueryClient();
   const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
   const qTrips = useQuery({ queryKey: ['trip-books'], queryFn: fetchTripBooks });
+  /* 日常也可能記過同一筆。讀不到就不能匯入：比不出來會跟家人多要一次錢 */
+  const qDaily = useQuery({ queryKey: ['daily-book'], queryFn: fetchDailyBook, staleTime: 0 }), qSelf = useSelf();
   /* 剛從 Google 的同意畫面回來，直接接著找帳單 */
   const [fromGoogle] = useState(() => gmailBack() !== null);
   const [view, setView] = useState<View>(fromGoogle ? 'gmail' : 'pick');
@@ -68,7 +72,7 @@ export default function ImportPage() {
     onSettled: () => refreshCards(qc),
   });
 
-  const qs = [qPeople, qCards, qSts, qTrips];
+  const qs = [qPeople, qCards, qSts, qTrips, qDaily, qSelf];
   /* 從 Google 回來的，上一頁是 Google，不能退回去 */
   const leave = () => { stop(); if (fromGoogle) navigate('/bills', { replace: true }); else navigate(-1); };
   const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean) => (
@@ -79,7 +83,7 @@ export default function ImportPage() {
   );
   const top = <Bar title={TITLE} close onBack={leave} />;
   if (qs.some(q => q.isError)) return wrap(top, <ReadError title={MSG_READ_FAIL_BILLS_T} onRetry={() => { for (const q of qs) q.refetch(); }} />);
-  if (!qPeople.data || !qCards.data || !qSts.data || !qTrips.data) return <div className="spin"><i /></div>;
+  if (!qPeople.data || !qCards.data || !qSts.data || !qTrips.data || !qDaily.data || !qSelf.data) return <div className="spin"><i /></div>;
   const people = qPeople.data, cards = qCards.data, sts = qSts.data, trips = qTrips.data, ps = primaryCards(cards);
   if (!ps.length) return wrap(top, <div className="empty"><p>{MSG_NO_CARD_T}</p><p>{MSG_NO_CARD_B}</p>
     <button className="btn" style={{ width: 'auto', padding: '0 18px', marginTop: 14 }} onClick={() => navigate('/cards')}><Icon name="add" size={16} /> 加一張卡</button></div>);
@@ -169,8 +173,10 @@ export default function ImportPage() {
 
   // ── 核對 ────────────────────────────────────────────────────────────────────
   if (!data) return null;
-  const { secs, ym, primaryId } = data, primary = cards.find(c => c.id === primaryId), me = primary?.holder_person_id ?? '';
+  const { secs, ym, primaryId } = data, primary = cards.find(c => c.id === primaryId), me = primary?.holder_person_id ?? '', self = qSelf.data.person;
   const nameOf = (id: string) => id.startsWith(NEW) ? id.slice(NEW.length) : people.find(p => p.id === id)?.name ?? '';
+  /* 錢要還給主卡的持卡人。家人的主卡也會在這裡匯入，那時不能寫「還你」；還不知道你是誰就寫名字 */
+  const holder = me === self ? '你' : nameOf(me), own = me === self ? '你自己' : `${holder}自己`;
   const nm = (s: ImportSection) => nameOf(s.who) || s.holder || '這張附卡';
   const face = (id: string, size: 28 | 20 = 28) => id.startsWith(NEW) ? <Avatar name={nameOf(id)} index={people.length} size={size} /> : <PersonAvatar id={id} people={people} size={size} />;
   const up = (fn: (s: ImportSection[]) => void) => { const n = structuredClone(secs); fn(n); setErr(''); setData({ ...data, secs: splitShared(n, cards, primaryId) }); };
@@ -191,7 +197,7 @@ export default function ImportPage() {
     for (const s of secs) if (s.on && s.rows.length) by.set(s.who, (by.get(s.who) ?? 0) + s.rows.reduce((a, r) => a + (same[r.id] ? 0 : r.amt ?? 0), 0));
     return wrap(top, <>
       {say(`${billName(ym)}記好了`, `新記了 ${result.added} 筆${result.dup ? `，${result.dup} 筆之前記過的沒有重複記` : ''}${result.moved ? `，${result.moved} 筆記在別的月份的搬過來了` : ''}。有哪一筆要一起分或不用還，點進帳單改那一筆就好。`)}
-      <div className="fld">{[...by].map(([id, n]) => <div className="rowb stmtrow" key={id}>{face(id)}<span className="mid"><span className="t">{nameOf(id)}</span><span className="s">{id === me ? '你自己刷的' : '要還你'}</span></span><span className="money">{money(n)}</span></div>)}</div></>,
+      <div className="fld">{[...by].map(([id, n]) => <div className="rowb stmtrow" key={id}>{face(id)}<span className="mid"><span className="t">{nameOf(id)}</span><span className="s">{spaced(id === me ? `${own}刷的` : `要還${holder}`)}</span></span><span className="money">{money(n)}</span></div>)}</div></>,
     <><button className="btn gh" onClick={() => { setData(null); setResult(null); setText(''); setView(home); }}>再匯入一份</button>
       <button className="btn" onClick={() => navigate(`/trips/${result.tripId}`, { replace: true })}>看 {billName(ym)}</button></>);
   }
@@ -244,26 +250,27 @@ export default function ImportPage() {
     const s = secs[i], extra = [...new Set(secs.map(x => x.who).filter(w => w.startsWith(NEW)))];
     return wrap(back, <>{say('這張附卡是誰在用？', `${s.holder ? `帳單上的名字是「${s.holder}」，` : ''}${s.codes.length ? `卡號末四碼 ${s.codes.join('、')}，` : ''}這個月刷了 ${s.rows.length} 筆，共 ${money(sumOf(s))}。`)}
       <div className="fld"><div className="chips tapgap">{[...people.map(p => p.id), ...extra].map(id => <button className="chip tapchip" key={id} onClick={() => setSec(i, { who: id })}>
-        <span className="mtag">{face(id, 20)}<span className="cn">{nameOf(id)}{id === me ? '（你自己）' : ''}</span></span></button>)}</div>
+        <span className="mtag">{face(id, 20)}<span className="cn">{nameOf(id)}{id === self ? '（你自己）' : ''}</span></span></button>)}</div>
         <NewPerson onOk={name => setSec(i, { who: people.find(p => p.name === name)?.id ?? NEW + name })} /></div>
       <div className="sec"><span>刷在哪裡</span></div>{s.rows.slice(0, 3).map(r => row(r, r.date))}</>,
     <button className="btn gh" onClick={() => setSec(i, { on: false })}>這張附卡這次不記</button>);
   }
 
-  // 3. 旅遊是不是已經算過
-  const twins = findTwins(secs, ym, me, people, trips, marks), asks = secs.flatMap(s => s.on ? s.rows.filter(r => twins.ask.has(r.id)).map(r => ({ s, r })) : []);
+  // 3. 旅遊或日常是不是已經算過
+  const twins = findTwins(secs, ym, me, people, trips, marks, qDaily.data, self), asks = secs.flatMap(s => s.on ? s.rows.filter(r => twins.ask.has(r.id)).map(r => ({ s, r })) : []);
+  const placesOf = (L: typeof asks) => [...new Set(L.map(a => twins.ask.get(a.r.id)!.place))].join('和'), places = placesOf(asks);
   if (asks.length && !(twinsOk && asks.every(a => same[a.r.id] !== undefined))) return wrap(back, <>
-    {say(`旅遊好像記過這 ${asks.length} 筆`, '旅遊那邊記的是你付的，家人會在那邊還你。如果是同一筆，帳單就不再要一次。')}
+    {say(`${places}好像記過這 ${asks.length} 筆`, spaced(`${places}那邊記的是${holder}付的，要還的會在那邊算。如果是同一筆，帳單就不再要一次。`))}
     {asks.map(({ s, r }) => { const t = twins.ask.get(r.id)!; return <div className="fld twin" key={r.id}>
       <div className="rowb"><span className="mid"><span className="t">{r.name}</span><span className="s">帳單 {r.date}，{nm(s)}的卡</span></span><span className="money">{money(r.amt as number)}</span></div>
-      <p className="hint">「{t.trip}」{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」</p>
+      <p className="hint">{t.where}{t.place === '日常' && ' '}{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」{t.owes !== undefined && spaced(t.owes ? `，${nm(s)}要出 ${money(t.owes)}` : `，沒有要${nm(s)}出`)}</p>
       <div className="chips tapgap">{([[true, '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${same[r.id] === v ? ' on' : ''}`} aria-pressed={same[r.id] === v} onClick={() => setSame({ ...same, [r.id]: v })}>{l}</button>)}</div></div>; })}</>,
   <button className="btn" disabled={asks.some(a => same[a.r.id] === undefined)} onClick={() => setTwinsOk(true)}>選好了</button>);
 
   // 4. 確認
   const on = secs.map((s, k) => ({ s, k })).filter(x => x.s.on), off = secs.map((s, k) => ({ s, k })).filter(x => !x.s.on && x.s.rows.length);
   const all = on.flatMap(x => x.s.rows), dup = all.filter(r => marks.get(r.id)?.kind === 'dup').length, move = all.filter(r => marks.get(r.id)?.kind === 'move').length;
-  const counted = new Map(asks.filter(a => same[a.r.id]).map(a => [a.r.id, twins.ask.get(a.r.id)!.trip]));
+  const counted = new Map(asks.filter(a => same[a.r.id]).map(a => [a.r.id, countedNote(twins.ask.get(a.r.id)!)]));
   const free = asks.filter(a => same[a.r.id]).reduce((a, x) => a + (x.r.amt ?? 0), 0);
   const owe = on.filter(x => x.s.who !== me).reduce((a, x) => a + sumOf(x.s), 0) - free;
   const shut = all.filter(r => { const m = marks.get(r.id); return m?.kind === 'dup' && m.ym !== ym; }).length, twice = importedElsewhere(secs, ym, cards, primaryId, sts);
@@ -271,11 +278,11 @@ export default function ImportPage() {
   return wrap(back, <>
     <div className="fld"><label className="fieldrow"><span className="lbl">記在哪個月</span>
       <select value={ym} onChange={e => { setErr(''); setSame({}); setTwinsOk(false); setData({ ...data, ym: e.target.value }); }}>{months(ym).map(v => <option key={v} value={v}>{v.slice(0, 4)} 年 {+v.slice(5)} 月</option>)}</select></label></div>
-    <div className="statcard"><div className="tot"><span>家人要還你</span><span className="totright"><b className="money">{money(owe)}</b></span></div></div>
+    <div className="statcard"><div className="tot"><span>{spaced(me === self ? '家人要還你' : `要還${holder}`)}</span><span className="totright"><b className="money">{money(owe)}</b></span></div></div>
     <div className="fld">
       {on.map(({ s, k }) => <button className="rowb stmtrow" key={k} onClick={() => setAt(k)}>{face(s.who)}<span className="mid"><span className="t">{nm(s)}</span>
-        <span className="s">刷了 {s.rows.length} 筆{s.who === me ? '，你自己的，不用還' : '，點開看明細'}</span></span><span className="money">{money(sumOf(s))}</span></button>)}
-      {off.map(({ s, k }) => <div className="rowb stmtrow off" key={k}>{face(s.who)}<span className="mid"><span className="t">{s.kind === '正卡' ? '你自己的正卡' : nm(s)}</span>
+        <span className="s">刷了 {s.rows.length} 筆{s.who === me ? spaced(`，${own}的，不用還`) : '，點開看明細'}</span></span><span className="money">{money(sumOf(s))}</span></button>)}
+      {off.map(({ s, k }) => <div className="rowb stmtrow off" key={k}>{face(s.who)}<span className="mid"><span className="t">{s.kind === '正卡' ? spaced(`${own}的正卡`) : nm(s)}</span>
         <span className="s">{s.rows.length} 筆，{money(sumOf(s))}，這次不記</span></span>{s.kind !== '正卡' && <button className="clearbtn" onClick={() => up(n => { n[k].on = true; })}>也要記</button>}</div>)}</div>
     {!on.length && off.every(x => x.s.kind === '正卡') && <p className="hint" style={{ padding: '0 14px' }}>這份帳單沒有附卡消費，沒有要記的。</p>}
     {on.length > 0 && <div className="fld"><div className="cmp ok"><span>每個人的金額都和帳單一樣</span><span className="d"><Icon name="check" size={14} /></span></div>
@@ -283,8 +290,8 @@ export default function ImportPage() {
       {shut > 0 && <p className="hint">有 {shut} 筆你記在別的月份，那個月已經結算過，不會再記一次。</p>}
       {twice && <p className="hint">有 {twice.n} 筆跟{billName(twice.ym)}的日期和金額一樣。如果是同一份帳單，就不用再記。</p>}
       {move > 0 && <p className="hint">有 {move} 筆你記在別的月份，會搬到{billName(ym)}。</p>}
-      {free > 0 && <p className="hint">旅遊算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
-      {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>「{t.trip}」記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下旅遊那筆。</p>; })}
+      {free > 0 && <p className="hint">{placesOf(asks.filter(a => same[a.r.id]))}算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
+      {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>{t.where}記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下{t.place}那筆。</p>; })}
       {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}
     {closed ? <p className="err pad" role="alert">{closedText}</p> : errLine}</>,
   <button className="btn" disabled={closed || save.isPending || all.length - dup === 0} onClick={() => { setErr(''); save.mutate({ secs, ym, primaryId, counted }); }}>

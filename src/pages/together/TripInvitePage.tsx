@@ -11,7 +11,9 @@ import { useToast } from '@/contexts/ToastContext';
 import { guardedWrite, isOffline, MSG_COPY_MANUAL, MSG_READ_FAIL_EXP_T, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import { inviteUrl } from '@/lib/myCards';
 import { JOIN, newTripInvite, removeCompanion, stopTripInvites, useCompanions } from '@/lib/together';
+import WhoAreYou from '@/components/shared/WhoAreYou';
 import { gap } from '@/lib/format';
+import { useSelf } from '@/lib/self';
 import { supabase } from '@/lib/supabaseClient';
 import Bar from '@/pages/cards/Bar';
 import type { TripMember, TripWithMembers } from '@/types/database';
@@ -28,7 +30,7 @@ export default function TripInvitePage() {
       return data as TripWithMembers | null;
     },
   });
-  const mates = useCompanions(id);
+  const mates = useCompanions(id), self = useSelf();
 
   const onError = (e: unknown) => { console.error(e); toast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); };
   const changed = () => { void mates.refetch(); void qc.invalidateQueries({ queryKey: ['together'] }); };
@@ -50,10 +52,14 @@ export default function TripInvitePage() {
   const back = () => navigate(`/trips/${id}/more`, { replace: true });
   if (trip.isLoadingError || mates.isLoadingError) return <div className="min-h-screen bg-bg flex flex-col"><Bar title="找旅伴一起記" onBack={back} />
     <ReadError title={MSG_READ_FAIL_EXP_T} onRetry={() => { void trip.refetch(); void mates.refetch(); }} /></div>;
-  if (trip.isPending || mates.isPending) return <div className="spin"><i /></div>;
+  if (trip.isPending || mates.isPending || self.isPending) return <div className="spin"><i /></div>;
   if (!trip.data || !mates.data) return <NotFound onBack={() => navigate('/')} />;
 
   const members = [...trip.data.trip_members].sort((a, b) => a.sort_order - b.sort_order);
+  /* 不知道哪一位是你，旅伴點開連結會選得到你的名字 */
+  const ask = trip.data.owner_member_id ? [] : (self.data?.ask ?? []).filter(c => c.members.some(m => m.trip === id));
+  if (ask.length) return <div className="min-h-screen bg-bg flex flex-col"><Bar title="找旅伴一起記" onBack={back} />
+    <main className="impmain"><WhoAreYou ask={ask} why="旅伴加入時要選自己是哪一位，先把你那一位留下來。" /></main></div>;
   const joined = new Map(mates.data.joined.map(j => [j.member_id, j.email]));
   const live = Boolean(mates.data.live);
   return <div className="min-h-screen bg-bg flex flex-col">

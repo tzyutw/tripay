@@ -21,7 +21,7 @@ import BillList from './cards/BillList';
 
 export default function TripListPage() {
   const navigate    = useNavigate();
-  const mine        = useMyBooks();
+  const myCards     = useMyBooks().data ?? [];
   const location    = useLocation();
   const [params] = useSearchParams();
   /* 日常是自己的頁面（/daily），這裡只分旅遊和帳單 */
@@ -76,8 +76,8 @@ export default function TripListPage() {
        `cancelQueries` 會中止 queryFn 拿到的那個 signal（＝上面的 `.abortSignal`），
        並且**保留原本的資料**（cancel 預設 revert 回上一個成功狀態）。 */
     signal.addEventListener(
-      'abort', () => { for (const k of tab === 'bill' ? ['people', 'cards', 'statements'] : ['trips']) void qc.cancelQueries({ queryKey: [k] }); }, { once: true });
-    if (tab === 'bill') await Promise.all(['people', 'cards', 'statements'].map(k => qc.refetchQueries({ queryKey: [k] })));
+      'abort', () => { for (const k of tab === 'bill' ? ['people', 'cards', 'statements', 'my-cards'] : ['trips']) void qc.cancelQueries({ queryKey: [k] }); }, { once: true });
+    if (tab === 'bill') await Promise.all(['people', 'cards', 'statements', 'my-cards'].map(k => qc.refetchQueries({ queryKey: [k] })));
     else await refetch();
   });
 
@@ -141,12 +141,12 @@ export default function TripListPage() {
         )}
         {/* S-01-16　切換的是下面整頁內容，所以緊接在標題列下面 */}
         <HomeTabs value={tab} />
+        {/* 有人把副卡連到這個帳號才出現。放「帳單」這一格：持卡人要找的是帳單，不是行程。首頁不放金額 */}
+        {tab === 'bill' && myCards.length > 0 && <div className="fld"><button className="rowb" onClick={() => navigate('/my-cards')}>
+          <span className="mid"><span className="t">我的副卡</span><span className="s">{gap(`${myCards.map(b => b.owner).join('、')}幫你記的`)}</span></span><Icon name="next" size={16} /></button></div>}
         {/* S-01-17　首頁不顯示任何金額（決策 22），金額點進去或從設定的「帳單」看 */}
-        {tab === 'bill' && <BillList noMoney />}
+        {tab === 'bill' && <BillList noMoney holder={myCards.length > 0} />}
         {tab === 'trip' && <>
-        {/* 有人把副卡連到這個帳號才出現。首頁不放金額 */}
-        {(mine.data?.length ?? 0) > 0 && <div className="fld"><button className="rowb" onClick={() => navigate('/my-cards')}>
-          <span className="mid"><span className="t">我的副卡</span><span className="s">{mine.data!.map(b => b.owner).join('、')} 幫你記的</span></span><Icon name="next" size={16} /></button></div>}
         {/* 去過、要去的地方全在這張地圖上，從台灣出發。讀不到資料時不畫——
             沒有圖釘的地圖看起來像「一趟都沒有」。 */}
         {!isLoading && !isError && (

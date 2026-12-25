@@ -116,6 +116,13 @@ const entry = (u, amount, payer, other) => JSON.parse(run(u, `select save_househ
   ok('副卡帳單也列；小美沒連副卡就看不到', [left(A, mei, K), left(B, a, K)], [860, 0]);
   sql(`update people set account_id='${B}' where id='${id(12)}'`); ok('小美連了副卡：看得到，但不是行程頁', dues(B, a).filter(d => d.trip_id === K.t).map(d => [d.left, d.mine]), [[-860, false]]);
   run(B, settle(B, a, -860, [], [T(K, -860)])); ok('一起結之後，她的副卡頁也顯示付清', JSON.parse(run(B, 'select my_card_books()'))[0].months.map(m => [m.paid, m.left]), [[true, 0]]);
+  /* 小美自己的主卡：她付的，小明刷了 500。這份帳單知不知道哪一位是甲都一樣，不能算成欠甲的 */
+  sql(`update trips set start_date='2026-11-01' where id='${K.t}'; update people set account_id=null where id='${id(12)}'`);   //  同一張卡同一天只能有一份帳單
+  const C = trip(410, { kind: 'statement' }); settleTrip(C, [[2, 1, 500]]);
+  for (const [what, m] of [['標著甲', `'${C.m[0]}'`], ['空著', 'null']]) { sql(`update trips set owner_member_id=${m} where id='${C.t}'`);
+    ok(`家人的主卡帳單（自己那一欄${what}）：甲這邊都是 0`, [left(A, mei, C), left(A, ming, C)], [0, 0]); }
+  sql(`update trips set owner_member_id='${C.m[1]}' where id='${C.t}'`); ok('（對照）標成主卡人小美就會錯：小明變成欠甲 500，所以前端不標', left(A, ming, C), 500);
+  sql(`update people set account_id='${B}' where id='${id(12)}'`);
   const O = trip(500); const o1 = settleTrip(O, [[1, 0, 32000]]); sql(`update settlements set settled_at='2023-05-01' where id='${o1}'`);
   ok('開始記日常之前就結算的：標成 old，畫面不先算進去', dues(A, mei).filter(d => d.trip_id === O.t).map(d => d.old), [true]);
 
