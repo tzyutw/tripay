@@ -46,7 +46,7 @@ export default function PersonPage({ H }: { H: Household }) {
   const openTrip = (d: TripDue) => navigate(d.mine ? `/trips/${d.trip_id}/settlement` : '/my-cards');
   /* 名字很長就截短，全名在點結清時看得到 */
   const short = <span className="nmclip">{nm.trim()}</span>;
-  const says = net > 0 ? <>{short}{nm.endsWith(' ') && ' '}要還你</> : net < 0 ? <>你要給{nm.startsWith(' ') && ' '}{short}</> : picked ? '互相抵掉了' : all ? '這次都先不算' : !past.length && old.length + waiting.length + pxWait.length ? '現在沒有要結的' : allClear(H);
+  const says = net > 0 ? <>{short}{nm.endsWith(' ') && ' '}要還你</> : net < 0 ? <>你要給{nm.startsWith(' ') && ' '}{short}</> : picked ? '互相抵掉了' : all ? '這次都先不算' : pxWait.length || (!past.length && old.length + waiting.length) ? '現在沒有要結的' : allClear(H);
 
   return (
     <div className="hh hhpage">

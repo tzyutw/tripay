@@ -203,10 +203,11 @@ export interface SettlementView {
 }
 /** 代購那幾行，換成「誰轉給誰」的方向：正＝跟轉帳同方向 */
 function proxyRows(s: HSettlement, members: HMember[]) {
-  const from = members.find(m => m.id === s.from_member_id);
+  const from = members.find(m => m.id === s.from_member_id)?.user_id, to = members.find(m => m.id === s.to_member_id)?.user_id;
   return (s.proxy_settlements ?? []).flatMap(p => {
-    /* 收錢的人是轉出去的那一位，這幾行就是反方向（抵掉的） */
-    const dir = from?.user_id && p.user_id === from.user_id ? -1 : 1;
+    /* 收代購錢的人是轉出去的那一位，這幾行就是反方向（抵掉的）。
+       他解除連結後就沒有帳號可以對，但另一位有帳號又不是他，一樣認得出來 */
+    const dir = p.user_id === to ? 1 : p.user_id === from || (!from && to) ? -1 : 1;
     return p.proxy_payments.map(i => ({ ...i, repaid: dir * i.got || 0, waived: dir * (i.off - i.off_back) || 0 }));
   }).sort((a, b) => a.expense_date.localeCompare(b.expense_date));
 }
@@ -254,7 +255,7 @@ export function settledText(s: HSettlement, H: { me: string; entries: HEntry[]; 
     `${shortDate(s.settled_on)} 結清`,
     ...L.map(({ i, e }) => { const v = i.repaid + i.waived; return `${(i.member_id === s.from_member_id) === v > 0 ? '' : '扣 '}${e ? `${shortDate(e.entry_date)} ${e.title}` : '一筆帳'} $${n(v)}`; }),
     ...T.map(i => { const v = (i.repaid + i.waived) * i.dir; return `${v > 0 ? '' : '扣 '}${shortDate(i.on_date)} ${i.name}（${dueKind(i.kind)}） $${n(v)}`; }),
-    ...P.map(i => { const v = i.repaid + i.waived; return `${v > 0 ? '' : '扣 '}${shortDate(i.expense_date)} ${i.title}（代購） $${n(v)}`; }),
+    ...P.map(i => { const v = i.repaid + i.waived; return `${v > 0 ? '' : '扣 '}${shortDate(i.expense_date)} ${i.title || '沒有寫名稱'}（代購） $${n(v)}`; }),
     ...(waived ? [`零頭 $${n(waived)} ${waived > 0 ? '不用補' : '不用找'}`] : []),
     s.amount ? `${name(s.from_member_id)}轉給${name(s.to_member_id).trimEnd()} $${n(s.amount)}`.trimStart() : '互相抵掉，沒有轉帳',
   ].join('\n');

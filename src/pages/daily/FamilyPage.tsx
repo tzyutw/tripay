@@ -1,6 +1,8 @@
 /* 跟家人的帳：每位家人一本，不分月份。下面是誰已經用自己的帳號一起記、邀誰加入。 */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { proxyPast } from '@/lib/proxyDues';
 import type { Household } from '@/lib/household/types';
 import { allClear, duesWith, invitable, netAll, openWith, pendingWith, proxiesWith, restText, settlementsWith } from '@/lib/household/ledger';
 import { duesNet, owedPeople, owedText } from '@/lib/proxyLedger';
@@ -19,7 +21,8 @@ export default function FamilyPage({ H }: { H: Household }) {
     return { m, open: L.length + T.length + P.length, pend, net: netAll(L, T, H.me, m.id, P), done: settlementsWith(H.settlements, H.me, m.id).length, rest: restText(H, [m.id]) };
   }).filter(r => r.open || r.done || r.rest).sort((a, b) => b.open - a.open);
   /* 幫不在日常裡的人代購的：一樣是還沒結的帳，放在家人下面 */
-  const outside = owedPeople((H.proxies ?? []).filter(d => !d.member_id), []);
+  const { data: solo = [] } = useQuery(proxyPast());
+  const outside = owedPeople(H.proxies ?? [], solo.filter(s => !s.household_settlement_id)).filter(p => !p.member_id);
   return (
     <div className="hh hhpage">
       <TitleBar title="跟家人的帳" onBack={back} />

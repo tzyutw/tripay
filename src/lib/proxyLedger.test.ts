@@ -97,5 +97,8 @@ describe('跟日常一起結', () => {
     const t = settledText(after.settlements[0], after);
     expect(t).toContain('扣 3/11 東西1（代購） $630');
     expect(lineSum(t)).toBe(370);
+    /* 換小美看；收代購錢的那一位解除連結（沒有帳號）之後，一樣是「扣」 */
+    for (const members of [[M('me', '小君', 'u1'), M('mei', '小美', 'u2')], [M('me', '小君', null), M('mei', '小美', 'u2')]])
+      expect(lineSum(settledText(after.settlements[0], { ...after, me: 'mei', members }))).toBe(370);
   });
 });

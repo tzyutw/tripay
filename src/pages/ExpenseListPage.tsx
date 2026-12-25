@@ -595,7 +595,7 @@ export default function ExpenseListPage() {
           )}
 
           {!bill && !isArchived && <ProxyTodos trip={trip} expenses={expenses} me={me} onEdit={openEdit} />}
-          {!bill && <ProxyDues tripId={trip.id} />}
+          {!bill && <ProxyDues tripId={trip.id} expenses={expenses} />}
 
           {/* 🔴 實作-Z-3　「只看共同的帳」搬進清單標頭那一行的右邊
               （Rozi：「按鈕有點太大了，長得太明顯」）。字級與左邊的標頭同一級、
