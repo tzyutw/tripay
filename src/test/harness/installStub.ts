@@ -7,6 +7,7 @@ import { localToday } from '@/lib/tripDays';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
+import { PX_RPC, pxPeople, pxRpc, savedItems } from './proxyStub';
 
 /* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
 const MY_RPC = ['my_card_books', 'person_link_state', 'create_person_invite', 'unlink_person', 'accept_person_invite', 'peek_person_invite'];
@@ -76,7 +77,7 @@ const rows = {
                            : archived ? { ...trip, status: 'archived' } : trip, ...P2.trips],
   expenses: tripMissing ? [] : [...expenses2, ...P2.expenses],
   trip_members: tripMissing ? [] : [...members, ...P2.trip_members],
-  people: P2.people, cards: P2.cards,
+  people: [...P2.people, ...pxPeople], cards: P2.cards,
   /* 與消費裡巢狀的那一份是**同一批物件**，改一邊兩邊都看得到 */
   expense_splits: P2.expenses.flatMap(e => e.expense_splits),
   /* 直接查表的路徑（S-05／ShareSheet）只會拿 confirmed 那一筆 */
@@ -216,6 +217,7 @@ function chain(table: string) {
   const embed = (x: Row): Row => {
     const o = { ...x };
     if (table === 'expenses' && !/\bexpense_splits\b/.test(cols)) delete o.expense_splits;
+    if (table === 'expenses' && !/\bexpense_proxy_items\b/.test(cols)) delete o.expense_proxy_items;
     if (table === 'expenses' && /\btrips!/.test(cols)) {
       const t = all('trips').find(y => y.id === x.trip_id);
       o.trips = t && { ...t, trip_members: t.trip_members ?? all('trip_members').filter(m => m.trip_id === t.id) };
@@ -414,7 +416,7 @@ function billFunction(name: string, body: Row) {
   return null;
 }
 /* 存、刪、補算匯率的資料庫函式（024）。跟資料庫一樣：全部成功或全部不做、人要屬於這一趟、沒有人分的不收 */
-type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[]; p_version?: number; p_writer?: string };
+type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[]; p_version?: number; p_writer?: string; p_proxies?: Row[] };
 const TG = makeTogether(all);
 const dbErr = (code: string, message: string) => ({ data: null, error: { code, message } });
 /** save_expense 收的欄位，跟 024 的 c_cols 同一份（phase2Stub.test.ts 會比對）；多送一欄資料庫會整次拒絕 */
@@ -423,7 +425,7 @@ const SAVE_COLS = ['trip_id', 'payer_member_id', 'title', 'category_emoji', 'cat
   'expense_type', 'individual_member_id', 'split_fill_currency', 'settled_on_spot', 'is_sponsor', 'note', 'card_id'];
 (window as unknown as { __SAVE_COLS__: string[] }).__SAVE_COLS__ = SAVE_COLS;
 const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbError | null }> = {
-  save_expense: ({ p_id, p_row, p_splits, p_create, p_version, p_writer }) => {
+  save_expense: ({ p_id, p_row, p_splits, p_create, p_version, p_writer, p_proxies }) => {
     TG.beforeSave(p_id);
     const cur = all('expenses').find(e => e.id === p_id), was = cur ? TG.copy(cur) : null;
     if (!cur && !p_create) return dbErr('P0002', 'expense_not_found');
@@ -440,11 +442,12 @@ const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbErro
     if ([next.payer_member_id, next.individual_member_id, ...p_splits.map(x => x.member_id)].some(x => x != null && !mine.has(x)))
       return dbErr('22023', 'member_not_in_trip');
     const at = new Date().toISOString(), splits = p_splits.map(x => ({ created_at: at, ...DEFAULTS.expense_splits, ...x, expense_id: p_id }));
+    const px = p_proxies ? { expense_proxy_items: savedItems(p_id, p_proxies, all('people')) } : {};
     const list = all('expense_splits');
     for (const g of list.filter(x => x.expense_id === p_id)) list.splice(list.indexOf(g), 1);
     list.push(...splits);
-    if (cur) Object.assign(cur, p_row, { deleted_at: null, expense_splits: [...splits], updated_at: at, updated_by: nowUid(), version: Number(cur.version ?? 1) + 1 });
-    else all('expenses').push({ ...EXPENSE_DEFAULTS, ...p_row, id: p_id, created_by: nowUid(), created_at: at, updated_at: at, expense_splits: [...splits] });
+    if (cur) Object.assign(cur, p_row, px, { deleted_at: null, expense_splits: [...splits], updated_at: at, updated_by: nowUid(), version: Number(cur.version ?? 1) + 1 });
+    else all('expenses').push({ ...EXPENSE_DEFAULTS, expense_proxy_items: [], ...p_row, ...px, id: p_id, created_by: nowUid(), created_at: at, updated_at: at, expense_splits: [...splits] });
     const done = all('expenses').find(e => e.id === p_id)!;
     TG.track(was, TG.copy(done)); TG.lastSave.set(p_id, `${p_writer}:${nowUid()}:${done.version}`);
     return { data: { status: 'saved' }, error: null };
@@ -483,7 +486,7 @@ const stub = {
      原本斷言讀的是 `__HARNESS_FIXTURE__.trip`（＝`rows.trips[0]`，一律套用過
      `?state=`），所以 rpc 回原始 `trip` 的時候它照樣是 settled——
      那條斷言在量「別人」，不是在量分享頁拿到什麼。 */
-  rpc: (fn: string, args?: { p_token?: string }) => isTogether(fn) ? Promise.resolve(isFailRead() || isFailWrite() && !/^(trip_|peek)/.test(fn) ? failResult('讀取') : TG.rpc(fn, (args ?? {}) as Row)) as never : fn in WRITE_RPC ? writeRpc(fn, args as never) : MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : isFailRead()
+  rpc: (fn: string, args?: { p_token?: string }) => isTogether(fn) ? Promise.resolve(isFailRead() || isFailWrite() && !/^(trip_|peek)/.test(fn) ? failResult('讀取') : TG.rpc(fn, (args ?? {}) as Row)) as never : fn in WRITE_RPC ? writeRpc(fn, args as never) : MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : PX_RPC.includes(fn) && !(fn === 'my_proxy_dues' ? isFailRead() : isFailWrite()) ? Promise.resolve(pxRpc(fn, (args ?? {}) as Row, all)) as never : isFailRead()
     ? Promise.resolve(failResult('讀取') as unknown as { data: unknown; error: null })
     : Promise.resolve(recordRpc({
     /* 分享頁的 RPC 查不到 token 時回 null（get_shared_trip 的實際行為） */

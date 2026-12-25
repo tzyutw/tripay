@@ -348,3 +348,23 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
   background: #fff; color: var(--ink); font-size: var(--fs-input); line-height: 1.5; resize: none; outline: none }
 .reporttext:focus { border-color: var(--w) }
 .reporttext::placeholder { color: var(--ph); opacity: 1 }
+
+/* ── 代購：記一筆 ── */
+.pxblock { margin-top: 12px }
+.pxblock .cn { overflow-wrap: anywhere; text-align: left }
+.pxblock .chip { max-width: 100% }
+.buyrow { padding: 6px 0; border-bottom: 1px solid var(--ln) }
+.buyrow .amtrow { border: 0; padding: 0; min-height: 48px }
+.buyrow .rowname { flex: 1; min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere }
+.buyrow .cur { flex: none; font-size: var(--fs-sub); color: var(--gr) }
+.buyrow .amtrow input { height: 44px; font-weight: 600 }
+.buyrow .ic2 { flex: none }
+.buyfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 0 6px }
+.buyfoot .chips { min-width: 0 }
+.buyfoot .twd { margin-left: auto; font-size: var(--fs-sub); color: var(--gr); font-variant-numeric: tabular-nums }
+.bywho { padding: 6px 0 }
+.ownline { display: flex; justify-content: space-between; padding: 10px 0 0; font-size: var(--fs-body); color: var(--md) }
+.ownline b { font-weight: 600; font-variant-numeric: tabular-nums }
+.pxadd { display: flex; gap: 10px; align-items: center; margin-top: 12px }
+.pxadd input { flex: 1; min-width: 0; height: 44px }
+.pxadd .btn { flex: none; width: auto }

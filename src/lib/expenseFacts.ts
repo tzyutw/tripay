@@ -3,6 +3,7 @@
    吃的是資料庫的整列（或要送去存的那一列），不是表單。 */
 import { money } from '@/lib/format';
 import { getCurrencySymbol } from '@/lib/currencies';
+import type { ExpenseProxyItem } from '@/types/database';
 import { payLabel } from '@/lib/admin/audit';
 
 export type Row = Record<string, unknown>;
@@ -30,7 +31,7 @@ const n = (v: unknown): number | null => (v == null || v === '' ? null : Number(
 const day = (v: unknown) => { const [, m, d] = String(v ?? '').split('-'); return d ? `${+m}/${+d.slice(0, 2)}` : NONE; };
 
 /** splits 給 null＝這次沒有動到分帳，也不知道內容，只看主檔 */
-export function facts(row: Row, splits: Row[] | null, ctx: FactsCtx): Facts {
+export function facts(row: Row, splits: Row[] | null, ctx: FactsCtx, proxies?: ExpenseProxyItem[]): Facts {
   const sym = getCurrencySymbol(ctx.currency), out: Facts = new Map();
   const twd = (v: unknown) => { const x = n(v); return x == null ? NONE : money(x); };
   const forc = (v: unknown) => { const x = n(v); return x == null ? NONE : `${sym} ${x.toLocaleString('en-US', { maximumFractionDigits: 2 })}`; };
@@ -58,6 +59,12 @@ export function facts(row: Row, splits: Row[] | null, ctx: FactsCtx): Facts {
     const f = row.split_fill_currency === 'FOR';
     out.set(ctx.name(String(s.member_id)), f ? forc(s.split_amount_foreign) : twd(s.split_amount));
   }
+  if (proxies) out.set('代購', proxies.map(i => {
+    const by = i.buyer_member_id && i.buyer_member_id !== row.payer_member_id ? ctx.name(i.buyer_member_id) : '';
+    const to = i.for_member_id ? ctx.name(i.for_member_id) : i.outside ? i.expense_proxy_names?.name ?? '別人' : '';
+    const a = i.amount_foreign != null ? forc(i.amount_foreign) : i.amount_twd != null ? twd(i.amount_twd) : '';
+    return [`${by}${to ? `幫${to}買` : `${by ? '的' : ''}代購，還沒填幫誰`}`, a, i.cash ? '收了現金' : ''].filter(Boolean).join(' ');
+  }).join('、') || '沒有');
   return out;
 }
 
