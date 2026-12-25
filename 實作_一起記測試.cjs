@@ -188,9 +188,92 @@ async function off() {
   await s.close();
 }
 
+/* 戊：兩個人把同一筆各記了一次 */
+const ASK = '已經記了一筆一樣的';
+/** 草稿已經填好跟小美那筆同一天、同金額 */
+async function twin(q = 'tg=1&twin=1') { const s = await start(`screen=tgtrip&${q}`); await s.tap('記一筆'); return s; }
+const draft = s => s.p.evaluate(() => localStorage.getItem('tripay.draft.t1'));
+const fail = (s, v) => s.p.evaluate(v => { window.__FAIL__ = v; }, v);
+const shut = async s => ok(await s.see('編輯消費', false) && await s.see('記下來', false), '表單關掉了');
+async function twins() {
+  let s = await twin(), n = await s.rows();
+  await s.tap('記下來');
+  ok(await s.see(ASK) && await s.see('同一天、同樣的金額，是同一筆嗎？'), '戊1 別人記過一樣的會先問', await s.text('.dlg'));
+  const box = await s.text('.dlg'), mate = await s.p.evaluate(() => window.__HARNESS_FIXTURE__.members[1].name);
+  ok(box.includes(squash(mate) + ASK) && /黑豬肉晚餐/.test(box) && /3\/14·.+付的/.test(box) && /\$2,480/.test(box), '戊2 說得出誰記的、哪一筆、哪天、誰付、多少', box);
+  ok(await s.rows() === n, '戊2b 還沒選之前沒有存', [n, await s.rows()]);
+  await s.tap('是，不用記'); await shut(s);
+  ok(await s.rows() === n && await draft(s) === null, '戊3 是同一筆：沒有多一筆，草稿也清掉', [n, await s.rows(), await draft(s)]);
+  await s.tap('記一筆'); ok(await s.p.$eval(AMT, e => e.value) === '', '戊3b 再記下一筆是空白的');
+  /* 自己連記兩筆一樣的 */
+  for (const k of [1, 2]) { if (k > 1) await s.tap('記一筆'); await s.type(TITLE, `ZZ 自己記的 ${k}`); await s.type(AMT, '777'); await s.tap(mate, true); await s.tap('記下來'); await shut(s); }
+  ok(await s.rows() === n + 2, '戊6 自己連記兩筆一樣的：不問', [n, await s.rows()]);
+  /* 換小美：看到的是 Rozi 記的兩筆 */
+  await s.as('u2', T); await s.tap('記一筆'); await s.type(TITLE, 'ZZ 小美也記'); await s.type(AMT, '777'); await s.tap(mate, true);
+  await s.p.evaluate(d => { const e = document.querySelector('input[type=date][aria-label="記在"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, d); e.dispatchEvent(new Event('input', { bubbles: true })); }, (await s.row('ZZ 自己記的 1')).expense_date);
+  await s.tap('記下來'); ok(await s.see('已經記了2筆一樣的') && await s.see('是其中一筆嗎'), '戊6b 旅伴那邊也會問，兩筆都列出來', await s.text('.dlg'));
+  await s.tap('都不是，照記'); await shut(s); ok(await s.rows() === n + 3, '戊6c 都不是就照存');
+  ok(!s.errors.length, '戊 沒有程式錯誤', s.errors); await s.close();
+
+  s = await twin(); n = await s.rows(); await s.other('e4', { deleted_at: new Date().toISOString() }, 'u2'); n = await s.rows();
+  await s.tap('記下來'); await shut(s); ok(await s.rows() === n + 1, '戊7 對方那筆已經刪掉：不問，直接存'); await s.close();
+
+  s = await twin('tg=1&twin=for'); await s.other('e4', { twd_amount: null, twd_pending: true }, 'u2');
+  await s.tap('記下來'); ok(await s.see(ASK) && /₩108,000/.test(await s.text('.dlg')), '戊8 外幣一樣、台幣還沒填也會問，列的是外幣', await s.text('.dlg')); await s.close();
+
+  s = await twin(); await s.type(AMT, '2481'); n = await s.rows(); await s.tap('記下來'); await shut(s);
+  ok(await s.rows() === n + 1, '戊8b 金額不同：不問'); await s.close();
+
+  /* 打開表單之後小美才記 */
+  s = await twin(); await s.type(AMT, '655'); await s.other('e4', { twd_amount: 655 }, 'u2'); await s.tap('記下來');
+  ok(await s.see(ASK), '戊10 打開表單後別人才記的也抓得到'); await s.close();
+}
+async function apart() {
+  let s = await twin(), n = await s.rows();
+  await s.tap('記下來'); await s.see(ASK); await fail(s, 'write');
+  await s.p.evaluate(() => { const c = window.__SUPABASE_STUB__, r = c.rpc.bind(c); window.__RPC0__ = r; c.rpc = (f, a) => f === 'save_expense' ? { abortSignal: async () => ({ data: null, error: { message: 'Failed to fetch' } }) } : r(f, a); });
+  await s.tap('不是，照記'); await H.sleep(300);
+  ok(await s.see('記下來') && !(await s.text()).includes(ASK) && await s.rows() === n, '戊5 選了不是、存失敗：表單還在', await s.rows());
+  await s.tap('記下來'); await H.sleep(300); ok(!(await s.text()).includes(ASK), '戊5b 再按一次不會再問');
+  await s.tap('關閉'); await s.tap('記一筆');
+  await s.p.evaluate(() => { window.__SUPABASE_STUB__.rpc = window.__RPC0__; }); await fail(s, null);
+  await s.tap('記下來'); await shut(s); ok(await s.rows() === n + 1, '戊4 關掉重開再按：不再問，照存一筆', [n, await s.rows()]);
+  await s.close();
+
+  /* 查不到別人的帳：看清單上那一份；清單也沒有就直接存，不能卡住 */
+  s = await twin(); await fail(s, 'read'); await s.tap('記下來'); ok(await s.see(ASK), '戊11 查詢失敗：用清單上那一份照樣會問'); await s.close();
+  s = await twin(); n = await s.rows(); await s.p.evaluate(() => window.__QC__.removeQueries({ queryKey: ['expenses'] })); await fail(s, 'read'); await s.tap('記下來'); await H.sleep(500);
+  ok(await s.rows() === n + 1, '戊11b 清單也沒有：直接存，不卡住', [n, await s.rows()]); await s.close();
+
+  s = await start('screen=tgtrip&tg=alone&twin=1'); n = await s.rows(); await s.tap('記一筆');
+  await s.p.evaluate(() => { window.__HARNESS_FIXTURE__.expenses[1].created_by = 'u2'; const c = window.__SUPABASE_STUB__, f = c.from.bind(c); window.__ASKED__ = 0; c.from = t => { const q = f(t), e = q.eq; q.eq = (k, v) => { if (k === 'expense_date') window.__ASKED__++; return e(k, v); }; return q; }; });
+  await s.tap('記下來'); await shut(s);
+  ok(await s.rows() === n + 1 && await s.p.evaluate(() => window.__ASKED__) === 0, '戊12 沒邀人的行程：不問，也不多查一次'); await s.close();
+}
+/* 上一次其實存進去了，只是沒收到回應；重按時才發現別人也記了 */
+async function landed() {
+  const s = await twin(); const n = await s.rows();
+  await s.other('e4', { twd_amount: 1 }, 'u2');
+  await s.p.evaluate(() => { const c = window.__SUPABASE_STUB__, r = c.rpc.bind(c); let lost = false; c.rpc = (f, a) => { if (f !== 'save_expense' || lost) return r(f, a); lost = true; return { abortSignal: async x => { const q = r(f, a); await (q.abortSignal ? q.abortSignal(x) : q); return { data: null, error: { message: 'Failed to fetch' } }; } }; }; });
+  await s.tap('記下來'); await H.sleep(400);
+  ok(await s.rows() === n + 1 && await s.see('記下來'), '戊9 前提：存進去了，但畫面以為沒有', [n, await s.rows()]);
+  await s.other('e4', { twd_amount: 2480 }, 'u2'); await s.tap('記下來'); ok(await s.see(ASK), '戊9b 重按時別人也記了：會問');
+  await s.tap('是，不用記'); await shut(s);
+  ok(await s.rows() === n && !(await s.p.evaluate(() => window.__HARNESS_FIXTURE__.expenses.find(e => e.title === '黑豬肉晚餐').deleted_at)), '戊9c 選「是」：自己先存進去的拿掉，只剩對方那筆', [n, await s.rows()]);
+  await s.close();
+}
+/* 己：刪除有旅伴的行程 */
+async function tripDelete() {
+  for (const [q, want] of [['tg=1', true], ['tg=alone', false]]) {
+    const s = await start(`screen=tgmore&${q}`); await s.tap('刪除行程');
+    ok(await s.see('請輸入「刪除」兩個字') && (await s.text('.dlg')).includes('旅伴也會看不到這趟') === want, want ? '己1 有旅伴：提醒旅伴也會看不到' : '己2 沒有旅伴：不提', await s.text('.dlg'));
+    await s.close();
+  }
+}
+
 (async () => {
   const { srv, port } = await H.serve(process.env.DIST || `${H.ROOT}/dist-harness`); start.base = `http://127.0.0.1:${port}`;
-  const only = process.argv[2], jobs = { whole, leave, clashes, off };
+  const only = process.argv[2], jobs = { whole, leave, clashes, off, twins, apart, landed, tripDelete };
   await Promise.all(Object.entries(jobs).filter(([k]) => !only || k === only).map(async ([k, f]) => { try { await f(); } catch (e) { ok(false, `${k} 走到一半壞了：${e.message.slice(0, 300)}`); } }));
   srv.close(); console.log(`一起記：${pass} 過、${bad.length} 沒過`); process.exit(bad.length ? 1 : 0);
 })();

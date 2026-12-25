@@ -697,6 +697,7 @@ export default function ExpenseListPage() {
                 <li>{trip.trip_members.length} 位成員</li>
                 <li>結算結果與分享連結</li>
               </ul>
+              {trip.trip_members.some(m => m.user_id && m.user_id !== trip.owner_id) && <p className="dlgs">旅伴也會看不到這趟</p>}
               <p className="dlgs">請輸入「刪除」兩個字</p>
               <input
                 type="text" className="dlginput" value={deleteConfirm}

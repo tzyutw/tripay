@@ -38,6 +38,8 @@ export interface Role {
   mate: boolean;
   /** 有旅伴加入過：要標誰記的、存檔要比對有沒有別人剛改過 */
   shared: boolean;
+  /** 確定只有我一個人在記。還沒讀到、讀不到都不算 */
+  alone: boolean;
   /** 資料庫還沒有這個功能，入口不要出現 */
   off: boolean;
   /** 開行程的人叫什麼；還不知道時用「開行程的人」 */
@@ -52,8 +54,9 @@ const OWNER = '開行程的人';
 export function useRole(trip: Pick<Trip, 'id' | 'owner_id' | 'kind'> | null | undefined): Role {
   const { data } = useTogether(trip && trip.kind === 'trip' ? [trip.id] : []);
   const t = data?.[0], mate = isMate(trip);
+  const shared = mate || Object.keys(t?.people ?? {}).length > 0;
   return {
-    mate, shared: mate || Object.keys(t?.people ?? {}).length > 0, off: data === null,
+    mate, shared, alone: !shared && data !== undefined, off: data === null,
     owner: t?.owner || OWNER, me: t?.me ?? null,
     nameOf: uid => !uid ? null : uid === trip?.owner_id ? t?.owner || OWNER : t?.people[uid] ?? null,
   };
