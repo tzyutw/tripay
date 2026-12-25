@@ -125,6 +125,8 @@ export interface SettlementItem {
   amount: number;
   is_cleared: boolean;
   cleared_at: string | null;
+  /** 在「日常」一起結的，不是在行程裡按的（051） */
+  via_household?: boolean;
 }
 
 export interface ShareToken {

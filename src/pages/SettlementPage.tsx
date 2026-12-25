@@ -12,12 +12,14 @@ import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense } from '@/lib/summary';
 import { money, memberLabel } from '@/lib/format';
-import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
+import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
 import { clearItem, freshWhen, useRole } from '@/lib/together';
 import { settlementView } from '@/lib/settlementView';
+import { spaced } from '@/lib/household/ledger';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
 import { billsBack } from '@/lib/cards';
+import { call } from '@/lib/myCards';
 import TransferView from '@/components/shared/TransferView';
 import TripMap from '@/components/map/TripMap';
 import { placeOf } from '@/lib/map/places';
@@ -233,6 +235,13 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     enabled: Boolean(tripId), ...fresh,
   });
 
+  /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算 */
+  const { data: dailyPaid } = useQuery<DailyPaid[] | null>({
+    queryKey: ['trip-household-paid', tripId], retry: false,
+    queryFn: () => call<DailyPaid[] | null>('trip_household_paid', { p_trip: tripId }),
+    enabled: Boolean(tripId), ...fresh,
+  });
+
   // UX-2：從已確認的 settlement_items 反推每人淨額。
   // 原本的「計算依據」只吃「算清楚」那次 mutation 的暫存回應，重整後就空了，
   // 使用者回頭想看「我到底該收多少」只剩轉帳明細要自己加總。
@@ -351,6 +360,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       setCalcData(data);
       setShowWarnSheet(false);
       qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
@@ -379,6 +390,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
       refetchSettlement();
     },
     onError: (e: Error) => { console.error(e); showToast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); void refetchSettlement(); },
@@ -394,6 +407,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     onSuccess: (_, mode) => {
       if (mode === 'unarchive') showToast('重新開啟了，繼續記吧');
       qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
@@ -409,6 +424,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       showToast(bill ? '這個月封存了' : '這趟封存了。下次再出發！');
       qc.invalidateQueries({ queryKey: ['trips'] });
       qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       setTimeout(() => navigate(bill ? billsBack() : '/'), 1500);
     },
@@ -502,6 +519,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     </div>
   ) : null;
 
+  const DailyNote = <DailyPaidNote rows={dailyPaid} nameOf={id => memberMap[id]?.name ?? ''} />;
+
   const Nav = (
     <div className="bar">
       <button className="ic2" aria-label="返回" onClick={() => navigate(-1)}>
@@ -583,6 +602,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           <div className="txsub">還會變 —— 之後記帳會影響這裡</div>
           <TransferView t={t} tx={tx} approx={nUn > 0} />
         </div>
+        {DailyNote}
         {HubHint}
         {/* 實作-AB-1　位置：轉帳卡片下面、「結算行程」按鈕上面 */}
         {DetailsToggle}
@@ -645,6 +665,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
         <div className="sec">誰付給誰</div>
         <TransferView t={t} tx={tx} clearedIds={tx.map(x => `${x.from}>${x.to}`)} />
+        {DailyNote}
 
         {DetailsToggle}
         {DetailsBlock}
@@ -693,6 +714,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           if (it) clearItemMutation.mutate(it.id);
         }}
       />
+      {DailyNote}
 
       {DetailsToggle}
       {DetailsBlock}
@@ -714,6 +736,23 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       </div>}
     </div>
   );
+}
+
+/** 正＝from 給 to。left 空的＝這一趟重新打開了、還沒再結算 */
+interface DailyPaid { from: string; to: string; paid: number; left: number | null }
+/** 只有會讓人多付或少付時才說：還差錢，或重新打開後上面寫的是全額 */
+function DailyPaidNote({ rows, nameOf }: { rows: DailyPaid[] | null | undefined; nameOf: (id: string) => string }) {
+  if (!Array.isArray(rows)) return null;
+  const L = rows.filter(r => r.left === null ? r.paid !== 0 : r.left !== 0);
+  return <>{L.map(r => {
+    const flip = (r.left ?? r.paid) < 0, [from, to] = (flip ? [r.to, r.from] : [r.from, r.to]).map(nameOf).map(spaced);
+    return (
+      <p className="note calm" key={`${r.from}>${r.to}`} style={{ margin: '10px 14px 0' }}>
+        <Icon name="warn" size={14} />{' '}
+        <span className="notebody">{msgDailyPaid(from, to, money(Math.abs(r.paid)), r.left === null ? null : money(Math.abs(r.left))).trim()}</span>
+      </p>
+    );
+  })}</>;
 }
 
 /* S-05-16　摺紙 signature：三拍、總長 1.4s、**只播一次**、forwards 停在最終畫面。

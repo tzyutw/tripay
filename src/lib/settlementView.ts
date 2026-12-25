@@ -13,7 +13,7 @@
  */
 import type { Tx } from './summary';
 
-export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number }
+export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number; via_household?: boolean }
 
 export interface SettlementView {
   /** 這一次顯示的是凍結值 */

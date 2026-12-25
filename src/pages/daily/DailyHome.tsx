@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
-import { monthList, monthSum, netWith, openWith, spaced, ymOf } from '@/lib/household/ledger';
+import { allClear, monthList, monthSum, duesWith, netAll, openWith, spaced, ymOf } from '@/lib/household/ledger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
 import { useToday } from '@/lib/household/hooks';
@@ -16,15 +16,14 @@ const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** 跟家人的帳那一行：有沒有、要說什麼 */
 function owe(H: Household): string | null {
-  const nets = H.members.filter(m => m.id !== H.me).map(m => openWith(H.entries, H.me, m.id)).map((L, i, all) => ({ L, i, all }));
   const others = H.members.filter(m => m.id !== H.me);
   let get = 0, pay = 0, open = false;
-  others.forEach((m, i) => {
-    const L = nets[i].L, v = netWith(L, H.me, m.id);
-    if (L.length) open = true;
+  others.forEach(m => {
+    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id), v = netAll(L, T, H.me, m.id);
+    if (L.length || T.length) open = true;
     if (v > 0) get += v; else pay -= v;
   });
-  if (!open) return H.settlements.length ? '都結清了' : null;
+  if (!open) return H.settlements.length ? allClear(H) : null;
   return [get && `家人要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || '互相抵掉了，按一下結清';
 }
 
@@ -58,7 +57,7 @@ export default function DailyHome({ H }: { H: Household }) {
       </div>
       {oweText && (
         <button className="owerow" onClick={() => navigate('/daily/family')}>
-          <span className="mid"><b>{oweText === '都結清了' ? '跟家人的帳' : '還沒結的帳'}</b><span>{oweText}</span></span><Icon name="next" size={16} />
+          <span className="mid"><b>{oweText === allClear(H) ? '跟家人的帳' : '還沒結的帳'}</b><span>{oweText}</span></span><Icon name="next" size={16} />
         </button>
       )}
       <div className="listhd"><span>{n} 月 · {M.all.length} 筆</span>

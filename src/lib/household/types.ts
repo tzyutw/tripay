@@ -47,6 +47,26 @@ export interface HEntry {
 
 export interface HSettlementItem { entry_id: string; member_id: string; repaid: number; waived: number }
 
+/** 這次結清順便付了哪一趟旅遊或哪一期副卡帳單。dir 1＝跟轉帳同方向，-1＝反方向（抵掉的） */
+export interface HSettlementTrip { trip_id: string | null; name: string; kind: 'trip' | 'statement'; on_date: string; dir: 1 | -1; repaid: number; waived: number }
+
+/** 我跟一位家人，在一趟旅遊或一期副卡帳單還差多少（household_trip_dues，051） */
+export interface TripDue {
+  member_id: string;
+  trip_id: string;
+  name: string;
+  kind: 'trip' | 'statement';
+  date: string;
+  /** 我點得進那一趟；副卡持卡人看的是自己的副卡頁 */
+  mine: boolean;
+  /** 正＝對方要給我。空的＝還沒結算 */
+  left: number | null;
+  /** 之前已經付過多少 */
+  paid: number;
+  /** 開始記日常之前就結算的：多半早就付了，不先算進去 */
+  old: boolean;
+}
+
 export interface HSettlement {
   id: string;
   from_member_id: string;
@@ -55,6 +75,7 @@ export interface HSettlement {
   settled_on: string;
   created_at: string;
   household_settlement_items: HSettlementItem[];
+  household_settlement_trips: HSettlementTrip[];
 }
 
 export interface HCategoryRow { kind: Kind; name: string; emoji: string; scope: Scope; hidden: boolean }
@@ -66,5 +87,7 @@ export interface Household {
   members: HMember[];
   entries: HEntry[];
   settlements: HSettlement[];
+  /** 旅遊和副卡；null＝現在讀不到 */
+  dues: TripDue[] | null;
   categories: HCategoryRow[];
 }

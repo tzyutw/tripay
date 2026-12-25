@@ -180,6 +180,33 @@
     '空的家人帳': { q: 'data=empty&route=/daily/family', async run() { await until(() => $('.empty'), '空的'); ok(has('還沒有跟家人分的帳'), '空的家人帳'); await audit('空的家人帳'); } },
     '長名字': { q: 'data=long', async run() { await home(); sums('長名字'); await audit('長名字首頁'); await openNew(); await keys('123456789'); await click('.meta .wh'); await click('一起分'); for (const b of $$('.chip', $$('.hhsheet .chips')[1]).slice(0, 4)) { b.click(); await sleep(30); } await click('不是平分'); await audit('長名字分帳'); } },
     '長名字結清': { q: 'data=long&route=/daily/family/ama', async run() { await until(() => $('.exprow.bill:not(.past)'), '明細'); await audit('長名字的帳'); await click('結清'); await audit('長名字結清'); } },
+    '一起結': { q: 'dues=1&route=/daily/family/mei', async run() {
+      const row = t => $$('.exprow.bill:not(.past)').find(r => r.textContent.includes(t)), on = () => $$('.which .chip.on').map(b => b.textContent), money = t => num(row(t).querySelector('.money').textContent);
+      await until(() => row('釜山'), '旅遊那一行'); const all = total(); await audit('一起結');
+      eq(on(), ['全部一起結'], '預設全部一起結'); ok(row('12 月帳單').textContent.includes('還沒結算') && !row('12 月帳單').querySelector('.money'), '還沒結算的不寫金額'); ok(!row('福岡'), '以前的先收起來');
+      eq(money('釜山') + money('11 月帳單') + money('九份'), 9758, '旅遊和副卡加起來');
+      await click('只結日常'); const daily = total(); eq(on(), ['只結日常'], '只結日常有亮'); await click('只結旅遊和副卡'); eq(total(), 9758, '只結旅遊和副卡'); eq(daily + total(), all, '兩邊加起來＝一起結'); await audit('只結旅遊和副卡');
+      await click('全部一起結'); eq(total(), all, '換回一起結'); await click('先不算', row('釜山')); eq(total(), all - 8949, '單獨一趟先不算'); eq(on(), [], '自己挑的時候三顆都不亮'); await click('加回來', row('釜山'));
+      await click('看 1 筆'); eq(total(), all, '打開以前的不會變數字'); await click('加進來', row('福岡')); eq(total(), all + 32000, '加進來才算'); await audit('以前的旅遊'); await click('先不算', row('福岡'));
+      await click('複製明細'); const t = $('.billtx').textContent; ok(t.includes('釜山慶生🎉（旅遊） $8,949') && t.includes('九份一日（旅遊） $51，之前付過 $400') && !t.includes('福岡') && !t.includes('12 月帳單'), '貼到 LINE：只有這次要結的'); await click('好了');
+      await click('結清'); ok(has('釜山慶生🎉付清') && has('11月帳單付清'), '面板說哪一趟會付清'); await audit('一起結的面板'); await type('實際轉帳金額', String(all - 3)); await click('結清', $('.hhsheet'));
+      await until(() => has('都結清了'), '結清'); const a = calls('settle_household').pop().args; eq([a.p_amount, a.p_trips.map(x => x.repaid)], [all - 3, [8949, 860, -51]], '一次轉帳，三筆旅遊和副卡全額，零頭在日常'); ok(row('12 月帳單') && row('福岡') && !row('釜山'), '還沒結算的、以前的還在'); ok(has('含旅遊或副卡'), '紀錄看得出有旅遊'); await audit('一起結清了');
+      await click('.exprow.past .bm'); ok($('.billtx').textContent.includes('釜山慶生') && $('.billtx').textContent.includes('零頭 $3 不用補'), '紀錄點開看得到哪一趟'); await click('好了');
+      await click('改回還沒'); await click('改回還沒', $('.hhdlg')); await until(() => row('釜山'), '改回來'); eq(total(), all, '改回來一樣'); row('釜山').querySelector('.bm').click(); await until(() => at() === '/trips/t1/settlement', '點那一趟到結算頁'); ok(true, '點那一趟到結算頁');
+    } },
+    '只結旅遊': { q: 'dues=only&route=/daily/family', async run() {
+      await until(() => $('.exprow .money'), '家人帳'); ok(has('3 筆還沒結'), '家人列表算進旅遊'); await click('.exprow'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 9758, '只有旅遊和副卡'); ok(!$('.which'), '只有一邊就不用選');
+      await click('結清'); await type('實際轉帳金額', '5000'); ok(has('還差 $ 4,758'), '面板說那一趟還差多少'); await audit('只結旅遊的面板'); await click('結清', $('.hhsheet')); await until(() => total() === 4758, '剩下的留著'); ok(has('已經付過'), '看得到付過多少'); await audit('還一部分的旅遊');
+    } },
+    '旅遊讀不到': { q: 'dues=down&route=/daily/family/mei', async run() {
+      await until(() => $('.exprow.bill'), '明細'); ok(has('旅遊和副卡帳單現在讀不到'), '說讀不到，不當作沒有'); await audit('旅遊讀不到'); await click('結清'); await click('結清', $('.hhsheet')); await until(() => has('日常都結清了'), '日常照樣能結'); ok(true, '旅遊讀不到時只說日常結清了');
+    } },
+    '小美看一起結': { q: 'dues=1&as=mei&route=/daily/family/me', async run() {
+      await until(() => $('.exprow.bill.trip'), '明細'); ok(has('你要給 Rozi'), '方向相反'); await audit('小美看一起結'); await click('只結旅遊和副卡'); eq(total(), 9758, '跟 Rozi 那邊同一個數字');
+    } },
+    '長名字一起結': { q: 'dues=1&data=long&route=/daily/family/mei', async run() {
+      await until(() => $('.exprow.bill.trip'), '明細'); await audit('長名字一起結'); await click('結清'); await audit('長名字一起結的面板');
+    } },
     '小美的畫面': { q: 'as=mei', async run() {
       await home(); ok(!has('薪水') && !has('收入') && !has('排骨便當') && !has('貓砂'), '看不到別人的收入和個人花費'); sums('小美'); ok(owe().includes('你要給'), '方向相反：' + owe()); await audit('小美首頁');
       await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill:not(.past)'), '明細'); eq(total(), 21750, '跟 Rozi 那邊同一個數字'); ok(has('你要給 Rozi'), '說法');

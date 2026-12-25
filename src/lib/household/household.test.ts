@@ -6,8 +6,10 @@ import {
   billText, canWaive, invitable, mayDeleteEntry, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, monthList, monthSum,
   needsWho, netWith, openWith, recentTitles, settlementsWith, settlePlan, spaced, splitAmounts, toggleWho, withMode, withPayer,
   type Draft,
+  duesWith, netAll, oldDuesWith, settledText, waitingWith,
 } from './ledger';
-import type { HEntry, HMember, Household, HShare } from './types';
+import { applySettle } from './api';
+import type { TripDue, HEntry, HMember, Household, HShare } from './types';
 
 let n = 0;
 const sh = (member_id: string, amount: number, o: Partial<HShare> = {}): HShare =>
@@ -140,7 +142,7 @@ describe('跟家人的帳', () => {
   it('差 10 元內當零頭，更多就留到下次', () => { expect([10, -10, 11, -11].map(defaultRest)).toEqual(['off', 'off', 'keep', 'keep']); });
   it('結過的：從兩邊看方向相反，零頭都寫「不用補」', () => {
     const s = { id: 's', from_member_id: 'mei', to_member_id: 'me', amount: 9550, settled_on: '2026-12-23', created_at: 'x',
-      household_settlement_items: [{ entry_id: 'a', member_id: 'mei', repaid: 10480, waived: 10 }, { entry_id: 'b', member_id: 'me', repaid: 930, waived: 0 }] };
+      household_settlement_items: [{ entry_id: 'a', member_id: 'mei', repaid: 10480, waived: 10 }, { entry_id: 'b', member_id: 'me', repaid: 930, waived: 0 }], household_settlement_trips: [] };
     expect(settlementsWith([s], 'me', 'mei')[0]).toMatchObject({ amount: 9550, waived: 10, count: 2 });
     expect(settlementsWith([s], 'mei', 'me')[0]).toMatchObject({ amount: -9550, waived: 10 });
     expect(settlementsWith([s], 'me', 'ming')).toEqual([]);
@@ -262,7 +264,7 @@ describe('審查時找到的', () => {
 });
 
 describe('加入和解除之後', () => {
-  const home = (mei: string | null, extra: Partial<HMember>[] = []): Household => ({ me: 'me', owner: 'me', entries: [], settlements: [], categories: [],
+  const home = (mei: string | null, extra: Partial<HMember>[] = []): Household => ({ me: 'me', owner: 'me', entries: [], settlements: [], categories: [], dues: [],
     members: [{ ...M('me', 'Rozi'), user_id: 'u-me' }, { ...M('mei', '小美'), user_id: mei }, ...extra.map((x, i) => ({ ...M(`x${i}`, `x${i}`), ...x }))] });
   const hers = en({ payer_member_id: 'mei', created_by: 'u-mei', household_shares: [sh('mei', 50), sh('me', 50)] });
   it('小美付、小美記的：她在的時候我刪不掉，解除之後刪得掉', () => {
@@ -273,5 +275,51 @@ describe('加入和解除之後', () => {
   it('別人帶來的不能邀；自己帶走的可以', () => {
     const H = home(null, [{ name: '同學', brought_by: 'u-mei' }, { name: '媽媽', brought_by: 'u-me' }, { name: '爸爸', user_id: 'u-dad' }]);
     expect(invitable(H).map(m => m.name)).toEqual(['小美', '媽媽']);
+  });
+});
+
+describe('旅遊、副卡、日常一起結（051）', () => {
+  const due = (o: Partial<TripDue> = {}): TripDue => ({ member_id: 'mei', trip_id: 't1', name: '釜山', kind: 'trip', date: '2026-12-05', mine: true, left: 8949, paid: 0, old: false, ...o });
+  const H = (o: Partial<Household> = {}): Household => ({ me: 'me', owner: 'me', entries: [], settlements: [], categories: [], dues: [], members: [M('me', 'Rozi'), M('mei', '小美')], ...o });
+  it('以前的、還沒結算的都不算進去，別的家人的也不算', () => {
+    const h = H({ dues: [due(), due({ trip_id: 't2', old: true }), due({ trip_id: 't3', left: null }), due({ trip_id: 't4', member_id: 'ming' })] });
+    expect([duesWith(h, 'mei'), oldDuesWith(h, 'mei'), waitingWith(h, 'mei')].map(L => L.map(d => d.trip_id))).toEqual([['t1'], ['t2'], ['t3']]);
+    expect(duesWith(H({ dues: null }), 'mei')).toEqual([]);
+  });
+  it('日常我欠 930、旅遊他欠 8,949：淨額 8,019，兩邊各自付清', () => {
+    const L = [power()], p = settlePlan(L, 'me', 'mei', 8019, 'off', [due()]);
+    expect(p).toMatchObject({ net: 8019, amount: 8019, gap: 0, trips: [{ trip_id: 't1', left: 8949, repaid: 8949, waived: 0 }] });
+    expect(p.items).toEqual([{ entry_id: L[0].id, left: 930, repaid: 930, waived: 0 }]);
+  });
+  it('差額先記在日常的帳上，旅遊盡量一次付清', () => {
+    const L = [rent()], owe = leftWith(L[0], 'me', 'mei'), p = settlePlan(L, 'me', 'mei', owe + 8949 - 100, 'keep', [due()]);
+    expect(p.items[0].repaid).toBe(owe - 100); expect(p.trips[0].repaid).toBe(8949);
+  });
+  it('任何金額、任何方向：每一筆拆出來加起來＝實際轉的錢，沒有一塊錢不見', () => {
+    for (let i = 0; i < 400; i++) {
+      const L = [rent(), power(), ticket()].slice(0, i % 4), T = [due({ left: (i * 37) % 900 + 1 }), due({ trip_id: 't2', left: -((i * 53) % 2100) - 1 })].slice(0, i % 3);
+      if (!L.length && !T.length) continue;
+      const net = netAll(L, T, 'me', 'mei'), sent = Math.max(net ? 1 : 0, Math.abs(net) + (i % 7) * 40 - 120), rest = i % 2 ? 'off' as const : 'keep' as const, p = settlePlan(L, 'me', 'mei', sent, rest, T);
+      const sign = (id: string) => (L.find(e => e.id === id)!.payer_member_id === 'me' ? 1 : -1);
+      expect(p.items.reduce((a, x) => a + sign(x.entry_id) * x.repaid, 0) + p.trips.reduce((a, x) => a + x.repaid, 0)).toBe(p.amount);
+      const waived = p.items.reduce((a, x) => a + sign(x.entry_id) * x.waived, 0) + p.trips.reduce((a, x) => a + x.waived, 0);
+      expect(Math.abs(waived)).toBe(rest === 'off' ? Math.abs(p.gap) : 0);
+    }
+  });
+  it('結清紀錄：從兩邊看方向相反；抵掉的寫扣；金額加起來對得上', () => {
+    const s = { id: 's', from_member_id: 'mei', to_member_id: 'me', amount: 8000, settled_on: '2026-12-24', created_at: 'x', household_settlement_items: [],
+      household_settlement_trips: [{ trip_id: 't1', name: '釜山', kind: 'trip' as const, on_date: '2026-12-05', dir: 1 as const, repaid: 8900, waived: 5 }, { trip_id: null, name: '11 月帳單', kind: 'statement' as const, on_date: '2026-11-30', dir: -1 as const, repaid: 900, waived: 0 }] };
+    expect(settlementsWith([s], 'me', 'mei')[0]).toMatchObject({ amount: 8000, waived: 5, count: 2, trips: 2 });
+    expect(settlementsWith([s], 'mei', 'me')[0]).toMatchObject({ amount: -8000, waived: 5 });
+    expect(settledText(s, H())).toBe('12/24 結清\n扣 11/30 11 月帳單（副卡帳單） $900\n12/5 釜山（旅遊） $8,905\n零頭 $5 不用補\n小美轉給 Rozi $8,000');
+  });
+  it('貼到 LINE：旅遊一趟一行，付過一部分的說付過多少', () => {
+    expect(billText([], M('me', 'Rozi'), M('mei', '小美'), '2026-12-24', [due({ left: 51, paid: 8949 })])).toBe('小美和 Rozi 的帳（到 12/24）\n12/5 釜山（旅遊） $51，之前付過 $8,949\n小美要給 Rozi $51');
+  });
+  it('結完不等重讀：付清的從畫面拿掉，付一部分的留下差額，紀錄的方向對', () => {
+    const h = H({ dues: [due(), due({ trip_id: 't2', left: -900 })] }), T = duesWith(h, 'mei'), p = settlePlan([], 'me', 'mei', 8000, 'keep', T);
+    const n = applySettle(h, { other: 'mei', on: '2026-12-24', plan: p, newId: 's' }, 's');
+    expect(n.dues!.map(d => [d.trip_id, d.left, d.paid])).toEqual([['t1', 49, 8900]]);
+    expect(n.settlements[0].household_settlement_trips.map(t => t.dir * t.repaid)).toEqual([8900, -900]);
   });
 });

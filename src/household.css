@@ -44,6 +44,8 @@
 .hh .sec.scsec { display: flex; justify-content: space-between; padding: 14px 14px 4px; font-size: var(--fs-strong); color: var(--ink) }
 .hh .exprow.bill .bm { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 9px; text-align: left }
 .hh .exprow.bill.off .bm { opacity: .45 }
+.hh .which { padding-top: 10px }
+.hh .exprow.bill .bm > .wait { flex: none; color: var(--gr); font-size: var(--fs-body) }
 .hh .exprow .clearbtn { flex: none; margin-left: 10px }
 .hh .exprow.bill .s .pill:first-child::before, .hh .exprow.ro .s .pill:first-child::before { content: none }
 .hh .exprow .s > .pill:first-child::before { content: none }
@@ -133,6 +135,7 @@
 .hh .eff { padding-top: 12px; font-size: var(--fs-sub); color: var(--gr) }
 .hh .eff > div { display: flex; justify-content: space-between; gap: 10px; line-height: 24px }
 .hh .eff b { font-size: inherit; font-weight: 500; color: var(--ink); text-align: right }
+.hh .eff b.nw { flex: none; white-space: nowrap }
 .hh .billtx { margin: 0 0 14px; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.7; user-select: text; -webkit-user-select: text }
 
 /* 矮螢幕（iPhone SE）：按鍵矮一點，類別還看得到一排以上 */
