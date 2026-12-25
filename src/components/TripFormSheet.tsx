@@ -55,6 +55,13 @@ async function fetchMemberUsage(tripId: string): Promise<Record<string, number>>
   for (const x of indiv ?? [])
     if (x.individual_member_id) usage[x.individual_member_id] = (usage[x.individual_member_id] ?? 0) + 1;
 
+  /* 代購：幫忙買的、被幫忙買的也算有帳 */
+  if (liveIds.length) {
+    const { data: px, error } = await supabase.from('expense_proxy_items').select('buyer_member_id, for_member_id').in('expense_id', liveIds);
+    if (error) throw error;
+    for (const x of px ?? []) for (const id of [x.buyer_member_id, x.for_member_id]) if (id) usage[id] = (usage[id] ?? 0) + 1;
+  }
+
   const { data: stl, error: e4 } = await supabase.from('settlements').select('id').eq('trip_id', tripId);
   if (e4) throw e4;
   const sIds = (stl ?? []).map(x => x.id);

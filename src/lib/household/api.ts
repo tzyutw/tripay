@@ -5,7 +5,7 @@ import { guardedWrite } from '@/lib/messages';
 import { tripSummary } from '@/lib/summary';
 import { fetchSelfPerson } from '@/lib/self';
 import type { DailyBook } from '@/lib/billImport/plan';
-import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
+import { EXPENSE_ROW, type ExpenseWithSplits, type TripWithMembers } from '@/types/database';
 import type { Candidate, Draft, SettlePlan } from './ledger';
 import { draftShares } from './ledger';
 import type { HCategoryRow, HEntry, HMember, Household, HSettlement, TripDue } from './types';
@@ -74,7 +74,7 @@ type ExpenseRow = ExpenseWithSplits & { trips: TripWithMembers & { kind: 'trip' 
 async function tripExpenses(from: string, to: string): Promise<ExpenseRow[]> {
   const uid = await userId();
   return readAll<ExpenseRow>((a, b) => supabase.from('expenses')
-    .select('*, expense_splits(*), trips!expenses_trip_id_fkey!inner(*, trip_members!trip_members_trip_id_fkey(*))')
+    .select(`${EXPENSE_ROW}, trips!expenses_trip_id_fkey!inner(*, trip_members!trip_members_trip_id_fkey(*))`)
     .eq('trips.owner_id', uid).is('deleted_at', null)
     .gte('expense_date', from).lte('expense_date', to).order('id').range(a, b));
 }

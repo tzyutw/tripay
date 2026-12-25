@@ -25,6 +25,7 @@ import TripMap from '@/components/map/TripMap';
 import { placeOf } from '@/lib/map/places';
 import SettleBreakdown from '@/components/shared/SettleBreakdown';
 import ExpenseFormSheet from '@/components/ExpenseFormSheet';
+import { EXPENSE_ROW } from '@/types/database';
 import type { TripWithMembers, SettlementItem, ExpenseWithSplits } from '@/types/database';
 import Avatar from '@/components/shared/Avatar';
 
@@ -202,7 +203,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     queryFn: async () => {
       if (!tripId) return [];
       const { data, error } = await supabase
-        .from('expenses').select('*, expense_splits(*)')
+        .from('expenses').select(EXPENSE_ROW)
         .eq('trip_id', tripId).is('deleted_at', null);
       /* 🔴 實作-AF-2　這裡原本**整個把 `error` 丟掉**，讀不到就回 `[]`，
          於是結算頁拿一份空帳算出「大家剛好打平」——**讀不到卻端出關於錢的結論**。

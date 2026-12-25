@@ -19,6 +19,7 @@ import { billsBack } from '@/lib/cards';
 import StatementHeader from '@/pages/cards/StatementHeader';
 import ReadError from '@/components/shared/ReadError';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { EXPENSE_ROW } from '@/types/database';
 import type { TripWithMembers, ExpenseWithSplits } from '@/types/database';
 import ExpenseFormSheet from '@/components/ExpenseFormSheet';
 import TripFormSheet from '@/components/TripFormSheet';
@@ -206,7 +207,7 @@ export default function ExpenseListPage() {
       if (!tripId) return [];
       const { data, error } = await supabase
         .from('expenses')
-        .select('*, expense_splits(*)')
+        .select(EXPENSE_ROW)
         .abortSignal(signal)
         .eq('trip_id', tripId)
         .is('deleted_at', null)

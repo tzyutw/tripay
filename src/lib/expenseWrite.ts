@@ -9,11 +9,11 @@
  */
 import { supabase } from '@/lib/supabaseClient';
 import { newId, splitId } from '@/lib/expenseDraft';
-import type { Expense, ExpenseSplit } from '@/types/database';
+import type { Expense, ExpenseProxyItem, ExpenseSplit } from '@/types/database';
 
 export interface ExpenseWrite {
   /** 輪到這一次才算；帳單會連網路找那個月的帳單，先找再排隊的話順序就亂了 */
-  rows: () => Promise<{ row: Record<string, unknown>; splitRows: Record<string, unknown>[] }>;
+  rows: () => Promise<{ row: Record<string, unknown>; splitRows: Record<string, unknown>[]; /** 代購件。沒給＝不動 */ proxies?: Record<string, unknown>[] }>;
   /** 送出當時的表單內容，用來判斷草稿能不能清 */
   sent: string;
   /** 打開來改的時候是第幾版。有給的話，中間別人改過就不寫、丟 `ExpenseClash` */
@@ -52,7 +52,7 @@ function thisDevice(): string {
 const nextSeq = () => (lastSeq = Math.max(Date.now(), lastSeq + 1));
 
 /** 資料庫裡現在的那一筆（連分帳） */
-export type CurrentExpense = Expense & { expense_splits: ExpenseSplit[] };
+export type CurrentExpense = Expense & { expense_splits: ExpenseSplit[]; expense_proxy_items?: ExpenseProxyItem[] };
 interface Reply { status: 'saved' | 'stale' | 'conflict' | 'deleted'; seq?: number; current?: CurrentExpense }
 
 /** 沒有存：打開之後別人改過（current 是現在的樣子），或被刪掉了 */
@@ -79,10 +79,10 @@ async function apply(id: string, c: Content, create: boolean, signal: AbortSigna
   if (c === 'deleted') {
     send = p_seq => supabase.rpc('delete_expense', { ...who, p_seq }).abortSignal(signal);
   } else {
-    const { row, splitRows } = await c.rows();
+    const { row, splitRows, proxies } = await c.rows();
     if (signal.aborted) throw new Error('Failed to fetch（等太久）');
     const p_splits = splitRows.map(r => ({ ...r, id: splitId(id, r.member_id as string) }));
-    send = p_seq => supabase.rpc('save_expense', { ...who, p_seq, p_create: create, p_row: row, p_splits, ...(c.version == null ? {} : { p_version: c.version }) }).abortSignal(signal);
+    send = p_seq => supabase.rpc('save_expense', { ...who, p_seq, p_create: create, p_row: row, p_splits, ...(c.version == null ? {} : { p_version: c.version }), ...(proxies ? { p_proxies: proxies } : {}) }).abortSignal(signal);
   }
   const r = await inOrder(send);
   if (c !== 'deleted' && (r?.status === 'conflict' || r?.status === 'deleted')) throw new ExpenseClash(r.status, r.current ?? null);

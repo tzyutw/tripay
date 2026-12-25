@@ -4,6 +4,7 @@
 import type { Trip, TripMember, ExpenseWithSplits } from '@/types/database';
 import { rateColumns, rateDirection, TWD_PER_UNIT } from '@/lib/currencyTable';
 import { tripSummary, settleTrip } from '@/lib/summary';
+import { pxExpenses, pxOn } from './proxyStub';
 
 export const M = ['m0', 'm1', 'm2', 'm3'];
 
@@ -179,7 +180,7 @@ function mk(o: Record<string, unknown>): ExpenseWithSplits {
     split_fill_currency: 'TWD', individual_member_id: null, payment_label: null,
     category_emoji_manual: false, updated_by: null, card_id: null, deleted_at: null,
     created_at: new Date(2026, 0, seq).toISOString(), updated_at: '2026-03-01',
-    ...o, ...(catNone ? { category_emoji: '➕' } : {}),
+    ...o, ...(catNone ? { category_emoji: '➕' } : {}), expense_proxy_items: [],
     expense_splits: parts.map(id => ({
       id: `s${seq}-${id}`, expense_id: `e${seq}`, member_id: id, is_participating: true,
       split_amount: indiv[id] ?? null, split_amount_foreign: indivFor[id] ?? null,
@@ -352,7 +353,8 @@ const longExpenses = (): ExpenseWithSplits[] => !longLedger ? [] : [
 const longList = longExpenses();
 
 export const expenses: ExpenseWithSplits[] =
-  longLedger ? longList
+  pxOn ? [...baseExpenses, ...pxExpenses(mk, M)]
+  : longLedger ? longList
   : reopen != null ? [...reopenBase, ...reopenLater]
   : selfPending ? [...baseExpenses, selfPendingExpense()]
   : allSelf ? allSelfExpenses

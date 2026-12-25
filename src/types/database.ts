@@ -155,6 +155,8 @@ export interface ExpenseProxyItem {
   sort_order: number;
   expense_proxy_names?: { person_id: string; name: string; emoji: string; typed_by: string | null } | null;
 }
+/** 讀一筆消費時一律帶這些：少帶代購件，算出來的金額會不一樣 */
+export const EXPENSE_ROW = '*, expense_splits(*), expense_proxy_items(*, expense_proxy_names(person_id, name, emoji, typed_by))';
 export type ExpenseWithSplits = Expense & { expense_splits: ExpenseSplit[]; expense_proxy_items?: ExpenseProxyItem[] };
 
 // ── Supabase Database shape ────────────────────────────────────────────────────
