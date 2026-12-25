@@ -13,11 +13,11 @@
 begin;
 
 -- ── 1. 資料表 ────────────────────────────────────────────────────────────────
-create table public.expense_proxy_items (
+create table public.expense_proxy_items (                                            -- 成員的外鍵等整次做完才查：刪整趟行程時，成員會比這張表先刪
   id               uuid primary key,                                              -- 手機產生
   expense_id       uuid not null references public.expenses(id) on delete cascade,
-  buyer_member_id  uuid references public.trip_members(id),                       -- 誰幫的。空的＝付款人，換付款人就跟著換
-  for_member_id    uuid references public.trip_members(id),                       -- 幫同行的誰
+  buyer_member_id  uuid references public.trip_members(id) deferrable initially deferred,                       -- 誰幫的。空的＝付款人，換付款人就跟著換
+  for_member_id    uuid references public.trip_members(id) deferrable initially deferred,                       -- 幫同行的誰
   outside          boolean not null default false,                                -- 幫沒同行的人（是誰在另一張表）。兩個都沒有＝還沒填
   amount_foreign   numeric check (amount_foreign > 0),                            -- 兩個金額最多填一個；都空＝整筆（或平分剩下的），別人幫的則是還不知道
   amount_twd       numeric check (amount_twd > 0),                                -- 這趟沒有外幣時用
@@ -37,7 +37,8 @@ create table public.expense_proxy_names (
   name            text not null,
   emoji           text not null default '',
   typed_by        uuid references public.profiles(id) on delete set null,
-  buyer_member_id uuid references public.trip_members(id) on delete set null      -- 打名字的當下是誰幫的。之後別人把「誰幫的」改成自己，也看不到名字
+  buyer_member_id uuid references public.trip_members(id) on delete set null,     -- 打名字的當下是誰幫的。之後別人把「誰幫的」改成自己，也看不到名字
+  buyer_user_id   uuid references public.profiles(id) on delete set null          -- 那一位當下的帳號。之後同一位成員換別的帳號認領，也看不到
 );
 create index expense_proxy_names_buyer on public.expense_proxy_names (buyer_member_id);
 
@@ -76,20 +77,23 @@ create index proxy_payments_expense on public.proxy_payments (expense_id);
 alter table public.settlements add column carries boolean not null default false;
 
 -- ── 2. 誰看得到 ──────────────────────────────────────────────────────────────
-/* 這一位成員是不是登入的我 */
-create function public.is_my_member(p_member uuid)
-returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from trip_members m join trips t on t.id = m.trip_id
-                  where m.id = p_member and (select auth.uid()) in (m.user_id, case when m.id = t.owner_member_id then t.owner_id end));
+/* 這一位成員是哪個帳號。**已經連了帳號就只認那個帳號**：開行程的人把「我是誰」改成旅伴，也不會變成他 */
+create function public.member_account(p_member uuid)
+returns uuid language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(m.user_id, case when m.id = t.owner_member_id then t.owner_id end)
+    from trip_members m join trips t on t.id = m.trip_id where m.id = p_member;
 $$;
-/* 名字：幫他買的人看得到。欄位由政策傳進來，不回頭查 expense_proxy_names 自己 */
-create function public.can_see_proxy_name(p_item uuid, p_buyer uuid)
+/* 名字：打的人、幫他買的人看得到。欄位由政策傳進來，不回頭查 expense_proxy_names 自己。
+   打的時候幫忙買的那位還沒有帳號：之後加入的那個帳號看得到；開行程的人改「我是誰」不算 */
+create function public.can_see_proxy_name(p_item uuid, p_typed_by uuid, p_buyer uuid, p_buyer_user uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from expense_proxy_items i join expenses e on e.id = i.expense_id
-                  where i.id = p_item and coalesce(i.buyer_member_id, e.payer_member_id) = p_buyer and is_my_member(p_buyer));
+  select (select auth.uid()) is not null and (p_typed_by = (select auth.uid()) or exists (
+    select 1 from expense_proxy_items i join expenses e on e.id = i.expense_id join trip_members m on m.id = p_buyer
+     where i.id = p_item and coalesce(i.buyer_member_id, e.payer_member_id) = p_buyer and member_account(p_buyer) = (select auth.uid())
+       and coalesce(p_buyer_user, m.user_id) = (select auth.uid())));
 $$;
-revoke execute on function public.is_my_member(uuid), public.can_see_proxy_name(uuid, uuid) from public, anon;
-grant  execute on function public.is_my_member(uuid), public.can_see_proxy_name(uuid, uuid) to authenticated;
+revoke execute on function public.member_account(uuid), public.can_see_proxy_name(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+grant  execute on function public.can_see_proxy_name(uuid, uuid, uuid, uuid) to authenticated;
 
 alter table public.expense_proxy_items enable row level security;
 alter table public.expense_proxy_names enable row level security;
@@ -101,7 +105,7 @@ grant select on public.expense_proxy_items, public.expense_proxy_names, public.p
 create policy "expense_proxy_items: trip read" on public.expense_proxy_items for select to authenticated
   using (public.can_see_expense(expense_id));
 create policy "expense_proxy_names: typer or buyer read" on public.expense_proxy_names for select to authenticated
-  using (typed_by = (select auth.uid()) or public.can_see_proxy_name(item_id, buyer_member_id));
+  using (public.can_see_proxy_name(item_id, typed_by, buyer_member_id, buyer_user_id));
 -- 跟日常綁在一起的那一次，轉帳的另一位也看得到裡面有哪幾筆（套用 household_settlements 自己的政策）
 create policy "proxy_settlements: involved read" on public.proxy_settlements for select to authenticated
   using (user_id = (select auth.uid()) or exists (select 1 from public.household_settlements s where s.id = household_settlement_id));
@@ -154,7 +158,7 @@ create function public.expense_proxy_json(p_expense uuid)
 returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce(jsonb_agg(to_jsonb(i) || jsonb_build_object('expense_proxy_names',
            (select jsonb_build_object('person_id', n.person_id, 'name', n.name, 'emoji', n.emoji, 'typed_by', n.typed_by) from expense_proxy_names n
-             where n.item_id = i.id and (n.typed_by = (select auth.uid()) or can_see_proxy_name(i.id, n.buyer_member_id))))
+             where n.item_id = i.id and can_see_proxy_name(i.id, n.typed_by, n.buyer_member_id, n.buyer_user_id)))
          order by i.sort_order, i.id), '[]'::jsonb)
     from expense_proxy_items i where i.expense_id = p_expense;
 $$;
@@ -174,7 +178,7 @@ $$;
 
 create function public.write_proxy_items(p_expense uuid, p_proxies jsonb)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
-declare v jsonb; k int; i expense_proxy_items; n expense_proxy_names; v_uid uuid := (select auth.uid()); v_person uuid; v_buyer uuid; p people;
+declare v jsonb; k int; i expense_proxy_items; n expense_proxy_names; v_uid uuid := (select auth.uid()); v_person uuid; v_buyer uuid; v_acct uuid; v_sees boolean; p people;
 begin
   if jsonb_typeof(p_proxies) is distinct from 'array' or jsonb_array_length(p_proxies) > 50 then raise exception 'bad_proxies' using errcode = '22023'; end if;
   if (select count(*) <> count(distinct (x->>'id')::uuid) from jsonb_array_elements(p_proxies) x)
@@ -183,6 +187,9 @@ begin
   delete from expense_proxy_items o where o.expense_id = p_expense
      and not exists (select 1 from jsonb_array_elements(p_proxies) x where (x->>'id')::uuid = o.id);
   for v, k in select x.v, (x.ord - 1)::int from jsonb_array_elements(p_proxies) with ordinality x(v, ord) loop
+    /* 誰看得到名字，要在動這一件之前判斷 */
+    n := null; select * into n from expense_proxy_names where item_id = (v->>'id')::uuid;
+    v_sees := n.item_id is not null and can_see_proxy_name(n.item_id, n.typed_by, n.buyer_member_id, n.buyer_user_id);
     i := jsonb_populate_record(null::expense_proxy_items, v); v_person := (v->>'person_id')::uuid;
     i.outside := coalesce(i.outside, false);
     if (v_person is not null and not i.outside) or (i.outside and i.for_member_id is not null) then raise exception 'bad_proxies' using errcode = '22023'; end if;
@@ -192,21 +199,21 @@ begin
         amount_foreign = excluded.amount_foreign, amount_twd = excluded.amount_twd, cash = excluded.cash, sort_order = excluded.sort_order
       where (o.buyer_member_id, o.for_member_id, o.outside, o.amount_foreign, o.amount_twd, o.cash, o.sort_order)
         is distinct from (excluded.buyer_member_id, excluded.for_member_id, excluded.outside, excluded.amount_foreign, excluded.amount_twd, excluded.cash, excluded.sort_order);
-    n := null; select * into n from expense_proxy_names where item_id = i.id;
     if not i.outside then delete from expense_proxy_names where item_id = i.id; continue; end if;
     if v_person is null then
       if n.item_id is null then raise exception 'proxy_name' using errcode = '22023'; end if;
       continue;                                                     -- 看不到名字的人改了別的欄位：名字、誰看得到都不動
     end if;
     select coalesce(i.buyer_member_id, e.payer_member_id) into v_buyer from expenses e where e.id = p_expense;
-    if n.person_id = v_person and (n.typed_by = v_uid or is_my_member(n.buyer_member_id)) then
-      update expense_proxy_names set buyer_member_id = v_buyer where item_id = i.id and buyer_member_id is distinct from v_buyer;
+    v_acct := member_account(v_buyer);
+    if n.person_id = v_person and v_sees then
+      update expense_proxy_names set buyer_member_id = v_buyer, buyer_user_id = v_acct where item_id = i.id and buyer_member_id is distinct from v_buyer;
       continue;
     end if;
     select * into p from people where id = v_person and owner_id = v_uid;          -- 只能挑自己通訊錄的人
     if not found then raise exception 'proxy_person' using errcode = '22023'; end if;
-    insert into expense_proxy_names (item_id, person_id, name, emoji, typed_by, buyer_member_id) values (i.id, p.id, p.name, p.emoji, v_uid, v_buyer)
-      on conflict (item_id) do update set person_id = excluded.person_id, name = excluded.name, emoji = excluded.emoji, typed_by = excluded.typed_by, buyer_member_id = excluded.buyer_member_id;
+    insert into expense_proxy_names (item_id, person_id, name, emoji, typed_by, buyer_member_id, buyer_user_id) values (i.id, p.id, p.name, p.emoji, v_uid, v_buyer, v_acct)
+      on conflict (item_id) do update set person_id = excluded.person_id, name = excluded.name, emoji = excluded.emoji, typed_by = excluded.typed_by, buyer_member_id = excluded.buyer_member_id, buyer_user_id = excluded.buyer_user_id;
   end loop;
 end $$;
 
@@ -219,7 +226,7 @@ begin
   if not found then return; end if;
   select * into e from expenses where id = p_expense;
   if not exists (select 1 from trips where id = e.trip_id and kind = 'trip') or e.is_sponsor or e.settled_on_spot or e.payer_member_id is null
-     or e.expense_type = 'personal' or (e.expense_type = 'individual' and e.individual_member_id is null) then
+     or e.expense_type <> 'shared' then
     raise exception 'proxy_conflict' using errcode = '22023'; end if;
   if exists (select 1 from expense_proxy_items i cross join lateral (values (i.buyer_member_id), (i.for_member_id)) x(id)
               where i.expense_id = p_expense and x.id is not null and not exists (select 1 from trip_members m where m.id = x.id and m.trip_id = e.trip_id)) then
@@ -372,10 +379,10 @@ returns table (person_id uuid, name text, emoji text, member_id uuid, expense_id
 language sql stable security definer set search_path = public, pg_temp as $$
   with me as (select (select auth.uid()) as uid), mine as (
     select n.person_id, i.expense_id, sum(s.twd)::int as share, sum(s.frn) as frn, max(n.name) as name, max(n.emoji) as emoji
-      from me join trip_members m on true join trips t on t.id = m.trip_id and t.kind = 'trip' and me.uid in (m.user_id, case when m.id = t.owner_member_id then t.owner_id end)
+      from me join trip_members m on true join trips t on t.id = m.trip_id and t.kind = 'trip' and me.uid = coalesce(m.user_id, case when m.id = t.owner_member_id then t.owner_id end)
       join expenses e on e.trip_id = t.id and e.deleted_at is null
       join expense_proxy_items i on i.expense_id = e.id and i.outside and not i.cash and coalesce(i.buyer_member_id, e.payer_member_id) = m.id
-      join expense_proxy_names n on n.item_id = i.id and (n.typed_by = me.uid or n.buyer_member_id = m.id)
+      join expense_proxy_names n on n.item_id = i.id and (n.typed_by = me.uid or (n.buyer_member_id = m.id and coalesce(n.buyer_user_id, m.user_id) = me.uid))
       join lateral proxy_shares(e.id) s on s.item_id = i.id
      group by n.person_id, i.expense_id
   ), paid as (
@@ -624,6 +631,39 @@ begin
   return true;
 end $$;
 
+create or replace function public.undo_household_settlement(p_settlement uuid)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_n int; v_items int;
+begin
+  -- 051：先鎖行程，順序跟刪行程一樣，同時按才不會互卡
+  perform 1 from trips where id in (select trip_id from household_settlement_trips where settlement_id = p_settlement) order by id for update;
+  perform 1 from household_settlements where id = p_settlement
+     and my_household_member_id() in (from_member_id, to_member_id) for update;
+  if not found then raise exception 'not yours' using errcode = '42501'; end if;
+  -- 旅遊和副卡（051）：拿掉這次付的。兩個人在這一趟都沒有別次了，行程那邊就變回還沒付清
+  -- 060：後面又補過代購（只算差額）的那一趟不變回還沒：差額已經把它扣掉了，整段留在日常這邊算
+  with gone as (delete from household_settlement_trips where settlement_id = p_settlement returning *)
+  update settlement_items i set is_cleared = false, cleared_at = null, via_household = false
+    from gone g, settlements s
+   where s.trip_id = g.trip_id and i.settlement_id = s.id and i.via_household
+     and not coalesce((select x.carries from settlements x where x.trip_id = g.trip_id and x.status = 'confirmed' order by x.created_at desc, x.id desc limit 1), false)
+     and i.from_member_id in (g.from_member_id, g.to_member_id) and i.to_member_id in (g.from_member_id, g.to_member_id)
+     and not exists (select 1 from household_settlement_trips h where h.trip_id = g.trip_id and h.settlement_id <> p_settlement
+                      and h.from_member_id in (g.from_member_id, g.to_member_id) and h.to_member_id in (g.from_member_id, g.to_member_id));
+  -- 先鎖帳再動分攤，順序跟記帳一樣，兩邊同時按才不會互卡
+  perform 1 from household_entries where id in (select entry_id from household_settlement_items where settlement_id = p_settlement)
+    order by id for update;
+  select count(*) into v_items from household_settlement_items where settlement_id = p_settlement;
+  update household_shares s set repaid = s.repaid - i.repaid, waived = s.waived - i.waived
+    from household_settlement_items i
+   where i.settlement_id = p_settlement and s.entry_id = i.entry_id and s.member_id = i.member_id;
+  get diagnostics v_n = row_count;
+  if v_n <> v_items then raise exception 'undo mismatch' using errcode = 'HH003'; end if;
+  update household_entries e set updated_at = clock_timestamp(), updated_by = auth.uid()
+    from household_settlement_items i where i.settlement_id = p_settlement and e.id = i.entry_id;
+  delete from household_settlements where id = p_settlement;
+end $$;
+
 create or replace function public.household_trip_state(p_trip uuid, p_a uuid, p_b uuid)
 returns table (settled_at timestamptz, times int, amount int, paid int, owed int)
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -660,8 +700,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select (select settled_at from cur), h.n, z.v, z.before + h.v,
          case when not exists (select 1 from cur) then null
               when (select carries from cur) then                  -- 060
-                case when h.n > 0 then (case when z.ticked and not coalesce((select it.via from it join cur on cur.id = it.id), true) then 0 else z.v end) + c.via - h.v
-                     when z.ticked then 0 else z.v end
+                (case when z.ticked and not coalesce((select it.via from it join cur on cur.id = it.id), true) then 0 else z.v end) + c.via - h.v
               when h.n > 0 then z.v - z.before - h.v          -- 結過的，差額歸日常管
               when not exists (select 1 from it join cur on cur.id = it.id) then -z.before     -- 這次沒有他們的帳了，之前付的要還
               when z.ticked then 0                            -- 行程裡標過付清，或兩個人之間本來就沒有

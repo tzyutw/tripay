@@ -110,7 +110,8 @@ export function paidBefore(past: PastSettlement[]): Paid[] {
 }
 
 /** 這次要不要只算差額。只有跟代購有關的行程才這樣；沒有代購的照舊，重新計算就是全額 */
-export function carriedPaid(hasProxy: boolean, past: PastSettlement[]): Paid[] {
+export function usesCarry(hasProxy: boolean, past: PastSettlement[]): boolean {
   const last = [...past].sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0];
-  return hasProxy || last?.carries ? paidBefore(past) : [];
+  return hasProxy || Boolean(last?.carries);
 }
+export const carriedPaid = (hasProxy: boolean, past: PastSettlement[]): Paid[] => usesCarry(hasProxy, past) ? paidBefore(past) : [];

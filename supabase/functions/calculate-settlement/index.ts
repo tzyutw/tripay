@@ -21,7 +21,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/helpers.ts";
 import { canSettle, type TripDbStatus } from "../_shared/trip-status.ts";
-import { carriedPaid, type PastSettlement, type ProxyItem } from "../_shared/proxy.ts";
+import { paidBefore, usesCarry, type PastSettlement, type ProxyItem } from "../_shared/proxy.ts";
 import { runSettlement, type Member, type Expense, type Split } from "../_shared/settlement-engine.ts";
 
 // ─── Handler ──────────────────────────────────────────────────────────────────
@@ -121,7 +121,9 @@ serve(async (req) => {
     if (pastRes.error) throw pastRes.error;
     const proxies = (proxyRes.data ?? []) as unknown as (ProxyItem & { expense_id: string })[];
     for (const exp of expenses) exp.proxies = proxies.filter((p) => p.expense_id === exp.id);
-    const paid = carriedPaid(proxies.length > 0, (pastRes.data ?? []) as PastSettlement[]);
+    const past = (pastRes.data ?? []) as PastSettlement[];
+    const carries = usesCarry(proxies.length > 0, past);     // 付清過的剛好抵成 0 也要記著：這次是照差額算的
+    const paid = carries ? paidBefore(past) : [];
 
     /* CR Issue #6 原本在這裡：shared 零參與人 → 整趟回 422。
        R-10（2026-11 產品負責人拍板）推翻：0 人的舊資料**整筆算付款人自己的**，
@@ -160,7 +162,7 @@ serve(async (req) => {
     // 建立新 settlement（draft，等待使用者確認）
     const { data: settlement, error: settlErr } = await admin
       .from("settlements")
-      .insert({ trip_id, created_by: user.id, status: "draft", carries: paid.length > 0 })
+      .insert({ trip_id, created_by: user.id, status: "draft", carries })
       .select()
       .single();
 

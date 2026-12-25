@@ -268,6 +268,36 @@ begin
   end loop;
   return true;
 end $$;
+create or replace function public.undo_household_settlement(p_settlement uuid)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_n int; v_items int;
+begin
+  -- 051：先鎖行程，順序跟刪行程一樣，同時按才不會互卡
+  perform 1 from trips where id in (select trip_id from household_settlement_trips where settlement_id = p_settlement) order by id for update;
+  perform 1 from household_settlements where id = p_settlement
+     and my_household_member_id() in (from_member_id, to_member_id) for update;
+  if not found then raise exception 'not yours' using errcode = '42501'; end if;
+  -- 旅遊和副卡（051）：拿掉這次付的。兩個人在這一趟都沒有別次了，行程那邊就變回還沒付清
+  with gone as (delete from household_settlement_trips where settlement_id = p_settlement returning *)
+  update settlement_items i set is_cleared = false, cleared_at = null, via_household = false
+    from gone g, settlements s
+   where s.trip_id = g.trip_id and i.settlement_id = s.id and i.via_household
+     and i.from_member_id in (g.from_member_id, g.to_member_id) and i.to_member_id in (g.from_member_id, g.to_member_id)
+     and not exists (select 1 from household_settlement_trips h where h.trip_id = g.trip_id and h.settlement_id <> p_settlement
+                      and h.from_member_id in (g.from_member_id, g.to_member_id) and h.to_member_id in (g.from_member_id, g.to_member_id));
+  -- 先鎖帳再動分攤，順序跟記帳一樣，兩邊同時按才不會互卡
+  perform 1 from household_entries where id in (select entry_id from household_settlement_items where settlement_id = p_settlement)
+    order by id for update;
+  select count(*) into v_items from household_settlement_items where settlement_id = p_settlement;
+  update household_shares s set repaid = s.repaid - i.repaid, waived = s.waived - i.waived
+    from household_settlement_items i
+   where i.settlement_id = p_settlement and s.entry_id = i.entry_id and s.member_id = i.member_id;
+  get diagnostics v_n = row_count;
+  if v_n <> v_items then raise exception 'undo mismatch' using errcode = 'HH003'; end if;
+  update household_entries e set updated_at = clock_timestamp(), updated_by = auth.uid()
+    from household_settlement_items i where i.settlement_id = p_settlement and e.id = i.entry_id;
+  delete from household_settlements where id = p_settlement;
+end $$;
 create or replace function public.household_trip_state(p_trip uuid, p_a uuid, p_b uuid)
 returns table (settled_at timestamptz, times int, amount int, paid int, owed int)
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -403,6 +433,6 @@ drop function public.my_proxy_dues(), public.settle_proxy(uuid, int, date, jsonb
   public.take_proxies(uuid, uuid, date, jsonb, uuid, uuid), public.proxy_dues();
 drop table public.proxy_payments, public.proxy_settlements, public.expense_proxy_names, public.expense_proxy_items;
 drop function public.audit_proxy_item(), public.check_proxy_items(uuid), public.write_proxy_items(uuid, jsonb), public.proxy_items_same(uuid, jsonb),
-  public.expense_proxy_json(uuid), public.proxy_shares(uuid), public.can_see_proxy_name(uuid, uuid), public.is_my_member(uuid);
+  public.expense_proxy_json(uuid), public.proxy_shares(uuid), public.can_see_proxy_name(uuid, uuid, uuid, uuid), public.member_account(uuid);
 alter table public.settlements drop column carries;
 commit;
