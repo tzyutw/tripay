@@ -170,3 +170,8 @@ _驗收案例.md
 src/lib/self.ts
 src/lib/self.test.ts
 實作_備註與說明測試.cjs
+
+# 後台日常帳、付清紀錄（2026-12-25）
+supabase/migrations/052_admin_household.sql
+supabase/rollback/052.sql
+supabase/tests/052_admin_household_test.sql
