@@ -9,6 +9,8 @@
  * 兩者本來就分開：這裡要畫出「還沒填完」的樣子，引擎只認填完的。
  */
 import type { Trip, TripMember, ExpenseWithSplits } from '@/types/database';
+import { splitProxies, carriedPaid, type PastSettlement, type Paid, type ProxySplit } from '@/lib/proxy';
+import type { ExpenseProxyItem } from '@/types/database';
 import type { SharedExpense, SharedCalc, SharedSummary, SharedTrip, SelfPaidBucket } from '@/components/shared/types';
 
 /** 這趟的現金匯率：1 外幣 = rate 台幣。兩欄任一沒填就是 null（換算不了） */
@@ -37,6 +39,10 @@ export interface ExpenseCalc extends SharedCalc {
   unsettled: boolean;
   /** 這一筆產生的債權債務：參與者欠付款人 */
   debts: { from: string; to: string; amount: number }[];
+  /** 代購怎麼拆的。沒有代購件是 null。`shares` 已經包含代購 */
+  proxy: ProxySplit<ExpenseProxyItem> | null;
+  /** 各人名下「幫沒同行的人買的」：要還給付款人，但不算這趟的花費 */
+  outside: Record<string, number>;
 }
 
 /** 參與這一筆的成員 id（照成員順序，不照 split 的建立順序）
@@ -62,6 +68,17 @@ function partsOf(e: ExpenseWithSplits, members: TripMember[]): string[] {
 function addRemainder(shares: Record<string, number | null>, payer: string, diff: number) {
   if (payer in shares) shares[payer] = (shares[payer] as number) + diff;
   else if (diff !== 0) shares[payer] = diff;
+}
+
+/** 有代購件才拆。各自金額、贊助、「自己的」不會有代購（資料庫也擋） */
+function proxyOf(e: ExpenseWithSplits, twd: number | null): ProxySplit<ExpenseProxyItem> | null {
+  const items = e.expense_proxy_items ?? [];
+  if (!items.length || e.expense_type !== 'shared' || !e.payer_member_id) return null;
+  return splitProxies({ payer: e.payer_member_id, foreign: e.foreign_amount, twd }, [...items].sort((a, b) => a.sort_order - b.sort_order));
+}
+/** 有代購時這一筆跟誰有關：分剩下的那幾位（沒有剩下的就不算），加上每一件算誰的 */
+function partsWith(e: ExpenseWithSplits, rest: string[], px: ProxySplit): string[] {
+  return [...new Set([...(px.whole ? [] : rest), ...px.parts.filter(p => !p.unknown).map(p => p.who)])];
 }
 
 /** 規格 §1 §2 §3。移植自原型 calc()。 */
@@ -113,6 +130,7 @@ export function calc(
 
   const valInCur: Record<string, number | null> = {};
   const shares: Record<string, number | null> = {};
+  const outside: Record<string, number> = {}, px = proxyOf(e, twdTotal);
   if (isEach) {
     const base = fillsAreForeign ? forTotalEff : twdTotal;      // #20-4 基準跟著填寫幣別
     if (base != null && !noAutoReason) {
@@ -146,6 +164,19 @@ export function calc(
       const sum = parts.reduce((a, id) => a + (shares[id] as number), 0);
       addRemainder(shares, e.payer_member_id, twdTotal! - sum);
     }
+  } else if (px) {
+    /* 代購：逐件算到該付的人頭上，剩下的照原本的分法，零頭歸付款人。跟結算引擎同一支 `splitProxies` */
+    for (const id of partsWith(e, parts, px)) { shares[id] = px.rest == null ? null : 0; valInCur[id] = null; }
+    if (px.rest != null) {
+      const per = px.whole ? 0 : Math.round(px.rest / parts.length);
+      if (!px.whole) for (const id of parts) shares[id] = per;
+      addRemainder(shares, e.payer_member_id, px.rest - (px.whole ? 0 : per * parts.length));
+      for (const p of px.parts) if (p.twd) {
+        shares[p.who] = (shares[p.who] ?? 0) + p.twd;
+        if (p.item.outside) outside[p.who] = (outside[p.who] ?? 0) + p.twd;
+      }
+      for (const id of Object.keys(shares)) valInCur[id] = shares[id];
+    }
   } else if (!twdPending && parts.length) {
     const per = Math.round(twdTotal! / parts.length);
     for (const id of parts) { shares[id] = per; valInCur[id] = per; }
@@ -161,17 +192,18 @@ export function calc(
   if (isEach && blanks.length >= 2 && !noAutoReason) for (const id of blanks) estimated[id] = true;
   const unsettled = twdPending || (isEach && blanks.length >= 2);
 
-  const debts = parts
+  const debts = (px ? Object.keys(shares) : parts)
     .filter(id => id !== e.payer_member_id && shares[id])
     .map(id => ({ from: id, to: e.payer_member_id as string, amount: shares[id] as number }));
 
   return { rate, twdTotal: twdTotal ?? 0, twdPending, twdFromRate, needRateLink, isEach,
            blanks, forTotalEff, forTotalAuto, noAutoReason, fillsAreForeign,
-           valInCur, shares, estimated, unsettled, debts };
+           valInCur, shares, estimated, unsettled, debts, proxy: px, outside };
 }
 
 /** 一列消費換成共用元件的形狀 */
 export function toSharedExpense(e: ExpenseWithSplits, members: TripMember[]): SharedExpense {
+  const px = proxyOf(e, e.twd_amount);
   return {
     id: e.id,
     title: e.title,
@@ -181,7 +213,8 @@ export function toSharedExpense(e: ExpenseWithSplits, members: TripMember[]): Sh
     payer: e.payer_member_id,
     type: e.individual_member_id ? 'single'
         : e.expense_type === 'individual' ? 'individual' : 'shared',
-    parts: e.individual_member_id ? [e.individual_member_id] : partsOf(e, members),
+    parts: px ? partsWith(e, partsOf(e, members), px)
+      : e.individual_member_id ? [e.individual_member_id] : partsOf(e, members),
     onSpot: e.settled_on_spot,
     sponsor: e.is_sponsor,
     /* production 有 128 筆歷史消費是 `personal`（四趟舊行程的個人購物）。
@@ -208,6 +241,8 @@ export function toSharedExpense(e: ExpenseWithSplits, members: TripMember[]): Sh
  */
 export function isSelfPaid(row: ExpenseWithSplits, se: SharedExpense): boolean {
   if (row.expense_type === 'personal') return true;
+  /* 有代購的不收起來：金額還沒填、幫誰還沒填都要看得到 */
+  if (row.expense_proxy_items?.length) return false;
   const parts = se.parts ?? [];
   return parts.length === 1 && parts[0] === row.payer_member_id;
 }
@@ -245,7 +280,7 @@ export function tripSummary(
   let forTotalRaw = 0, forTotalBackTwd = 0, forTotalHasRaw = false;
   const per: Record<string, number> = {}, approx: Record<string, boolean> = {};
   for (const m of members) { per[m.id] = 0; approx[m.id] = false; }
-  let sponsorAdj = 0;
+  let sponsorAdj = 0, outsideTotal = 0;
 
   const calcCache = new Map<string, ExpenseCalc>();
   const unsettledList: { e: SharedExpense; c: ExpenseCalc }[] = [];
@@ -279,13 +314,17 @@ export function tripSummary(
 
     /* 總花費排除贊助（負額），否則把總支出灌低；當場就清了仍計入（確實花了） */
     if (!c.twdPending && (!row.is_sponsor || isBill)) {
-      total += c.twdTotal;
-      if (c.forTotalEff != null && !c.forTotalAuto) { forTotalRaw += c.forTotalEff; forTotalHasRaw = true; }
-      else forTotalBackTwd += c.twdTotal;
+      /* 幫沒同行的人買的不是這趟的花費 */
+      const out = c.proxy?.outsideTwd ?? 0;
+      total += c.twdTotal - out; outsideTotal += out;
+      if (c.forTotalEff != null && !c.forTotalAuto) {
+        forTotalRaw += c.forTotalEff - (c.proxy?.parts.reduce((a, p) => a + (p.item.outside ? p.frn ?? 0 : 0), 0) ?? 0);
+        forTotalHasRaw = true;
+      } else forTotalBackTwd += c.twdTotal - out;
     }
     for (const id of se.parts ?? []) {
       const s = c.shares[id];
-      if (s != null) per[id] = (per[id] ?? 0) + s;
+      if (s != null) per[id] = (per[id] ?? 0) + s - (c.outside[id] ?? 0);
       if (c.twdPending || c.estimated[id]) approx[id] = true;     // §5.1 (a)(b)
     }
     /* 付款人沒參與、但承擔了零頭／差額：那一份不在 parts 裡，要另外加，
@@ -306,7 +345,7 @@ export function tripSummary(
   }
 
   return {
-    t, list, readonly, total, per, approx, unsettledList, onlyShared, self, sponsorAdj,
+    t, list, readonly, total, per, approx, unsettledList, onlyShared, self, sponsorAdj, outsideTotal,
     forTotalRaw, forTotalBackTwd, forTotalHasRaw,
     calcOf: (e: SharedExpense) => calcCache.get(e.id) ?? {
       twdTotal: 0, twdPending: true, estimated: {}, forTotalEff: null, forTotalAuto: false,
@@ -329,7 +368,9 @@ export function settleTrip(
   S: ReturnType<typeof tripSummary>,
   expenses: ExpenseWithSplits[],
   trip: Trip & { trip_members: TripMember[] },
-): { net: Record<string, number>; tx: Tx[] } {
+  /** 之前確認過的結算。有代購的行程，已經付清的這次不再要一次（跟結算引擎同一支 `carriedPaid`） */
+  past: PastSettlement[] = [],
+): { net: Record<string, number>; tx: Tx[]; paid: Paid[] } {
   const members = [...trip.trip_members].sort((a, b) => a.sort_order - b.sort_order);
   const net: Record<string, number> = {};
   for (const m of members) net[m.id] = 0;
@@ -340,6 +381,9 @@ export function settleTrip(
     if (c.twdPending) continue;                      // 待填的筆跳過，不影響整趟
     for (const d of c.debts) { net[d.from] -= d.amount; net[d.to] += d.amount; }
   }
+
+  const paid = carriedPaid(expenses.some(e => e.expense_proxy_items?.length), past);
+  for (const p of paid) if (p.from in net && p.to in net) { net[p.from] += p.amount; net[p.to] -= p.amount; }
 
   const tx: Tx[] = [];
   if (trip.settlement_mode === 'hub' && trip.hub_member_id) {
@@ -366,7 +410,7 @@ export function settleTrip(
     }
   }
   void S;
-  return { net, tx };
+  return { net, tx, paid };
 }
 
 /** 代墊比例：誰先付了最多、佔幾成。S-05-31 的引導條件用它。 */

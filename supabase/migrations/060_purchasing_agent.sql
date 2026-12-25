@@ -644,12 +644,15 @@ language sql stable security definer set search_path = public, pg_temp as $$
     -- 更早那次結算在行程裡標過付清：標的時候那一筆就是全部付完，所以只看最近一次，不能每次相加
     select it.v from it, h where it.ticked and (not it.via or h.n = 0)
        and it.created_at < coalesce((select created_at from cur), 'infinity') order by it.created_at desc limit 1
+  ), b as (
+    -- 060：最近一次「全額算」而且付清的那次。之後的都是差額，要從它開始加
+    select it.* from it join settlements s on s.id = it.id, cur where it.ticked and not s.carries and it.created_at < cur.created_at order by it.created_at desc limit 1
   ), c as (
-    -- 060：這次結算只算差額（carries）。前面那幾次裡在日常一起結的，那一次說的金額要加回來，再扣日常真的付了多少；
-    -- 在行程裡標過付清的，算差額時已經扣掉了，這裡不再出現
-    select coalesce(sum(it.v), 0)::int as via from it, cur where cur.carries and it.ticked and it.via and it.created_at < cur.created_at
-       and not exists (select 1 from it x join settlements s on s.id = x.id
-                        where x.ticked and not s.carries and x.created_at > it.created_at and x.created_at < cur.created_at)
+    -- 060：這次結算只算差額（carries）。前面在日常一起結的，那一次說的金額要加回來，再扣日常真的付了多少；
+    -- 在行程裡標過付清的，算差額時已經扣掉了，這裡不再出現。全額那次在日常結的時候，已經扣過更早在行程裡付的
+    select coalesce((select sum(it.v) from it, cur where it.ticked and it.via and it.created_at < cur.created_at
+                        and it.created_at >= coalesce((select created_at from b), '-infinity')), 0)::int
+         - coalesce((select it.v from it, b where b.via and it.ticked and not it.via and it.created_at < b.created_at order by it.created_at desc limit 1), 0) as via
   ), z as (
     select coalesce((select it.v from it join cur on cur.id = it.id), 0) as v,
            coalesce((select it.ticked from it join cur on cur.id = it.id), true) as ticked, coalesce((select v from o), 0) as before

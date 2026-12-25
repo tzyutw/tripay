@@ -128,4 +128,44 @@ again(); const s2 = st([[m2, m1, 210]], true); ok('只算差額的那一次：�
 again(); st([[m1, m2, 50]], true); ok('又改，這次甲要還 50', state(), '0/-50');
 again(); st([], true); ok('改回來：沒有差額', state(), '0/0');
 
+again(); run(A, 'select ensure_household()');
+const mei = sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${A}' and m.person_id='${id(12)}'`);
+const q1 = st([[m2, m1, 1000]], false), H2 = next(), viaHome = (l, r, nid) => `select settle_household('${mei}',${r},'2026-12-22','[]'::jsonb,'${nid}',${J([{ trip_id: T, left: l, repaid: r }])})`;
+ok('全額 1,000（沒有扣前面的）', sql(`select amount::int from settlement_items where settlement_id='${q1}'`), '1000');
+const o1 = Number(state().split('/')[1]); run(A, viaHome(o1, o1 - 100, H2)); ok('在日常先付一部分，還差 100', state(), '1/100');
+again(); st([[m2, m1, 210]], true); ok('之後補代購只轉差額 210：加上日常還差的 100', state(), '1/310');
+run(A, viaHome(310, 310, next())); ok('一起付掉', state(), '2/0');
+
+{ /* 另一趟，從頭走：行程裡付清 1,000 → 改帳重算全額 1,210、在日常付差的 210 → 才補代購，總共 1,420 */
+  const T3 = id(300), [n1, n2] = [id(301), id(302)];
+  run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${T3}','${A}','ZZ釜山','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
+  run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${n1}','${T3}','甲',0,'${id(11)}'),('${n2}','${T3}','小美',1,'${id(12)}') returning id`);
+  run(A, `update trips set owner_member_id='${n1}' where id='${T3}' returning id`);
+  const go = (v, carries) => { const x = next(); sql(`update trips set status='active' where id='${T3}'; insert into settlements(id,trip_id,created_by,created_at,carries) values ('${x}','${T3}','${A}',clock_timestamp(),${carries}); insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${x}','${n2}','${n1}',${v});`); run(A, `select confirm_settlement('${x}','${A}')`); return x; };
+  const owed = () => Number(sql(`select owed from household_trip_state('${T3}','${n1}','${n2}')`)), home = v => run(A, viaHome(v, v, next()).replaceAll(T, T3)), got = [];
+  clear(go(1000, false)); got.push(owed()); go(1210, false); got.push(owed()); home(210); got.push(owed()); go(210, true); got.push(owed()); home(210); got.push(owed()); go(90, true); got.push(owed());
+  ok('行程付 1,000、日常付 210、補代購 210、再補 90：每次都只剩新的那一段', got, [0, 210, 0, 210, 0, 90]);
+}
+
+console.log('— 資料庫和前端算的一樣');
+const out = require('path').join(require('os').tmpdir(), `tz_proxy_${process.pid}.cjs`);
+require('esbuild').buildSync({ entryPoints: [require('path').join(__dirname, '../functions/_shared/proxy.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out });
+const { splitProxies } = require(out); require('fs').unlinkSync(out);
+{
+  let z = 11; const R = k => (z = (z * 1103515245 + 12345) % 2147483648) % k, js = [], ins = [];
+  for (let i = 0; i < 400; i++) {
+    const e = id(50000 + i), inTwd = !R(4), dec = R(3) ? 1 : 100, t = R(8) ? (100 + R(500000)) / (R(5) ? 1 : 10) : null, f = inTwd ? null : (100 * dec + R(90000)) / dec, base = inTwd ? t : f;
+    let room = base ?? 0; if (inTwd && t == null) continue;
+    const L = Array.from({ length: 1 + R(4) }, (_, x) => { let a = R(3) ? Math.floor(room * R(100)) / 100 : null; if (inTwd && a) a = Math.floor(a); if (!a) a = null; else room -= a;
+      return { id: id(60000 + i * 10 + x), buyer_member_id: R(2) ? [m1, m2, m3][R(3)] : null, for_member_id: null, outside: false, amount_foreign: inTwd ? null : a, amount_twd: inTwd ? a : null, cash: false }; });
+    ins.push(`insert into expenses(id,trip_id,payer_member_id,title,expense_date,twd_amount,twd_pending,foreign_amount,payment_method,created_by) values ('${e}','${T}','${m1}','ZZ','2026-12-02',${t},${t == null},${f},'cash','${A}');`,
+      ...L.map(q => `insert into expense_proxy_items(id,expense_id,buyer_member_id,amount_foreign,amount_twd) values ('${q.id}','${e}',${q.buyer_member_id ? `'${q.buyer_member_id}'` : 'null'},${q.amount_foreign},${q.amount_twd});`));
+    for (const r of splitProxies({ payer: m1, foreign: f, twd: t }, L).parts) js.push([r.item.id, r.unknown, r.twd, r.frn == null ? null : Math.round(r.frn * 100) / 100]);
+  }
+  sql(ins.join('\n'));
+  const db = JSON.parse(sql(`select jsonb_agg(jsonb_build_array(s.item_id, s.unknown, s.twd, round(s.frn,2)) order by s.item_id) from expenses e cross join lateral proxy_shares(e.id) s where e.id >= '${id(50000)}' and e.id < '${id(60000)}'`));
+  const J2 = new Map(js.map(x => [x[0], x])), diff = db.filter(x => { const y = J2.get(x[0]); return !y || y[1] !== x[1] || y[2] !== x[2] || Math.abs((y[3] ?? 0) - (x[3] ?? 0)) > 0.011; });
+  ok(`隨機 ${js.length} 件逐件比：0 件不一樣`, [db.length, diff.slice(0, 3)], [js.length, []]);
+}
+
 console.log(`${n - bad}/${n} 通過`); process.exit(bad ? 1 : 0);
