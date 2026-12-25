@@ -349,6 +349,7 @@ export const surelyDifferent = (a: Payer, b: Payer) => {
   if (a.me && b.me) return false;
   return a.me !== undefined && b.me !== undefined && a.me !== b.me || Boolean(a.person && b.person);
 };
+export interface Candidate { id?: string; payer?: Payer; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
 /** 確定是別人付的就不是同一筆，不拿來問：兩邊各算各的才對，選了「不用再記」反而少算 */
 export const maybeSame = (by: Payer, L: Candidate[]) => L.filter(c => !(c.payer && surelyDifferent(by, c.payer)));
 const DAY = 86_400_000;
