@@ -25,7 +25,7 @@ export const needsLook = (s: ImportSection, r: ImportRow) =>
 
 /** 這份帳單是哪張主卡的。認得出末四碼就用它；認不出來回空字串，要問。
  *  只登記一張主卡也要問：家人的主卡帳單也會在這支手機上匯入，猜錯的話家人的附卡消費會變成要還你。
- *  問過一次、記進去之後附卡的末四碼就登記了，下個月不再問 */
+ *  問過一次、記進去之後附卡的末四碼就登記了，下個月認得就不再問；帳單上沒有末四碼的每次都要問 */
 export function guessPrimary(ev: Ev[], cards: Card[], hint: string | null): string {
   const codes = ev.flatMap(e => e.t === 'row' && e.last4 ? [e.last4] : []);
   const hit = codes.map(c => cards.find(x => x.last4 === c)).find(Boolean);
