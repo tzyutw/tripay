@@ -39,6 +39,9 @@ describe('別人記的同一筆', () => {
     const o = { twd_amount: null, expense_type: 'individual', split_fill_currency: 'FOR',
       expense_splits: ['a', 'b'].map(member_id => ({ member_id, is_participating: true, split_amount: null, split_amount_foreign: 6000 })) };
     expect(run(o, [], A(12000, null))).toBe(1);
+    const cents = { ...o, expense_splits: [0.1, 0.2].map((v, i) => ({ member_id: 'ab'[i], is_participating: true, split_amount: null, split_amount_foreign: v })) };
+    expect(run(cents, [], A(0.3, null)), '小數加總').toBe(1);
+    expect(run({ ...o, is_sponsor: true }, [], A(12000, null)), '贊助不等於花費').toBe(0);
     expect(amountsOf(e(o), calc(e(o), trip, [{ id: 'a' }, { id: 'b' }] as never)).foreign).toBe(12000);
   });
 });

@@ -560,6 +560,11 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const [twins, setTwins] = useState<Twin[] | null>(null);
   const asking = useRef(false);
   asking.current = twins !== null;
+  /* 正在查別人有沒有記過：還沒真的送出，這時關掉會像存好了、其實沒有。最多幾秒，先不給關 */
+  const [looking, setLooking] = useState(false);
+  const tryClose = () => { if (!looking) onClose(); };
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
 
   useEffect(() => isEdit ? undefined : onExpenseSaved((id, sent) => {
     /* 正在等的那次成功了會自己關掉表單；這裡只管說過「連不上」之後才存好的 */
@@ -645,13 +650,16 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     const { row, c: mine } = buildRows(f, trip, members, { tripId });
     const amounts = amountsOf(row, mine);
     if (!amounts.foreign && !amounts.twd) return [];
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), LOOK_MS);
-    let rows: ExpenseWithSplits[] | null = null;
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined, rows: ExpenseWithSplits[] | null = null;
+    setLooking(true);
     try {
-      const { data, error } = await supabase.from('expenses').select('*, expense_splits(*)')
-        .eq('trip_id', tripId).eq('expense_date', f.date).is('deleted_at', null).abortSignal(ctl.signal);
+      const late = new Promise<{ data: null; error: true }>(r => { timer = setTimeout(() => { ctl.abort(); r({ data: null, error: true }); }, LOOK_MS); });
+      const { data, error } = await Promise.race([late, supabase.from('expenses').select('*, expense_splits(*)')
+        .eq('trip_id', tripId).eq('expense_date', f.date).is('deleted_at', null).abortSignal(ctl.signal)]);
       if (!error) rows = data as ExpenseWithSplits[];
-    } catch { /* 用清單上那一份 */ } finally { clearTimeout(timer); }
+    } catch { /* 用清單上那一份 */ } finally { clearTimeout(timer); setLooking(false); }
+    if (gone.current) return [];   // 整頁都離開了，沒有地方問：照存，不能悄悄不見
     rows ??= qc.getQueryData<ExpenseWithSplits[]>(['expenses', tripId]) ?? [];
     return findTwins({ id: idRef.current, date: f.date, amounts }, rows, { me, apart: apart.current, calcOf: e => calc(e, trip, members) });
   }
@@ -745,7 +753,9 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const isSame = useMutation({
     mutationFn: guardedWrite(async () => {
       const id = idRef.current;
-      if (sentRef.current !== null) await writeExpense(id, 'deleted').catch(e => {
+      /* 問的時候才存好的那次是別的東西（品名不一樣），不能跟著刪 */
+      const other = mayExist.current && sentRef.current !== null && isAnother(sentRef.current, f);
+      if (sentRef.current !== null && !other) await writeExpense(id, 'deleted').catch(e => {
         if ((e as { code?: string } | null)?.code !== 'P0002') throw e;   // 本來就沒存進去
       });
       clearDraft(tripId, id);
@@ -815,7 +825,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
       <div className="absolute inset-0 bg-black/40 animate-fade-in"
-        style={{ backdropFilter: 'blur(3px)' }} onClick={() => onClose()} />
+        style={{ backdropFilter: 'blur(3px)' }} onClick={tryClose} />
 
       {/* ⚠️ 外層**不捲**，也不掛 `.sheet`——`.sheet` 是 `overflow:hidden`，
           跟同一個元素上的 `overflow-y-auto` 打架，hidden 會贏，整張就捲不動了
@@ -829,7 +839,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         {/* S-04-1 */}
         <div className="shd flex-shrink-0" style={{ paddingTop: 14 }}>
           <h3>{isEdit ? '編輯消費' : '記一筆'}</h3>
-          <button className="ic2" aria-label="關閉" onClick={() => onClose()}>
+          <button className="ic2" aria-label="關閉" disabled={looking} onClick={tryClose}>
             <Icon name="close" size={20} />
           </button>
         </div>
@@ -1133,7 +1143,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         {/* S-04-22　存檔一律放行：不擋、不跳確認、不 disable。
             **在捲動區外面**，所以永遠按得到。 */}
         <div className="btnrow flex-shrink-0">
-          <button className="btn gh" onClick={() => onClose()}>取消</button>
+          <button className="btn gh" disabled={looking} onClick={tryClose}>取消</button>
           <button className="btn" disabled={save.isPending}
             onClick={() => { if (blockedByLoad()) return; if (validate()) save.mutate(undefined); }}>
             {save.isPending ? '存檔中…' : '記下來'}
