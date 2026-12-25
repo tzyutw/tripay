@@ -91,7 +91,8 @@ return ({
          排在後面會先被 `'@'` 吃掉，樁靜靜地沒生效（畫面照樣 render，
          只是連去真的 Supabase 拿不到資料，看起來像「元件壞了」）。 */
       ...(mode === 'harness'
-        ? { '@/lib/supabaseClient': path.resolve(__dirname, './src/test/harness/supabaseStub.ts') }
+        ? { '@/lib/supabaseClient': path.resolve(__dirname, './src/test/harness/supabaseStub.ts'),
+            '@/lib/gmail/config': path.resolve(__dirname, './src/test/harness/gmailConfig.ts') }
         : {}),
       '@': path.resolve(__dirname, './src'),
     },

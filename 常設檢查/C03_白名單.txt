@@ -129,3 +129,16 @@ src/lib/settlementView.ts
 supabase/migrations/051_settle_together.sql
 supabase/tests/051_*
 supabase/manual/022_補連舊成員.sql
+
+
+# 從 Gmail 找帳單
+src/lib/gmail/*
+src/pages/cards/GmailPick*
+src/test/fixtures/gmailBox.ts
+src/test/harness/gmail*.ts
+實作_Gmail連線測試.cjs
+過夜/Gmail_進度.md
+.env.example
+.github/workflows/deploy.yml
+決策符合性檢查表.md
+_驗收案例.md
