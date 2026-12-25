@@ -36,7 +36,8 @@ function owe(H: Household): { text: string; open: boolean } | null {
 export default function DailyHome({ H }: { H: Household }) {
   const navigate = useNavigate(), [q] = useSearchParams(), today = useToday();
   const ym = YM.test(q.get('m') ?? '') ? q.get('m')! : ymOf(today), n = +ym.slice(5);
-  const view = viewOf(q.get('f')), all = view === 'all', side = view === 'all' ? '' : SCOPE[view], shown = inView(H.entries, H.me, view);
+  /* 整本帳空了就沒有頁籤可切，一律看全部 */
+  const view = H.entries.length ? viewOf(q.get('f')) : 'all', all = view === 'all', side = view === 'all' ? '' : SCOPE[view], shown = inView(H.entries, H.me, view);
   const M = monthSum(shown, H.me, ym), oweText = view === 'personal' ? null : owe(H), other = useElsewhere(ym);
   const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(shown, H.me, k).paid })) : [];
   const go = (m: string, v: View) => navigate(homeUrl(m, today, v), { replace: true });

@@ -30,3 +30,12 @@ describe('日常首頁的第二層切換', () => {
     expect(isSolo(d({ payer: 'mei' }), 'me')).toBe(false);
   });
 });
+
+describe('舊一點的手機', () => {
+  it('沒有 URLSearchParams.size 也要帶得到月份和頁籤', () => {
+    const p = URLSearchParams.prototype, old = Object.getOwnPropertyDescriptor(p, 'size')!;
+    Reflect.deleteProperty(p, 'size');
+    try { expect(homeUrl('2026-11', '2026-12-25', 'home')).toBe('/daily?m=2026-11&f=home'); }
+    finally { Object.defineProperty(p, 'size', old); }
+  });
+});

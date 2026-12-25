@@ -192,6 +192,7 @@
       await click('家用', $('.subseg')); await until(() => has('月家用實際付了'), '回家用'); eq(total(), h, '家用沒變');
       await click('看各類花多少'); await until(() => has('月家用各類花多少'), '家用類別'); ok(!has('收入'), '家用類別沒有收入'); await audit('家用類別');
     } },
+    '空帳本停在個人': { q: 'data=empty&direct=1&route=' + encodeURIComponent('/daily?f=personal'), async run() { await until(() => $('.empty'), '空的'); ok(has('月實際付了') && !has('個人實際付了'), '沒有帳就一律看全部'); } },
     '空的': { q: 'data=empty', async run() { await until(() => $('.empty'), '空的'); ok(has('付了就記一筆') && !$('.months') && !$('.owerow'), '空的首頁'); await audit('空的首頁'); await openNew(); await keys('100'); await click('記下來'); await home(); eq(total(), 100, '第一筆'); } },
     '空的家人帳': { q: 'data=empty&route=/daily/family', async run() { await until(() => $('.empty'), '空的'); ok(has('還沒有跟家人分的帳'), '空的家人帳'); await audit('空的家人帳'); } },
     '長名字': { q: 'data=long', async run() { await home(); sums('長名字'); await audit('長名字首頁'); await openNew(); await keys('123456789'); await openWh(); await click('一起分'); for (const b of $$('.chip', $$('.hhsheet .chips')[1]).slice(0, 4)) { b.click(); await sleep(30); } await click('不是平分'); await audit('長名字分帳'); } },
