@@ -94,6 +94,9 @@ if (Q0.get('line')) Object.defineProperty(navigator, 'userAgent', { value: `${na
 /* `?draft=1`：上次「記一筆」記到一半。沒給就清掉，免得上一個畫面打的字留到下一個 */
 if (Q0.get('draft')) localStorage.setItem(`tripay.draft.${TRIP_ID}`, JSON.stringify({ id: 'd1', sent: false, f: { title: '晚餐', twdAmt: '1,200' } }));
 else localStorage.removeItem(`tripay.draft.${TRIP_ID}`);
+/* `?twin=`：正要記的這一筆，小美已經記過了（黑豬肉晚餐）。配 `tg=1`，畫面在 togetherStub */
+if (Q0.get('twin')) localStorage.setItem(`tripay.draft.${TRIP_ID}`, JSON.stringify({ id: 'd2', sent: null,
+  f: { title: '晚餐吃烤肉', date: '2026-03-14', payer: M[2], ...(Q0.get('twin') === 'for' ? { forAmt: '108,000' } : { twdAmt: '2,480' }) } }));
 
 const SCREENS: Record<string, ScreenDef> = {
   s00:  { route: '/login',    el: <LoginPage /> },

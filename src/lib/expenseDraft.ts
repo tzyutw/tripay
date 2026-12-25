@@ -5,11 +5,12 @@
  * `id` 是這一筆將來在資料庫的編號，由手機先產生。訊號慢時按了兩次「記下來」，
  * 兩次帶的是同一個編號，所以只會有一筆。
  * `sent`＝送出當時的內容（null＝還沒送出過）。送出不等於成功：可能存進去了，也可能沒有。
+ * `apart`＝問過「是同一筆嗎」、回答不是的那幾筆（別人記的），不再問第二次。
  * `mixed`＝改過又送過，資料庫裡可能是其中任何一種，清單上看到這筆也不能當作這份已經存好。
  */
 import type { FormState } from '@/components/ExpenseFormSheet';
 
-export interface ExpenseDraft { id: string; sent: string | null; mixed?: boolean; f: FormState }
+export interface ExpenseDraft { id: string; sent: string | null; mixed?: boolean; apart?: string[]; f: FormState }
 
 const key = (tripId: string) => `tripay.draft.${tripId}`;
 
@@ -107,6 +108,6 @@ export function loadDraft(
     const row = !d.mixed && d.sent === snapshot(d.f) ? saved.find(e => e.id === d.id) : undefined;
     const need = f.kind === 'single' ? 1 : f.parts.length;
     if (row && row.expense_splits.length >= need) { clearDraft(tripId, d.id); return null; }
-    return { id: d.id, sent: d.sent ?? null, mixed: d.mixed, f };
+    return { id: d.id, sent: d.sent ?? null, mixed: d.mixed, apart: d.apart, f };
   } catch { return null; }
 }

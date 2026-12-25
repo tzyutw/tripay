@@ -18,7 +18,8 @@ import { getCurrencySymbol } from '@/lib/currencies';
 import { gap, md, weekday, firstGrapheme } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
 import { writeExpense, ExpenseClash, type CurrentExpense } from '@/lib/expenseWrite';
-import { nameOfMember, diffFacts, facts, type Diff } from '@/lib/expenseFacts';
+import { amountOf, nameOfMember, diffFacts, facts, type Diff } from '@/lib/expenseFacts';
+import { amountsOf, findTwins, type Twin } from '@/lib/sameExpense';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
 import {
   newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, isAnother,
@@ -511,15 +512,18 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   /* 送出過不只一種內容，就不知道資料庫裡是哪一種 */
   const mixedRef = useRef(Boolean(draft?.mixed));
   const busy = useRef(false);
+  /* 別人記的、問過了說不是同一筆的 */
+  const apart = useRef(new Set(draft?.apart));
   const newDraftId = () => {
-    idRef.current = newId(); sentRef.current = null; mayExist.current = false; mixedRef.current = false;
+    idRef.current = newId(); sentRef.current = null; mayExist.current = false; mixedRef.current = false; apart.current = new Set();
   };
+  const keepDraft = () => saveDraft(tripId, { id: idRef.current, sent: sentRef.current, mixed: mixedRef.current, apart: [...apart.current], f });
 
   const [f, setF] = useState<FormState>(() => draft?.f ?? fresh());
   const members = book ? membersFor(trip, book, f.cardId) : base;
   useEffect(() => {
     if (isEdit) return;
-    if (worthKeeping(f)) saveDraft(tripId, { id: idRef.current, sent: sentRef.current, mixed: mixedRef.current, f });
+    if (worthKeeping(f)) keepDraft();
     else clearDraft(tripId, idRef.current);
   }, [f, isEdit, tripId]);
   /* 查詢是非同步的：初始值算的時候還沒有資料，到位之後要把日期補正一次。
@@ -552,10 +556,16 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   /* 存的時候發現別人先改過（now 是現在那一份）或刪掉了（now 是 null） */
   const [clash, setClash] = useState<{ now: CurrentExpense | null; diff: Diff[] } | null>(null);
 
+  /* 別人已經記了一樣的，正在問是不是同一筆 */
+  const [twins, setTwins] = useState<Twin[] | null>(null);
+  const asking = useRef(false);
+  asking.current = twins !== null;
+
   useEffect(() => isEdit ? undefined : onExpenseSaved((id, sent) => {
     /* 正在等的那次成功了會自己關掉表單；這裡只管說過「連不上」之後才存好的 */
     if (id !== idRef.current || busy.current) return;
-    if (snapshot(latest.current) === sent) { clearAll(); toast(MSG_SAVED_LATE); }
+    /* 正在問的時候前一次才存好：表單先不要清，等他回答 */
+    if (snapshot(latest.current) === sent && !asking.current) { clearAll(); toast(MSG_SAVED_LATE); }
     else mayExist.current = true;
   }));
 
@@ -628,6 +638,24 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     /* 沒邀人的行程，中間改的是自己另一支手機：照舊直接存。版本一律會送，因為「有沒有旅伴」可能還沒讀到、或剛剛才加入 */
     !role.shared && (!now.updated_by || now.updated_by === trip.owner_id) || !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
 
+  /** 新記的這一筆，別人是不是已經記過。查不到最新的就看清單上那一份，不能因為這樣存不了 */
+  async function sameByOthers(): Promise<Twin[]> {
+    const me = myId();
+    if (book || role.alone || !me) return [];
+    const { row, c: mine } = buildRows(f, trip, members, { tripId });
+    const amounts = amountsOf(row, mine);
+    if (!amounts.foreign && !amounts.twd) return [];
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), LOOK_MS);
+    let rows: ExpenseWithSplits[] | null = null;
+    try {
+      const { data, error } = await supabase.from('expenses').select('*, expense_splits(*)')
+        .eq('trip_id', tripId).eq('expense_date', f.date).is('deleted_at', null).abortSignal(ctl.signal);
+      if (!error) rows = data as ExpenseWithSplits[];
+    } catch { /* 用清單上那一份 */ } finally { clearTimeout(timer); }
+    rows ??= qc.getQueryData<ExpenseWithSplits[]>(['expenses', tripId]) ?? [];
+    return findTwins({ id: idRef.current, date: f.date, amounts }, rows, { me, apart: apart.current, calcOf: e => calc(e, trip, members) });
+  }
+
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
       const rows = async () => {
@@ -637,13 +665,15 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       const sent = snapshot(f);
       if (!isEdit) {
         if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) newDraftId();
+        const same = await sameByOthers();
+        if (same.length) { keepDraft(); throw new AskSame(same); }
         mixedRef.current ||= sentRef.current !== null && sentRef.current !== sent;
       }
       const eid = expenseId ?? idRef.current;
       if (!isEdit) {
         sentRef.current = sent;
         dateTouched.current = true;   // 送出後日期不可以再自己變，否則會被當成改過
-        saveDraft(tripId, { id: eid, sent, mixed: mixedRef.current, f });
+        keepDraft();
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
@@ -687,6 +717,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     /* 🔴 實作-文-1　不再把後端原文丟到畫面上（斷網時那句是 `Failed to fetch`）。
        原文留給 console；畫面講的是「發生什麼」＋「下一步能做什麼」。 */
     onError: (e: Error) => {
+      if (e instanceof AskSame) { setTwins(e.twins); return; }
       if (e instanceof ExpenseClash && !book) {
         const now = e.kind === 'conflict' ? e.current : null;
         /* 正在問要留哪一個：背景重讀不可以把「我的」換掉 */
@@ -705,6 +736,26 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   });
   /* 留對方的／不用了：我改的不要了，清單換成現在的 */
   const drop = () => { setClash(null); onClose(); };
+  /* 不是同一筆：照記，這幾筆不再問 */
+  const notSame = () => {
+    for (const x of twins ?? []) apart.current.add(x.e.id);
+    setTwins(null); save.mutate();
+  };
+  /* 是同一筆：我這筆不要了。先前送出過的話可能已經存進去了，要一起拿掉 */
+  const isSame = useMutation({
+    mutationFn: guardedWrite(async () => {
+      const id = idRef.current;
+      if (sentRef.current !== null) await writeExpense(id, 'deleted').catch(e => {
+        if ((e as { code?: string } | null)?.code !== 'P0002') throw e;   // 本來就沒存進去
+      });
+      clearDraft(tripId, id);
+    }),
+    onSuccess: () => {
+      for (const k of ['expenses', 'expense-dates', 'trip-member-usage']) void qc.invalidateQueries({ queryKey: [k, tripId] });
+      onClose();
+    },
+    onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
+  });
   /* 那筆已經刪掉，把我打的重新記成一筆 */
   const again = useMutation({
     mutationFn: guardedWrite(async () => {
@@ -1108,6 +1159,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           </div>
         </>
       )}
+      {twins && <SameDialog twins={twins} currency={cur} nameOf={role.nameOf} payerOf={nameOfMember(base)} busy={isSame.isPending || save.isPending}
+        onSame={() => isSame.mutate(undefined)} onApart={notSame} />}
       {clash && !clash.now && <Dialog title="這一筆已經被刪掉了" sub="要留著你改的內容，可以重新記成一筆。" actions={<>
         <button className="btn gh" onClick={drop}>不用了</button>
         <button className="btn" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? '存檔中…' : '重新記一筆'}</button></>} />}
@@ -1115,6 +1168,38 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         who={clash.now.updated_by && clash.now.updated_by === myId() ? '另一支手機' : role.nameOf(clash.now.updated_by) ?? '有人'} />}
     </div>,
     document.body,
+  );
+}
+
+/** 查別人有沒有記過，最多等這麼久 */
+const LOOK_MS = 4_000;
+
+/** 沒有存：別人已經記了一樣的，要先問 */
+class AskSame extends Error {
+  constructor(readonly twins: Twin[]) { super('別人已經記了一樣的，先問是不是同一筆'); }
+}
+
+/** 別人已經記了一樣的：列出來讓人認，是同一筆就不用再記 */
+function SameDialog({ twins, currency, nameOf, payerOf, busy, onSame, onApart }: {
+  twins: Twin[]; currency: string; nameOf: (uid: string) => string | null; payerOf: (id: string) => string;
+  busy: boolean; onSame: () => void; onApart: () => void;
+}) {
+  const one = twins.length === 1, by = new Set(twins.map(x => x.e.created_by));
+  const who = by.size > 1 ? '大家' : nameOf(twins[0].e.created_by) ?? '有人';
+  return (
+    <Dialog title={gap(`${who}已經記了${one ? '一' : ` ${twins.length} `}筆一樣的`)} sub={`同一天、同樣的金額，是${one ? '同' : '其中'}一筆嗎？`} actions={<>
+      <button className="btn gh" disabled={busy} onClick={onApart}>{one ? '不是，照記' : '都不是，照記'}</button>
+      <button className="btn" disabled={busy} onClick={onSame}>是，不用記</button></>}>
+      <div className="samelist">{twins.map(({ e, same }) => (
+        <div className="exprow" key={e.id}>
+          <span className="ic"><CatEmoji emoji={e.category_emoji} /></span>
+          <span className="mid">
+            <span className="t">{e.title || '沒有寫名稱'}</span>
+            <span className="s">{gap(`${md(e.expense_date)} · ${e.settled_on_spot || !e.payer_member_id ? '當場就清了' : `${payerOf(e.payer_member_id)}付的`}`)}</span>
+          </span>
+          <span className="a"><span className="money">{amountOf(same, currency)}</span></span>
+        </div>))}</div>
+    </Dialog>
   );
 }
 

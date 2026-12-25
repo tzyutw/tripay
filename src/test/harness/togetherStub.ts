@@ -3,6 +3,7 @@
    `?tg=alone` 還沒有人加入；`?owner=long` 開行程的人名字很長
    `?join=ok|known|empty|bad|joined|anon` 點開邀請連結時的樣子
    `?clash=edit|same|gone` 按「記下來」的當下，小美剛好先改過／只改了看不到的欄位／刪掉了
+   `?twin=1|2|for` 正要記的那一筆小美已經記過了（草稿在 main.tsx）；2＝她連記兩筆，for＝我只填了外幣
    `?log=none|rate` 最近的變動：空的／設過匯率
    `?race=1` 按結算時旅伴剛好在改帳。`?tgdb=off` 資料庫還沒有這些函式、`fail` 讀不到誰加入了 */
 type Row = Record<string, unknown>;
@@ -49,6 +50,8 @@ export function makeTogether(all: (t: string) => Row[]) {
     const E = all('expenses').filter(e => e.trip_id === trip()?.id);
     if (E[1]) E[1].created_by = MATE_UID;
     if (E[0]) E[0].updated_by = MATE_UID;
+    /* 小美連記了兩筆一樣的，第二筆名字很長 */
+    if (Q.get('twin') === '2') all('expenses').push({ ...E[1], id: 'twin-2', title: '名字打得很長很長的一筆黑豬肉晚餐和飲料', settled_on_spot: true });
   }
   const mainOf = (e: Row) => { const { expense_splits: _s, ...x } = e; return { ...x }; };
   const splitsOf = (e: Row) => ((e.expense_splits ?? []) as Row[]).map(s => ({ ...s }));
