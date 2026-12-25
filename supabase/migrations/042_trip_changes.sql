@@ -18,7 +18,9 @@ begin
     select * from audit_log x where x.trip_id = p_trip and x.table_name in ('expenses', 'expense_splits')
        and x.at >= v_from and (p_before is null or x.at < p_before)
        and not exists (select 1 from expenses e where e.id = x.expense_id and e.deleted_at < v_from)      -- 之後連帶動到的也不列
-       and not (x.op = 'DELETE' and coalesce((x.old_row->>'deleted_at')::timestamptz < v_from, false))
+       -- 那筆整列都清掉了，上面查不到，改看它最後的樣子
+       and not exists (select 1 from audit_log g where g.expense_id = x.expense_id and g.table_name = 'expenses'
+                        and g.op = 'DELETE' and (g.old_row->>'deleted_at')::timestamptz < v_from)
   ), saves as (
     select at from a group by at order by at desc limit 41
   ), page as (

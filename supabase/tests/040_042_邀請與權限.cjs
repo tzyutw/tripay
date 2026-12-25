@@ -50,7 +50,7 @@ const ledger = () => one(`select md5(string_agg(to_jsonb(e)::text,'' order by id
   const c1 = invite();
   ok('資料庫裡找不到代碼原文', [c1.length, +one(`select count(*) from trip_invites x where to_jsonb(x)::text like '%${c1}%'`), +one('select count(*) from trip_invites')], [64, 0, 1]);
   ok('登入前：只有行程名和誰邀的，0 個名字、0 個金額', peek(null, c1), { ok: true, trip: 'ZZ101', owner: '甲' });
-  ok('登入後：還沒人選的 3 位，沒有開行程的人，也沒有金額', [peek(B, c1).members.map(m => m.name), /amount|900|350/.test(JSON.stringify(peek(B, c1)))], [['小美', '名字非常非常長的王小明同學', '丁丁'], false]);
+  ok('登入後：還沒人選的 3 位，沒有開行程的人，也沒有金額', [peek(B, c1).members.map(m => m.name), /amount|total|share/.test(JSON.stringify(peek(B, c1)))], [['小美', '名字非常非常長的王小明同學', '丁丁'], false]);
   ok('還沒加入：六張表都是 0 筆', all(B), [0, 0, 0, 0, 0, 0]);
   ok('自己開的點自己的連結：不會變成旅伴', [peek(A, c1).state, join(A, c1, M[1]).status, linked()], ['owner', 'ok', 0]);
   ok('亂打的、副卡或日常的代碼：同一種說法，連上 0 個', [peek(B, 'x'), join(B, 'x', M[1]), peek(null, ''), linked()], [{ ok: false }, { status: 'gone' }, { ok: false }, 0]);
