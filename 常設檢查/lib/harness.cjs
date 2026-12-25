@@ -59,7 +59,7 @@ async function open(page, base, q, { width = 390, height = 844, wait = 300, befo
     if (!module.exports.adminBase) throw new Error('後台量測靶沒有起來（adminBase 未設定）');
     const [route, ...extra] = q.slice(6).split('&');
     await page.goto(`${module.exports.adminBase}/src/test/harness/admin.html?route=${encodeURIComponent(route)}${extra.length ? '&' + extra.join('&') : ''}`, { waitUntil: 'networkidle0' });
-    await page.waitForSelector('[data-admin]', { timeout: 15000 });
+    await page.waitForSelector('[data-admin], [data-admin-front]', { timeout: 15000 });
     await page.waitForFunction(() => !document.querySelector('.spin'), { timeout: 15000 });
   } else {
     await page.goto(`${base}/harness.html?${q}`, { waitUntil: 'networkidle0' });
@@ -276,7 +276,14 @@ const SCAN = [
   { q: 'screen=s01&enddate=none',          name: 'S-01 行程列表（沒有回程日）' },
   { q: 'screen=s02b&enddate=none',         name: 'S-02b 編輯行程（沒有回程日）' },
   /* ── 後台（2026-11-05 納入）：只有管理者看得到，但一樣是畫面。路由對照 實作_後台版面測試.cjs ── */
-  { q: 'admin:/admin',                     name: '後台 A 總覽', admin: true },
+  { q: 'admin:/admin',                     name: '後台 要處理的', admin: true },
+  { q: 'admin:/admin&data=none',           name: '後台 要處理的（沒有事）', admin: true },
+  { q: 'admin:/admin/done',                name: '後台 處理好了的', admin: true },
+  { q: 'admin:/admin/case/report/r1',      name: '後台 一則回報', admin: true },
+  { q: 'admin:/admin/trips',               name: '後台 行程列表', admin: true },
+  { q: 'admin:/admin&view=crash',          name: '整頁壞掉', admin: true },
+  { q: 'admin:/admin&view=report',         name: '回報問題 sheet', admin: true },
+  { q: 'admin:/admin&view=readfail',       name: '讀不到（有回報問題）', admin: true },
   { q: 'admin:/admin/trips/t1',            name: '後台 B 行程詳情', admin: true },
   { q: 'admin:/admin/trips/t2',            name: '後台 B 已結算行程', admin: true },
   { q: 'admin:/admin/log',                 name: '後台 C 操作紀錄', admin: true },

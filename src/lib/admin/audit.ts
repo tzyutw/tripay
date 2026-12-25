@@ -14,7 +14,7 @@ export interface AuditRow {
   id: number;
   at: string;
   actor: string | null;
-  table_name: 'expenses' | 'expense_splits' | 'trip_members' | string;
+  table_name: 'expenses' | 'expense_splits' | 'trip_members' | 'trips' | 'settlements' | string;
   op: 'INSERT' | 'UPDATE' | 'DELETE' | string;
   row_id: string | null;
   trip_id: string | null;
@@ -29,11 +29,9 @@ export interface AuditEntry {
   actor: string | null;
   tripId: string | null;
   expenseId: string | null;
-  /** 新增／修改／刪除／復原 */
-  action: '新增' | '修改' | '刪除' | '復原';
-  /** 帳目／分帳／成員 */
-  target: '帳目' | '分帳' | '成員';
-  /** 哪一筆（品項或成員名） */
+  action: '新增' | '修改' | '刪除' | '救回';
+  target: '帳目' | '分帳' | '成員' | '行程' | '結算';
+  /** 哪一筆（品項、成員名或行程名） */
   title: string;
   /** 改前 → 改後，一行一欄 */
   changes: { field: string; before: string; after: string }[];
@@ -44,6 +42,8 @@ export interface AuditContext {
   memberName: (id: string) => string;
   /** expense id → 品項（帳目被刪掉後從紀錄本身補） */
   expenseTitle: (id: string) => string | null;
+  /** trip id → 行程名稱（行程刪掉後從紀錄本身補） */
+  tripName?: (id: string) => string | null;
   /** trip id → 幣別 */
   currencyOf: (tripId: string | null) => string;
 }
@@ -103,6 +103,83 @@ function splitValue(r: Record<string, Json> | undefined, cur: string): string {
 
 const WINDOW_MS = 60_000;
 
+const TRIP_STATUS: Record<string, string> =
+  { planned: '出發前', active: '旅途中', settled: '已結算', archived: '已封存' };
+
+/** 行程設定的欄位。沒列在這裡的（封面、顏色、更新時間）不顯示。 */
+function diffTrip(o: Record<string, Json>, n: Record<string, Json>, ctx: AuditContext): AuditEntry['changes'] {
+  const member = (v: Json | undefined) => (v ? ctx.memberName(String(v)) : '（無）');
+  const list = (v: Json | undefined) => (Array.isArray(v) && v.length ? v.map(String).join('、') : '（空）');
+  const fields: [string, string, (v: Json | undefined) => string][] = [
+    ['name', '名稱', str],
+    ['start_date', '出發日', str],
+    ['end_date', '回程日', str],
+    ['currency', '幣別', str],
+    ['cash_rate_twd', '現金匯率（台幣）', num],
+    ['cash_rate_foreign', '現金匯率（外幣）', num],
+    ['settlement_mode', '怎麼結算', v => (v === 'hub' ? '都轉給同一個人' : '各自轉')],
+    ['hub_member_id', '都轉給誰', member],
+    ['payment_methods', '支付方式', list],
+    ['owner_member_id', '哪位是自己', member],
+    ['status', '狀態', v => TRIP_STATUS[String(v)] ?? str(v)],
+  ];
+  return fields
+    .filter(([k]) => JSON.stringify(o[k] ?? null) !== JSON.stringify(n[k] ?? null))
+    .map(([k, field, show]) => ({ field, before: show(o[k]), after: show(n[k]) }));
+}
+
+/** 同一次「儲存」會分兩三次更新行程（先存設定、再補「都轉給誰」），合成一則才不會洗版。 */
+function describeTrips(sorted: AuditRow[], ctx: AuditContext): AuditEntry[] {
+  const out: AuditEntry[] = [];
+  /* 按結算會同時把行程改成「已結算」，那一列已經由「按了結算」講過 */
+  const settledAt = new Set(sorted.filter(r => r.table_name === 'settlements').map(r => `${r.trip_id}|${r.at}`));
+  const open = new Map<string, { first: AuditRow; last: AuditRow }>();
+  const groups: { first: AuditRow; last: AuditRow }[] = [];
+  for (const r of sorted) {
+    if (r.table_name === 'settlements') {
+      const n = r.new_row ?? {};
+      out.push({ key: `a${r.id}`, at: r.at, actor: r.actor ?? (n.created_by as string | null) ?? null,
+        tripId: r.trip_id, expenseId: null, action: '新增', target: '結算',
+        title: (r.trip_id && ctx.tripName?.(r.trip_id)) || '（已刪除的行程）', changes: [] });
+    }
+    if (r.table_name !== 'trips') continue;
+    if (r.op === 'DELETE') {
+      out.push({ key: `a${r.id}`, at: r.at, actor: r.actor, tripId: r.trip_id, expenseId: null,
+        action: '刪除', target: '行程', title: str(r.old_row?.name), changes: [] });
+      continue;
+    }
+    if (settledAt.has(`${r.trip_id}|${r.at}`)) continue;
+    const k = `${r.actor}|${r.trip_id}`;
+    const g = open.get(k);
+    if (g && Date.parse(r.at) - Date.parse(g.last.at) <= WINDOW_MS) g.last = r;
+    else { const ng = { first: r, last: r }; open.set(k, ng); groups.push(ng); }
+  }
+  for (const { first, last } of groups) {
+    const o = first.old_row ?? {}, n = last.new_row ?? {};
+    const changes = diffTrip(o, n, ctx);
+    /* 建立行程的最後一步是補上「哪位是自己」「都轉給誰」，不是有人改了設定 */
+    const onlyFilling = changes.every(c => ['哪位是自己', '都轉給誰'].includes(c.field) && c.before === '（無）');
+    if (!changes.length || onlyFilling) continue;
+    out.push({ key: `a${first.id}`, at: last.at,
+      /* 重新開啟與解除封存由伺服器代寫，沒有登入身分；那兩個動作只有行程建立者按得到 */
+      actor: last.actor ?? (n.owner_id as string | null) ?? null,
+      tripId: last.trip_id, expenseId: null, action: '修改', target: '行程', title: str(n.name), changes });
+  }
+  return out;
+}
+
+/** 動作 → 接在人名後面的話：「小美 刪掉「拉麵」」 */
+export function auditVerb(e: Pick<AuditEntry, 'action' | 'target'>): string {
+  const V: Record<AuditEntry['target'], Partial<Record<AuditEntry['action'], string>>> = {
+    帳目: { 新增: '記了一筆', 修改: '修改', 刪除: '刪掉', 救回: '救回' },
+    分帳: { 新增: '選了怎麼分', 修改: '改了怎麼分' },
+    成員: { 新增: '加了成員', 修改: '改了成員', 刪除: '拿掉成員' },
+    行程: { 修改: '改行程', 刪除: '刪掉整趟' },
+    結算: { 新增: '按了結算' },
+  };
+  return V[e.target][e.action] ?? e.action;
+}
+
 /** 依時間由新到舊。輸入不需要排序。 */
 export function describeAudit(rows: AuditRow[], ctx: AuditContext): AuditEntry[] {
   const sorted = [...rows].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id - b.id));
@@ -137,7 +214,7 @@ export function describeAudit(rows: AuditRow[], ctx: AuditContext): AuditEntry[]
       } else {
         const wasDel = o.deleted_at != null, isDel = n.deleted_at != null;
         if (!wasDel && isDel) out.push({ ...base, action: '刪除', changes: [] });
-        else if (wasDel && !isDel) out.push({ ...base, action: '復原', changes: [] });
+        else if (wasDel && !isDel) out.push({ ...base, action: '救回', changes: [] });
         else {
           const changes = diffExpense(o, n, ctx, cur);
           if (changes.length) out.push({ ...base, action: '修改', changes });
@@ -195,17 +272,20 @@ export function describeAudit(rows: AuditRow[], ctx: AuditContext): AuditEntry[]
     });
   }
 
+  out.push(...describeTrips(sorted, ctx));
+
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.key.localeCompare(a.key)));
 }
 
 /** 從紀錄本身補出已刪除成員的名字、已刪除帳目的品項 */
 export function namesFromAudit(rows: AuditRow[]) {
-  const member = new Map<string, string>(), expense = new Map<string, string>();
+  const member = new Map<string, string>(), expense = new Map<string, string>(), trip = new Map<string, string>();
   for (const r of rows) {
     const x = r.new_row ?? r.old_row;
     if (!x || !r.row_id) continue;
     if (r.table_name === 'trip_members' && x.name) member.set(r.row_id, String(x.name));
     if (r.table_name === 'expenses' && x.title) expense.set(r.row_id, String(x.title));
+    if (r.table_name === 'trips' && x.name) trip.set(r.row_id, String(x.name));
   }
-  return { member, expense };
+  return { member, expense, trip };
 }
