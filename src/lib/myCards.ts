@@ -3,6 +3,7 @@
    函式還沒套用時全部當作「沒有」，入口就不出現。 */
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
+import { linkTo } from '@/lib/deepLink';
 
 /** 自己的副卡刷的一筆。owe＝這筆自己要出多少（不用還的是 0） */
 export interface MyRow { date: string; title: string; amt: number; owe: number }
@@ -46,7 +47,7 @@ export const peekInvite = (code: string) => call<InvitePeek>('peek_person_invite
 export const acceptInvite = (code: string) => call<boolean>('accept_person_invite', { p_code: code });
 
 /** 帶 openExternalBrowser：從 LINE 點開會改用手機的瀏覽器，不然 Google 不給登入 */
-export const inviteUrl = (code: string, path = 'card-invite') => `${window.location.origin}${import.meta.env.BASE_URL}${path}/${code}?openExternalBrowser=1`;
+export const inviteUrl = (code: string, path = 'card-invite') => linkTo(`${path}/${code}`, 'openExternalBrowser=1');
 
 /* Google 登入完只會回到首頁，先把代碼記在這支手機，回來再接著走。
    日常的邀請記成「daily-invite/代碼」，副卡的只有代碼 */
