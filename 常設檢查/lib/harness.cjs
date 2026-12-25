@@ -288,6 +288,7 @@ const SCAN = [
   { q: 'admin:/admin/trips',               name: '後台 行程列表', admin: true },
   { q: 'admin:/admin&view=crash',          name: '整頁壞掉', admin: true },
   { q: 'admin:/admin&view=report',         name: '回報問題 sheet', admin: true },
+  { q: 'admin:/admin&view=settings',       name: 'S-07 設定（管理者，有紅點）', admin: true },
   { q: 'admin:/admin&view=readfail',       name: '讀不到（有回報問題）', admin: true },
   { q: 'admin:/admin/trips/t1',            name: '後台 B 行程詳情', admin: true },
   { q: 'admin:/admin/trips/t2',            name: '後台 B 已結算行程', admin: true },
@@ -295,6 +296,10 @@ const SCAN = [
   { q: 'admin:/admin/errors',              name: '後台 D 錯誤紀錄', admin: true },
   { q: 'admin:/admin/people',              name: '後台 E 用人查（未選）', admin: true },
   { q: 'admin:/admin/people/u2',           name: '後台 E 用人查（已選）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home',    name: '後台 E 日常（塞滿）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home&data=trips', name: '後台 E 日常（平常）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home&data=none', name: '後台 E 日常（沒記過）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home&data=old', name: '後台 E 日常（資料庫還沒更新）', admin: true },
 ];
 
 /** 準備一個 SCAN 狀態：開頁 → 展開 → 跑 steps。回傳實際展開了什麼。 */

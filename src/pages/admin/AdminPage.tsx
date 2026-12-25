@@ -2,8 +2,8 @@
  *
  *   /admin                    要處理的（家人回報、帳有問題的行程、出錯的）
  *   /admin/case/:kind/:id     其中一件        /admin/done  處理好的
- *   /admin/trips[/:tripId]    行程（只有旅遊；副卡帳單與家用在「人」裡面分開看）
- *   /admin/people[/:userId]   人（旅遊、副卡、家用各一區）
+ *   /admin/trips[/:tripId]    行程（只有旅遊；副卡帳單與日常在「人」裡面分開看）
+ *   /admin/people[/:userId]   人（旅遊、副卡、日常各一區）
  *   /admin/log[?k=err]        紀錄（誰改了什麼、出錯的）
  *
  * ⚠️ Rozi 2026-12-24：「只能救回刪掉的，不能改內容」。寫入只有救回與標記「處理好了」，都在 data.ts。
@@ -13,7 +13,7 @@
 import { useEffect, useMemo } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
-import { useErrors, useExtras, useIsAdmin, useSnapshot } from './data';
+import { useErrors, useExtras, useHouses, useIsAdmin, useSnapshot } from './data';
 import { buildModel } from './model';
 import { buildTodos } from './todo';
 import { CasePage, DonePage, TodoPage } from './TodoPage';
@@ -39,13 +39,13 @@ const TABS = [
 ];
 
 function AdminShell() {
-  const snap = useSnapshot(true), extras = useExtras(true), errors = useErrors(true, { limit: 200 });
+  const snap = useSnapshot(true), extras = useExtras(true), errors = useErrors(true, { limit: 200 }), houses = useHouses(true);
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const model = useMemo(() => (snap.data ? buildModel(snap.data, extras.data) : null), [snap.data, extras.data]);
+  const model = useMemo(() => (snap.data ? buildModel(snap.data, extras.data, houses.data) : null), [snap.data, extras.data, houses.data]);
   const todos = useMemo(() => (model ? buildTodos(model, extras.data, errors.data) : null), [model, extras.data, errors.data]);
-  const failed = snap.isError || extras.isError || errors.isError;
-  const loading = !failed && (!model || !todos || extras.isLoading || errors.isLoading);
+  const failed = snap.isError || extras.isError || errors.isError || houses.isError;
+  const loading = !failed && (!model || !todos || extras.isLoading || errors.isLoading || houses.isLoading);
   const top = TABS.some(t => t.to === pathname.replace(/\/$/, ''));
 
   /* 從長列表點進內頁，要從最上面開始看 */
@@ -81,7 +81,7 @@ function AdminShell() {
       {failed && (
         <>
           <None title="讀不到後台的資料" sub="網路連上之後再試一次" />
-          <div className="act"><button className="btn" onClick={() => { void snap.refetch(); void extras.refetch(); void errors.refetch(); }}>再試一次</button></div>
+          <div className="act"><button className="btn" onClick={() => { void snap.refetch(); void extras.refetch(); void errors.refetch(); void houses.refetch(); }}>再試一次</button></div>
         </>
       )}
       {loading && <div className="spin"><i /></div>}

@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { Routes, Route } from 'react-router-dom';
 import { render, supabaseWrites } from '@/test/utils';
-import { baseTrip, demoExpenses, mk, M, cardBook, homeBook, cardExpenses, homeExpenses, deletedExpense,
+import { baseTrip, demoExpenses, mk, M, cardBook, homeBook, cardExpenses, homeExpenses, deletedExpense, dailyHouse,
   reportRow, guestRow } from '@/test/fixtures/adminFixture';
 
 const st = vi.hoisted(() => ({
@@ -19,6 +19,7 @@ const st = vi.hoisted(() => ({
   errors: [] as unknown[],
   extras: {} as Record<string, unknown[]> | 'missing',
   guests: [] as unknown[],
+  houses: [] as unknown[] | 'missing' | 'error',
   restore: 1 as number | 'error',
   rpcCalls: [] as { fn: string; args: unknown }[],
   rows: {} as Record<string, unknown[]>,
@@ -44,7 +45,9 @@ vi.mock('@/lib/supabaseClient', async () => {
       ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : { data: st.extras, error: null });
     if (fn === 'admin_guest_errors') return Promise.resolve(st.extras === 'missing'
       ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : { data: st.guests, error: null });
-    if (fn === 'admin_restore_expense') return Promise.resolve(st.restore === 'error'
+    if (fn === 'admin_household') return Promise.resolve(st.houses === 'missing' ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }
+      : st.houses === 'error' ? { data: null, error: { message: 'boom' } } : { data: st.houses, error: null });
+    if (fn === 'admin_restore_expense' || fn === 'admin_restore_household_entry') return Promise.resolve(st.restore === 'error'
       ? { data: null, error: { message: 'boom' } } : { data: st.restore, error: null });
     if (fn.startsWith('admin_set_')) return Promise.resolve({ data: 1, error: null });
     return Promise.resolve({ data: null, error: null });
@@ -87,7 +90,7 @@ let baseTripOverride: unknown = null;
 beforeEach(() => {
   baseTripOverride = null;
   st.isAdmin = true; st.snapshot = snapshot(); st.audit = []; st.errors = []; st.rpcCalls = [];
-  st.extras = {}; st.guests = []; st.restore = 1;
+  st.extras = {}; st.guests = []; st.restore = 1; st.houses = [dailyHouse()];
   st.rows = {};
   supabaseWrites.length = 0;
 });
@@ -284,7 +287,7 @@ describe('紀錄與人', () => {
     show('/admin/people');
     await screen.findByText('2 個人');
     expect(screen.getByText('Rozi').closest('button')!.textContent).toContain('開了 2 趟 · 記了 11 筆');
-    expect(screen.getByText('小美本人').closest('button')!.textContent).toContain('開了 0 趟 · 記了 0 筆');
+    expect(screen.getByText('小美本人').closest('button')!.textContent).toContain('開了 0 趟 · 記了 0 筆 · 日常 5 筆');
     fireEvent.click(screen.getByText('小美本人'));
     await screen.findByText('沒有開過行程');
     expect(screen.getByText('mei@example.test')).toBeInTheDocument();
@@ -294,7 +297,7 @@ describe('紀錄與人', () => {
   });
 });
 
-describe('副卡和家用分開列', () => {
+describe('副卡和日常分開列', () => {
   beforeEach(() => {
     const s = snapshot();
     st.snapshot = { ...s, trips: [{ ...TRIP_OK, owner_id: 'u2' }, cardBook, homeBook],
@@ -309,7 +312,7 @@ describe('副卡和家用分開列', () => {
     expect(document.body.textContent).not.toMatch(/12 月帳單|12 月家用/);
   });
 
-  it('點一個人：旅遊、副卡、家用各一區，名稱與金額看得到每一筆', async () => {
+  it('點一個人：旅遊、副卡、日常各一區，名稱與金額看得到每一筆', async () => {
     show('/admin/people/u2');
     await screen.findByText('ZZ 沒問題的一趟');
     expect(document.body.textContent).not.toMatch(/12 月帳單|12 月家用/);
@@ -320,11 +323,84 @@ describe('副卡和家用分開列', () => {
       .toEqual([['超市', '$1,350'], ['高鐵', '$1,490']]);
     expect(card.querySelector('.tot')!.textContent).toBe('這期刷了$2,840');
     expect(card.textContent).toContain('小美的副卡 0000');
-    fireEvent.click(screen.getByRole('tab', { name: '家用' }));
-    const home = await screen.findByRole('region', { name: '12 月家用' });
-    expect(home.querySelector('.tot')!.textContent).toBe('實際付了$865');
-    expect(home.querySelectorAll('.exprow')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('tab', { name: '日常' }));
+    await screen.findByRole('region', { name: /12 月日常$/ });
+    expect(screen.queryByRole('region', { name: '12 月帳單' })).toBeNull();
     expect(screen.queryByText('ZZ 沒問題的一趟')).toBeNull();
+  });
+});
+
+describe('日常', () => {
+  const rows = (el: Element) => [...el.querySelectorAll('.exprow')].map(r => [r.querySelector('.t')!.textContent, r.querySelector('.a')?.textContent]);
+  const open = async (who = 'u2') => { show(`/admin/people/${who}?k=home`); return screen.findByRole('region', { name: /12 月日常$/ }); };
+
+  it('一個月一區：金額、誰付的、怎麼分、家用個人、收入、誰記的；總數跟他手機上同一個算法', async () => {
+    const dec = await open(), nov = screen.getByRole('region', { name: /11 月日常$/ });
+    expect(rows(dec)).toEqual([['買菜', '$865'], ['咖啡', '$120'], ['獎金', '$3,000']]);
+    expect(dec.querySelector('.statcard')!.textContent).toBe('實際付了$985收入 $3,000');
+    expect(dec.textContent).toContain('12/20 · 小美 付的 · 食材 · 家用');
+    expect(dec.textContent).toContain('分給 2 人：Rozi $432、小美 $433');
+    expect(dec.textContent).toContain('12/5 · 收入');
+    expect(dec.textContent).toContain('小美本人 記於 12/20 12:00');
+    /* 電費 1,860，Rozi 還過 930 */
+    expect(nov.querySelector('.tot')!.textContent).toBe('實際付了$1,570');
+    expect(nov.textContent).toContain('先幫忙付：外婆 $640');
+    expect(nov.textContent).toContain('Rozi $930（還了 $930）');
+    expect(nov.textContent, '結清不是有人改內容').not.toContain('改過');
+  });
+  it('只列跟這個人有關的：別人自己的帳要點那個人才看得到', async () => {
+    await open(); expect(document.body.textContent).not.toContain('Rozi 自己的書');
+    document.body.innerHTML = '';
+    const dec = await open('u1');
+    expect(rows(dec).map(r => r[0]).sort()).toEqual(['Rozi 自己的書', '買菜']);
+    expect(document.body.textContent).not.toContain('獎金');
+  });
+  it('還沒結的、結清紀錄看得到誰給誰', async () => {
+    await open(); const t = document.body.textContent!;
+    expect(rows(document.body).slice(0, 2)).toEqual([['Rozi → 小美', '$432'], ['外婆 → 小美', '$640']]);
+    expect(t).toContain('日常還沒結的（旅遊和副卡另外算）');
+    expect(t).toContain('結清紀錄 · 1 次');
+    expect(t).toContain('12/1 · 日常 1 筆 · 旅遊或副卡 1 個');
+  });
+  it('刪掉的：看得到誰刪的；問的時候說誰要還誰多少；只送編號', async () => {
+    await open();
+    expect(screen.getByText('刪掉的 · 1 筆')).toBeInTheDocument();
+    expect(document.body.textContent).toContain('$301 · Rozi在 12/23 21:40 刪掉');
+    fireEvent.click(screen.getByRole('button', { name: '救回衛生紙' }));
+    const dlg = screen.getByRole('dialog');
+    expect(dlg.textContent).toContain('$301 會回到日常的 12/20');
+    expect(dlg.textContent).toContain('Rozi要給小美的 $150 會回到還沒結的帳');
+    expect(st.rpcCalls.some(c => c.fn.startsWith('admin_restore'))).toBe(false);
+    fireEvent.click(within(dlg).getByRole('button', { name: '救回來' }));
+    await screen.findByText('救回來了');
+    expect(st.rpcCalls.filter(c => c.fn.startsWith('admin_restore'))).toEqual([{ fn: 'admin_restore_household_entry', args: { p_entry: 'dd1' } }]);
+    expect(supabaseWrites).toEqual([]);
+  });
+  it('超過三個月的先收著，按「再往前看」才列', async () => {
+    const more = ['2026-10', '2026-09', '2025-12'].map((m, i) => ({ ...dailyHouse().entries[1], id: `old${i}`, title: `舊的${m}`, entry_date: `${m}-01` }));
+    st.houses = [dailyHouse({ more })];
+    await open();
+    expect(document.body.textContent).toContain('舊的2026-10'); expect(document.body.textContent).not.toContain('舊的2026-09');
+    fireEvent.click(screen.getByRole('button', { name: '再往前看' }));
+    expect(screen.getByRole('region', { name: /2025 年 12 月日常$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '再往前看' })).toBeNull();
+  });
+  it('資料庫還沒更新、沒記過、讀不到：三種說法不一樣', async () => {
+    st.houses = 'missing'; let r = show('/admin/people/u2?k=home'); await screen.findByText('日常的帳還看不到'); r.unmount();
+    st.houses = []; r = show('/admin/people/u2?k=home'); await screen.findByText('沒有記過日常'); r.unmount();
+    st.houses = 'error'; show('/admin/people/u2?k=home'); await screen.findByText('讀不到後台的資料');
+  });
+  it('紀錄：付清寫誰給誰多少、哪一趟；日常救回寫得出是誰救的', async () => {
+    const base = { op: 'UPDATE', row_id: 'x', expense_id: null, at: '2026-12-24T03:00:00Z' };
+    const it_ = { from_member_id: M[1], to_member_id: M[0], amount: 1200 };
+    st.audit = [
+      { ...base, id: 1, actor: 'u1', table_name: 'settlement_items', trip_id: 't1', old_row: { ...it_, is_cleared: false }, new_row: { ...it_, is_cleared: true } },
+      { ...base, id: 2, actor: 'u1', table_name: 'household_entries', trip_id: null, old_row: { title: '衛生紙', amount: 301, deleted_at: '2026-12-23T13:40:00Z' }, new_row: { title: '衛生紙', amount: 301, deleted_at: null } },
+    ];
+    show('/admin/log');
+    const pay = (await screen.findByText('Rozi 標記付清「小美 → Rozi $1,200」')).closest('.exprow')!;
+    expect(pay.textContent).toContain('旅遊「ZZ 濟州島四寶團」');
+    expect(screen.getByText('Rozi 救回「衛生紙 $301」').closest('.exprow')!.textContent).toContain('· 日常');
   });
 });
 
@@ -415,7 +491,7 @@ describe('不能改內容', () => {
   it('把後台每一頁都走過、每個篩選與分頁都按過：沒有任何一次寫入，也沒有直接查資料表', async () => {
     st.extras = { deleted_expenses: [deletedExpense()], reports: [reportRow()] };
     for (const route of ['/admin', '/admin/done', '/admin/case/report/r1', '/admin/trips', '/admin/trips/t1',
-                         '/admin/log', '/admin/log?k=err', '/admin/errors', '/admin/people', '/admin/people/u2']) {
+                         '/admin/log', '/admin/log?k=err', '/admin/errors', '/admin/people', '/admin/people/u2', '/admin/people/u2?k=home']) {
       const r = show(route);
       await waitFor(() => expect(document.querySelector('[data-admin]')).not.toBeNull());
       await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
@@ -425,6 +501,6 @@ describe('不能改內容', () => {
     expect(supabaseWrites).toEqual([]);
     expect(supabase.from).not.toHaveBeenCalled();
     expect(new Set(st.rpcCalls.map(c => c.fn)))
-      .toEqual(new Set(['admin_check', 'admin_snapshot', 'admin_audit', 'admin_errors', 'admin_extras', 'admin_guest_errors']));
+      .toEqual(new Set(['admin_check', 'admin_snapshot', 'admin_audit', 'admin_errors', 'admin_extras', 'admin_guest_errors', 'admin_household']));
   });
 });

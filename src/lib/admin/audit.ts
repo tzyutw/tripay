@@ -29,8 +29,8 @@ export interface AuditEntry {
   actor: string | null;
   tripId: string | null;
   expenseId: string | null;
-  action: '新增' | '修改' | '刪除' | '救回';
-  target: '帳目' | '分帳' | '成員' | '行程' | '結算';
+  action: '新增' | '修改' | '刪除' | '救回' | '付清' | '還沒付';
+  target: '帳目' | '分帳' | '成員' | '行程' | '結算' | '轉帳' | '日常';
   /** 哪一筆（品項、成員名或行程名） */
   title: string;
   /** 改前 → 改後，一行一欄 */
@@ -176,6 +176,8 @@ export function auditVerb(e: Pick<AuditEntry, 'action' | 'target'>): string {
     成員: { 新增: '加了成員', 修改: '改了成員', 刪除: '拿掉成員' },
     行程: { 修改: '改行程', 刪除: '刪掉整趟' },
     結算: { 新增: '按了結算' },
+    轉帳: { 付清: '標記付清', 還沒付: '改回還沒付' },
+    日常: { 救回: '救回' },
   };
   return V[e.target][e.action] ?? e.action;
 }
@@ -239,6 +241,17 @@ export function describeAudit(rows: AuditRow[], ctx: AuditContext): AuditEntry[]
         if (changes.length) out.push({ ...base, action: '修改', changes });
       }
     }
+  }
+
+  for (const r of sorted) {
+    const n = r.new_row ?? {}, o = r.old_row ?? {};
+    /* 按「付清」（052）：誰給誰多少 */
+    if (r.table_name === 'settlement_items')
+      out.push({ key: `a${r.id}`, at: r.at, actor: r.actor, tripId: r.trip_id, expenseId: null, target: '轉帳', action: n.is_cleared ? '付清' : '還沒付', changes: [],
+        title: `${ctx.memberName(String(n.from_member_id))} → ${ctx.memberName(String(n.to_member_id))} $${num(n.amount)}` });
+    /* 日常只有後台救回的會留紀錄 */
+    if (r.table_name === 'household_entries' && o.deleted_at != null && n.deleted_at == null)
+      out.push({ key: `a${r.id}`, at: r.at, actor: r.actor, tripId: null, expenseId: null, target: '日常', action: '救回', changes: [], title: `${str(n.title)} $${num(n.amount)}` });
   }
 
   /* 分帳群組：比較「這一批之前」與「這一批之後」每個成員的狀態 */

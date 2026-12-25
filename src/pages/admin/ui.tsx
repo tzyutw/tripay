@@ -74,7 +74,7 @@ export function AuditList({ model, rows, loading, error, showWhere }: {
         <Line key={e.key}
           title={`${model.userName(e.actor)} ${auditVerb(e)}「${e.title}」`}
           sub={[fmtTime(e.at), showWhere && e.target !== '行程' && e.target !== '結算' && e.tripId
-            ? whereOf(model, e.tripId, tripName(e.tripId)) : ''].filter(Boolean).join(' · ')}
+            ? whereOf(model, e.tripId, tripName(e.tripId)) : e.target === '日常' ? '日常' : ''].filter(Boolean).join(' · ')}
           extra={e.changes.map((c, i) => (
             <span key={i} className="s chg">
               {e.action === '新增' ? <>{c.field}：<b>{c.after}</b></> : <>{c.field}：{c.before} 改成 <b>{c.after}</b></>}

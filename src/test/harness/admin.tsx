@@ -1,6 +1,6 @@
 /* 後台的版面量測靶（只在 `vite --mode harness` 的開發伺服器下用，不進正式建置）。
- * `?route=/admin/trips/t1` 指定要量哪一頁；`&data=none` 什麼都沒有、`&data=trips` 一般長度的濟州島／釜山行程；
- * `&view=crash|report|readfail` 看前台的「整頁壞掉」「回報問題」「讀不到」。
+ * `?route=/admin/trips/t1` 指定要量哪一頁；`&data=none` 什麼都沒有、`&data=trips` 一般長度的濟州島／釜山行程；`&data=old` 資料庫還沒更新；
+ * `&view=crash|report|readfail|settings` 看前台的「整頁壞掉」「回報問題」「讀不到」「管理者的設定頁（有紅點）」。
  * 假資料刻意塞長字串、沒 emoji 的成員、
  * 外幣、沒填完的帳、長錯誤訊息——**塞爆版面的那幾種都要有**。 */
 import { createRoot } from 'react-dom/client';
@@ -9,7 +9,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import '@/index.css';
 import '@/map-theme.css';
-import { baseTrip, demoExpenses, mk, M, cardBook, homeBook, cardExpenses, homeExpenses, deletedExpense,
+import { baseTrip, demoExpenses, mk, M, cardBook, homeBook, cardExpenses, homeExpenses, deletedExpense, dailyHouse, dailyEntry,
   reportRow, guestRow } from '@/test/fixtures/adminFixture';
 
 const LONG = '超級無敵長的行程名稱用來測試會不會把畫面撐開到左右可以滑動的程度';
@@ -85,6 +85,16 @@ const dailyExtras = {
   deleted_expenses: [deletedExpense(), { ...deletedExpense({ id: 'd3', trip_id: 't2' }), lost_members: ['阿明'] }],
   reports: [reportRow()],
 };
+/* 日常：平常的樣子，以及塞爆版面的（長品項、長名字、大金額、好幾個月） */
+const bigHouse = () => {
+  const s = dailyHouse().entries[0].household_shares;
+  return dailyHouse({ grandma: 'Grandma 住在台中的外婆和她的好朋友們一起', more: [
+    dailyEntry('dl1', '一個品項名稱非常非常非常長而且中間沒有任何空白的帳AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 987654321,
+      ['h-mei', 'h-me', 'h-ama'].map(m => ({ ...s[0], member_id: m, amount: 329218107 }))),
+    dailyEntry('dl2', LONG, 999999999, [{ ...s[0], amount: 1 }, { ...s[1], amount: 999999998 }], { deleted_at: new Date(Date.now()).toISOString() }),
+    ...['2026-10', '2026-09', '2026-08'].map((m, i) => dailyEntry(`dm${i}`, '房租', 18000, [s[0]], { entry_date: `${m}-05`, created_by: null })),
+  ] });
+};
 const params = new URLSearchParams(location.search);
 const none = params.get('data') === 'none', usual = params.get('data') === 'trips', view = params.get('view');
 const ok = (data: unknown) => Promise.resolve({ data, error: null });
@@ -92,6 +102,7 @@ const ok = (data: unknown) => Promise.resolve({ data, error: null });
   rpc: (fn: string) => {
     if (fn === 'admin_check') return ok(true);
     if (fn === 'admin_snapshot') return ok(none ? { ...snapshot, trips: [], expenses: [], users: users.slice(0, 1) } : usual ? daily : snapshot);
+    if (fn === 'admin_household') return params.get('data') === 'old' ? Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'x' } }) : ok(none ? [] : usual ? [dailyHouse()] : [bigHouse()]);
     if (none) return ok(fn === 'admin_extras' ? {} : []);
     if (fn === 'admin_audit') return ok(audit);
     if (fn === 'admin_errors') return ok(errors);
@@ -102,16 +113,19 @@ const ok = (data: unknown) => Promise.resolve({ data, error: null });
   },
   from: () => { throw new Error('後台不應該直接查資料表'); },
   auth: { getSession: () => ok({ session: { user: { id: 'u1' } } }),
+          getUser: () => ok({ user: { id: 'u1', email: users[0].email, user_metadata: { full_name: 'Rozi' } } }),
           onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
 };
 
 const { default: AdminPage } = await import('@/pages/admin/AdminPage');
 const { default: ErrorBoundary } = await import('@/components/ErrorBoundary');
 const { default: ReportSheet } = await import('@/components/ReportSheet');
+const { default: SettingsPage } = await import('@/pages/SettingsPage');
 const { default: ReadError } = await import('@/components/shared/ReadError');
 const Boom = () => { throw new Error('量測用：故意壞掉'); };
 const front = view === 'crash' ? <ErrorBoundary><Boom /></ErrorBoundary>
   : view === 'report' ? <ReportSheet onClose={() => {}} />
+  : view === 'settings' ? <MemoryRouter><SettingsPage /></MemoryRouter>
   : view === 'readfail' ? <ReadError title="讀不到這趟行程" onRetry={() => {}} /> : null;
 const route = params.get('route') ?? '/admin';
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
