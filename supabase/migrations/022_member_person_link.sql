@@ -1,6 +1,6 @@
 -- 022　多人一起記 單 1：行程成員連到通訊錄（trip_members.person_id）
 --
--- 狀態：**還沒套用正式資料庫**，要 Rozi 點頭。套用前先跑 supabase/tests/022_補連預覽.sql 看會連上幾位。
+-- 狀態：**還沒套用正式資料庫**，要 Rozi 點頭。舊成員不動。
 --
 -- 由來：新增旅伴只存名字和 emoji，不連通訊錄，同一個人在每趟行程都是新的一位。
 -- 做在資料庫而不是前端：建立、編輯加人、複製行程、手機上還開著的舊版 App 都會經過這裡。
@@ -64,18 +64,7 @@ create trigger link_member_person_upd before update of name on public.trip_membe
   for each row when (new.name is distinct from old.name and new.person_id is not distinct from old.person_id)
   execute function public.link_member_person();
 
--- 舊資料：只補空的、只連得到通訊錄裡已經有的人，不新增人。連不上的留空。一位一位做，同一趟才不會連到同一個人。
-do $$
-declare m record; v_person uuid;
-begin
-  for m in select tm.id, tm.trip_id, tm.name, tm.emoji, t.owner_id
-             from public.trip_members tm join public.trips t on t.id = tm.trip_id
-            where tm.person_id is null and t.kind = 'trip' order by tm.created_at, tm.sort_order, tm.id
-  loop
-    v_person := public.match_person(m.owner_id, m.name, m.emoji, m.trip_id, m.id);
-    if v_person is not null then update public.trip_members set person_id = v_person where id = m.id; end if;
-  end loop;
-end $$;
+-- 舊行程的成員不在這裡補：會連上哪幾位要 Rozi 先看過，見 supabase/manual/022_補連舊成員.sql
 
 commit;
 

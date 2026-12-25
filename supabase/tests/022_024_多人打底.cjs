@@ -62,7 +62,7 @@ const people = u => +one(`select count(*) from people where owner_id='${u}'`), p
   /* 補舊資料：把觸發器停掉造出舊的樣子，再重跑整支檔案 */
   sql(`alter table trip_members disable trigger user; update trip_members set person_id=null where trip_id in ('${t1}','${t2}','${t3}'); alter table trip_members enable trigger user;`);
   const rest = `select md5(string_agg((to_jsonb(m) - 'person_id')::text, '' order by id)) from trip_members m`, r0 = one(rest), p0 = people(A);
-  const file = fs.readFileSync(path.join(root, 'supabase/migrations/022_member_person_link.sql'), 'utf8'), log = () => +one(`select count(*) from audit_log where table_name='trip_members' and op='UPDATE'`);
+  const file = fs.readFileSync(path.join(root, 'supabase/manual/022_補連舊成員.sql'), 'utf8'), log = () => +one(`select count(*) from audit_log where table_name='trip_members' and op='UPDATE'`);
   const l0 = log(); sql(file); const l1 = log(); sql(file); const l2 = log();
   ok('補舊資料：有連上，第二次影響 0 列', [l1 - l0 > 0, l2 - l1], [true, 0]);
   ok('補舊資料：除了 person_id 沒有欄位變動，通訊錄沒多人', [one(rest) === r0, people(A) - p0], [true, 0]);
