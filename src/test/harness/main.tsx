@@ -41,6 +41,7 @@ import PersonAccountPage from '@/pages/cards/PersonAccountPage';
 import JoinPage from '@/pages/together/JoinPage';
 import TripInvitePage from '@/pages/together/TripInvitePage';
 import TripLogPage from '@/pages/together/TripLogPage';
+import OwedPage from '@/pages/owed/OwedPage';
 import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
@@ -111,7 +112,10 @@ const SCREENS: Record<string, ScreenDef> = {
   s01:  { route: '/',         routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   s02:  { route: '/',         el: <TripFormSheet onClose={() => {}} onCreated={() => {}} /> },
   s02b: { route: '/',         el: <TripFormSheet tripId={TRIP_ID} onClose={() => {}} onCreated={() => {}} /> },
-  s03:  { route: T, paths: TRIP_PATHS, el: <ExpenseListPage /> },
+  s03:  { route: T, routes: [...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })), { path: '/owed/*', el: <OwedPage /> }] },
+  /* 還沒結的帳（代購）。`&who=p-ming` 直接開那一位 */
+  owed: { route: Q0.get('who') ? `/owed/${Q0.get('who')}` : '/owed', routes: [{ path: '/owed/*', el: <OwedPage /> }, { path: '/trips/:id/settlement', el: <SettlementPage /> },
+    ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })), { path: '/', el: <TripListPage /> }] },
   s03d: { route: T, path: '/trips/:id', el: <ExpenseListPage /> },
   s04:  { route: T, path: '/trips/:id',
           el: <ExpenseFormSheet tripId={TRIP_ID} trip={trip as never}

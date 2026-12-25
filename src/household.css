@@ -54,6 +54,7 @@
 .hh .exprow.bill.off .bm { opacity: .45 }
 .hh .which { padding-top: 10px }
 .hh .exprow.bill .bm > .wait { flex: none; color: var(--gr); font-size: var(--fs-body) }
+.hh .exprow.bill .bm > .pxwait { color: var(--out) }
 .hh .exprow .clearbtn { flex: none; margin-left: 10px }
 .hh .exprow.bill .s .pill:first-child::before, .hh .exprow.ro .s .pill:first-child::before { content: none }
 .hh .exprow .s > .pill:first-child::before { content: none }

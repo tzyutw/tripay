@@ -1,6 +1,7 @@
 /* 代購的假資料與假資料庫函式（`?px=`）。
      `?px=1`　　每一種狀態各一筆
      `?px=long`　同一組，通訊錄的人名字很長、人很多
+     `?px=paid`　收過錢的：阿明收了一部分，小華的那一件拿掉了要退，👨‍👩‍👧 都結清了
      `?px=book`　沒有代購，只有通訊錄（從零開始記一筆代購）
    名字都是假的。 */
 import { splitProxies, type ProxyItem } from '@/lib/proxy';
@@ -32,6 +33,8 @@ export function pxExpenses(mk: Mk, M: string[]): ExpenseWithSplits[] {
     one({ title: '百貨公司', category_emoji: '🛍️', expense_date: '2026-03-15', foreign_amount: 120000, twd_amount: 2520, ...own(M[0]) },
       [it({ p: 'p-ming', amount_foreign: 30000 }), it({ for_member_id: M[1], amount_foreign: 20000, cash: true })]),
     one({ title: '免稅店香水', category_emoji: '🛍️', expense_date: '2026-03-15', foreign_amount: 90000, twd_amount: 1890, ...own(M[0]) }, [it({ p: 'p-hua', cash: true })]),
+    /* 幫 Robin 買、跟著行程結算 */
+    ...(pxMode === 'paid' ? [one({ title: '超市泡麵', category_emoji: '🛍️', expense_date: '2026-03-16', foreign_amount: 22000, twd_amount: 462, ...own(M[0]) }, [it({ for_member_id: M[1], amount_foreign: 20000 })])] : []),
     /* 我的，缺幫誰 */
     one({ title: '藥妝店面膜', category_emoji: '🛍️', expense_date: '2026-03-16', foreign_amount: 40000, twd_amount: 840, ...own(M[0]) }, [it({})]),
     /* 我的，缺台幣 */
@@ -46,12 +49,30 @@ export function pxExpenses(mk: Mk, M: string[]): ExpenseWithSplits[] {
 }
 
 /* ── 假資料庫：跟 060 的 my_proxy_dues／settle_proxy／undo_proxy_settlement 回一樣的形狀 ── */
-type Pay = { id: string; settlement: string; person: string; expense: string; amount: number };
+type Pay = { settlement: string; person: string; expense: string; got: number; waived: number };
 const pays: Pay[] = [];
-const settlements: { id: string; person_id: string; amount: number; settled_on: string }[] = [];
+let seeded = false;
+const settle = (all: (t: string) => Row[], id: string, person: string, amount: number, on: string, items: { expense_id: string; repaid: number; waived: number }[]) => {
+  const w = all('people').find(x => x.id === person);
+  pays.push(...items.map(i => ({ settlement: id, person, expense: i.expense_id, got: i.repaid, waived: i.waived })));
+  all('proxy_settlements').push({ id, user_id: 'u1', person_id: person, person_name: w?.name ?? '', person_emoji: w?.emoji ?? '', amount, settled_on: on, created_at: `${on}T00:00:00Z`, household_settlement_id: null,
+    proxy_payments: items.map(i => ({ got: i.repaid, off: Math.max(0, i.waived), off_back: Math.max(0, -i.waived) })) });
+};
+/** 收過錢的那幾筆。第一次讀到才放，讓 fixtures 先排好 */
+export function pxSeed(all: (t: string) => Row[]) {
+  if (seeded || pxMode !== 'paid') return;
+  const id = (t: string) => all('expenses').find(e => e.title === t)?.id as string;
+  if (!id('百貨公司')) return;
+  seeded = true;
+  settle(all, 'ps1', 'p-ming', 300, '2026-03-20', [{ expense_id: id('百貨公司'), repaid: 300, waived: 0 }]);
+  settle(all, 'ps2', 'p-hua', 500, '2026-03-21', [{ expense_id: id('百貨公司'), repaid: 500, waived: 0 }]);
+  settle(all, 'ps3', 'p-zwj', 640, '2026-03-22', [{ expense_id: id('化妝品專櫃'), repaid: 640, waived: 0 }]);
+  settle(all, 'ps4', 'p-zwj', -640, '2026-03-23', [{ expense_id: id('化妝品專櫃'), repaid: -640, waived: 0 }]);
+}
 export const PX_RPC = ['my_proxy_dues', 'settle_proxy', 'undo_proxy_settlement'];
 const shape = (e: Row) => ({ payer: e.payer_member_id as string, foreign: e.foreign_amount as number | null, twd: e.twd_amount as number | null });
 export function pxRpc(fn: string, a: Row, all: (t: string) => Row[]): { data: unknown; error: { code: string; message: string } | null } {
+  pxSeed(all);
   const trip = all('trips')[0], me = trip?.owner_member_id;
   const dues = () => {
     const out = new Map<string, Row>();
@@ -71,20 +92,22 @@ export function pxRpc(fn: string, a: Row, all: (t: string) => Row[]): { data: un
       out.set(k, { person_id: p.person, name: who?.name, emoji: who?.emoji, member_id: null, expense_id: p.expense, trip_id: e?.trip_id, trip: trip.name, title: e?.title, date: e?.expense_date, currency: trip.currency, foreign: null, due: 0, gone: true });
     }
     return [...out].map(([k, { due, ...d }]): Row & { left: number | null } => {
-      const got = pays.filter(p => `${p.person}|${p.expense}` === k).reduce((s, p) => s + p.amount, 0);
-      return { ...d, got, left: due == null ? null : Number(due) - got };
-    });
+      const mine = pays.filter(p => `${p.person}|${p.expense}` === k), got = mine.reduce((s, p) => s + p.got, 0), raw = Number(due) - got;
+      const off = mine.reduce((s, p) => s + Math.max(0, p.waived), 0), offBack = mine.reduce((s, p) => s + Math.max(0, -p.waived), 0);
+      return { ...d, got, left: due == null ? null : raw > 0 ? Math.max(0, raw - off) : Math.min(0, raw + offBack) };
+    }).filter(d => d.left !== 0);
   };
   if (fn === 'my_proxy_dues') return { data: dues(), error: null };
   if (fn === 'settle_proxy') {
     const now = dues(), items = a.p_items as { expense_id: string; left: number; repaid: number; waived: number }[];
     if (items.some(i => now.find(d => d.person_id === a.p_person && d.expense_id === i.expense_id)?.left !== i.left)) return { data: null, error: { code: 'HH001', message: 'changed' } };
-    settlements.unshift({ id: a.p_new_id as string, person_id: a.p_person as string, amount: a.p_amount as number, settled_on: a.p_on as string });
-    pays.push(...items.map(i => ({ id: crypto.randomUUID(), settlement: a.p_new_id as string, person: a.p_person as string, expense: i.expense_id, amount: i.repaid + i.waived })));
+    if (items.some(i => i.waived && i.repaid + i.waived !== i.left) || items.reduce((s, i) => s + i.repaid, 0) !== a.p_amount) return { data: null, error: { code: 'HH003', message: 'bad items' } };
+    settle(all, a.p_new_id as string, a.p_person as string, a.p_amount as number, a.p_on as string, items);
     return { data: a.p_new_id, error: null };
   }
   for (const p of pays.filter(x => x.settlement === a.p_settlement)) pays.splice(pays.indexOf(p), 1);
-  settlements.splice(settlements.findIndex(s => s.id === a.p_settlement), 1);
+  const S = all('proxy_settlements');
+  S.splice(S.findIndex(s => s.id === a.p_settlement), 1);
   return { data: null, error: null };
 }
 /** save_expense 收到的代購件存成查詢會讀到的樣子 */

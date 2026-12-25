@@ -224,6 +224,21 @@
       await click('.exprow.past .bm'); ok($('.billtx').textContent.includes('釜山慶生') && $('.billtx').textContent.includes('零頭 $3 不用補'), '紀錄點開看得到哪一趟'); await click('好了');
       await click('改回還沒'); await click('改回還沒', $('.hhdlg')); await until(() => row('釜山'), '改回來'); eq(total(), all, '改回來一樣'); row('釜山').querySelector('.bm').click(); await until(() => at() === '/trips/t1/settlement', '點那一趟到結算頁'); ok(true, '點那一趟到結算頁');
     } },
+    '代購一起結': { q: 'dues=1&px=1&route=/daily/family/mei', async run() {
+      const row = t => $$('.exprow.bill:not(.past)').find(r => r.textContent.includes(t));
+      await until(() => row('百貨公司'), '代購那一行'); const all = total(); await audit('代購一起結');
+      ok(row('超市零食').textContent.includes('台幣還沒填') && !row('超市零食').querySelector('.clearbtn'), '台幣還沒填的不寫金額、也不能先不算'); ok(!row('藥妝店'), '別人的代購不在這裡');
+      let sum = 0; for (const t of ['日常', '旅遊和副卡', '代購']) { await click('只結' + t); sum += total(); if (t === '代購') eq(total(), 430, '只結代購'); } eq(sum, all, '三種分開加起來＝一起結'); await click('全部一起結');
+      await click('複製明細'); const t = $('.billtx').textContent, S = t.split('\n').slice(1, -1).reduce((a, l) => a + (l.startsWith('扣 ') ? -1 : 1) * num((l.match(/，(?:多還|還剩) \$[\d,]+/) || l.match(/\$[\d,]+(?!.*＝)/))[0]), 0);
+      eq(S, all, '明細每行加起來＝畫面金額'); ok(t.includes('百貨公司') && !t.includes('超市零食') && !t.includes('藥妝店'), '貼到 LINE 有代購、沒有還沒填的'); await click('好了');
+      await click('結清'); ok(has('百貨公司（代購）付清'), '面板說哪一筆會付清'); await audit('代購一起結的面板'); await click('結清', $('.hhsheet')); await until(() => !row('百貨公司'), '結清');
+      const a = calls('settle_household').pop().args; eq([a.p_amount, a.p_proxies.map(x => x.repaid)], [all, [630, -200]], '一次轉帳，代購兩筆全額'); ok(has('含代購') && row('超市零食'), '紀錄看得出有代購，沒填的還在');
+      await click('改回還沒'); await click('改回還沒', $('.hhdlg')); await until(() => row('百貨公司'), '改回來'); eq(total(), all, '改回來一樣');
+    } },
+    '沒同行的代購': { q: 'data=empty&px=1', async run() {
+      await until(() => $('.owerow'), '首頁有入口'); ok(owe().includes('要還你$850'), '首頁兩個人加起來：' + owe()); await audit('代購首頁'); await click('.owerow');
+      await until(() => $$('.exprow').some(r => r.textContent.includes('小華')), '列得出小華'); await audit('代購家人帳'); await click('小華'); await until(() => at() === '/owed/p-hua', '不在家人裡的有自己的一頁'); ok(true, '不在家人裡的有自己的一頁');
+    } },
     '只結旅遊': { q: 'dues=only&route=/daily/family', async run() {
       await until(() => $('.exprow .money'), '家人帳'); ok(has('3 筆還沒結'), '家人列表算進旅遊'); await click('.exprow'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 9758, '只有旅遊和副卡'); ok(!$('.which'), '只有一邊就不用選');
       await click('結清'); await type('實際轉帳金額', '5000'); ok(has('還差 $ 4,758'), '面板說那一趟還差多少'); await audit('只結旅遊的面板'); await click('結清', $('.hhsheet')); await until(() => total() === 4758, '剩下的留著'); ok(has('已經付過'), '看得到付過多少'); await audit('還一部分的旅遊');

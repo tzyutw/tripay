@@ -4,20 +4,21 @@ import { useToast } from '@/contexts/ToastContext';
 import { localToday } from '@/lib/tripDays';
 import type { HEntry, Household, TripDue } from '@/lib/household/types';
 import { canWaive, defaultRest, monthSum, netAll, settlePlan, spaced, ymOf, type Rest } from '@/lib/household/ledger';
+import { dueKey, type ReadyDue } from '@/lib/proxyLedger';
 import { useSettle } from '@/lib/household/api';
 import { codeOf, errorText, MSG_ALREADY } from '@/lib/household/messages';
 import { BottomSheet } from '@/components/household/BottomSheet';
 import { Chip, memberOf, twd, Warn } from '@/components/household/bits';
 
-export default function SettleSheet({ H, L, T, other, onClose, onDone }: {
-  H: Household; L: HEntry[]; T: TripDue[]; other: string; onClose: () => void; onDone: () => void;
+export default function SettleSheet({ H, L, T, P, other, onClose, onDone }: {
+  H: Household; L: HEntry[]; T: TripDue[]; P: ReadyDue[]; other: string; onClose: () => void; onDone: () => void;
 }) {
   const { toast } = useToast(), settle = useSettle(), nm = spaced(memberOf(H, other).name);
-  const net = netAll(L, T, H.me, other);
+  const net = netAll(L, T, H.me, other, P);
   const [text, setText] = useState(String(Math.abs(net))), [rest, setRest] = useState<Rest | null>(null), [err, setErr] = useState(false);
   const [newId] = useState(() => crypto.randomUUID());
   const typed = +text || 0, gap = net ? Math.abs(net) - typed : 0, free = canWaive(net, gap), how = rest ?? defaultRest(gap);
-  const plan = settlePlan(L, H.me, other, typed, how, T), blank = net !== 0 && typed === 0;
+  const plan = settlePlan(L, H.me, other, typed, how, T, P), blank = net !== 0 && typed === 0;
 
   /* 結清之後，哪幾個月的「實際付了」會變 */
   const change = new Map<string, number>();
@@ -65,6 +66,10 @@ export default function SettleSheet({ H, L, T, other, onClose, onDone }: {
           {T.map(d => {
             const p = plan.trips.find(x => x.trip_id === d.trip_id), v = (d.left ?? 0) - (p ? p.repaid + p.waived : 0);
             return <div key={d.trip_id}><span>{d.name}</span><b className="money nw">{!v ? '付清' : v * (d.left ?? 0) > 0 ? `還差 ${twd(Math.abs(v))}` : `多付 ${twd(Math.abs(v))}`}</b></div>;
+          })}
+          {P.map(d => {
+            const p = plan.proxies.find(x => dueKey(x) === dueKey(d)), v = d.left - (p ? p.repaid + p.waived : 0);
+            return <div key={dueKey(d)}><span>{d.title || '沒有寫名稱'}（代購）</span><b className="money nw">{!v ? '付清' : v * d.left > 0 ? `還差 ${twd(Math.abs(v))}` : `多付 ${twd(Math.abs(v))}`}</b></div>;
           })}</div>
         )}
       </div>
