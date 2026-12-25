@@ -9,6 +9,8 @@
  *   2. minimumTransactions(balances)
  */
 
+import { splitProxies, type Paid, type ProxyItem } from "./proxy.ts";
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface Member {
@@ -23,6 +25,9 @@ export interface Expense {
   twd_amount: number;
   expense_type: "shared" | "individual" | "personal";
   twd_pending?: boolean;
+  foreign_amount?: number | null;
+  /** 代購：先逐件算到該付的人頭上，剩下的才照原本的分法 */
+  proxies?: ProxyItem[];
 }
 
 export interface Split {
@@ -89,11 +94,23 @@ export function calculateNetBalances(
   for (const expense of expenses) {
     if (expense.twd_pending) continue; // 防禦：呼叫前應已過濾
 
-    const { id, payer_member_id: payerId, twd_amount, expense_type } = expense;
+    const { id, payer_member_id: payerId, expense_type } = expense;
+    let twd_amount = expense.twd_amount;
     const expenseSplits = splitsByExpense.get(id) ?? [];
 
     // 付款人累積 payout
     payout.set(payerId, (payout.get(payerId) ?? 0) + twd_amount);
+
+    if (expense.proxies?.length) {
+      const p = splitProxies(
+        { payer: payerId, foreign: expense.foreign_amount ?? null, twd: twd_amount }, expense.proxies);
+      for (const x of p.parts) if (x.twd) cost.set(x.who, (cost.get(x.who) ?? 0) + x.twd);
+      twd_amount = p.rest!;
+      if (p.whole) {                    // 沒有剩下的：只有零頭，歸付款人
+        cost.set(payerId, (cost.get(payerId) ?? 0) + twd_amount);
+        continue;
+      }
+    }
 
     if (expense_type === "shared") {
       const participants = expenseSplits.filter((s) => s.is_participating);
@@ -213,6 +230,8 @@ export function runSettlement(
   members: Member[],
   expenses: Expense[],
   splits: Split[],
+  /** 之前已經付清的：這次只算差額 */
+  paid: Paid[] = [],
 ): SettlementResult {
   const eligibleExpenses = expenses.filter(
     (e) => e.expense_type !== "personal" && !e.twd_pending,
@@ -230,6 +249,12 @@ export function runSettlement(
     );
   }
 
-  const items = minimumTransactions(balances);
+  const owed = new Map(balances.map((b) => [b.member_id, b.net_balance]));
+  for (const p of paid) {
+    if (!owed.has(p.from) || !owed.has(p.to)) continue;
+    owed.set(p.from, owed.get(p.from)! + p.amount);
+    owed.set(p.to, owed.get(p.to)! - p.amount);
+  }
+  const items = minimumTransactions(balances.map((b) => ({ ...b, net_balance: owed.get(b.member_id)! })));
   return { balances, items, net_sum: netSum };
 }

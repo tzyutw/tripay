@@ -115,6 +115,8 @@ export interface Settlement {
   status: SettlementStatus;
   settled_at: string | null;
   created_at: string;
+  /** 060　這次只算差額：前面付清的已經扣掉 */
+  carries?: boolean;
 }
 
 export interface SettlementItem {
@@ -140,7 +142,20 @@ export interface ShareToken {
 // ── Extended types with relations ──────────────────────────────────────────────
 
 export type TripWithMembers = Trip & { trip_members: TripMember[] };
-export type ExpenseWithSplits = Expense & { expense_splits: ExpenseSplit[] };
+/** 060　代購的一件。名字另外放（`expense_proxy_names`），看不到的人讀回來是 null */
+export interface ExpenseProxyItem {
+  id: string;
+  expense_id: string;
+  buyer_member_id: string | null;
+  for_member_id: string | null;
+  outside: boolean;
+  amount_foreign: number | null;
+  amount_twd: number | null;
+  cash: boolean;
+  sort_order: number;
+  expense_proxy_names?: { person_id: string; name: string; emoji: string; typed_by: string | null } | null;
+}
+export type ExpenseWithSplits = Expense & { expense_splits: ExpenseSplit[]; expense_proxy_items?: ExpenseProxyItem[] };
 
 // ── Supabase Database shape ────────────────────────────────────────────────────
 

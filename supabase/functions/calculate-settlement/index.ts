@@ -21,6 +21,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/helpers.ts";
 import { canSettle, type TripDbStatus } from "../_shared/trip-status.ts";
+import { carriedPaid, type PastSettlement, type ProxyItem } from "../_shared/proxy.ts";
 import { runSettlement, type Member, type Expense, type Split } from "../_shared/settlement-engine.ts";
 
 // ─── Handler ──────────────────────────────────────────────────────────────────
@@ -69,7 +70,7 @@ serve(async (req) => {
         .order("sort_order"),
       supabase
         .from("expenses")
-        .select("id, payer_member_id, twd_amount, expense_type, is_sponsor")
+        .select("id, payer_member_id, twd_amount, foreign_amount, expense_type, is_sponsor")
         .eq("trip_id", trip_id)
         .is("deleted_at", null)          // CR Issue #2：排除軟刪除費用
         .neq("expense_type", "personal") // personal 費用不進結算
@@ -106,6 +107,22 @@ serve(async (req) => {
       allSplits = (data ?? []) as Split[];
     }
 
+    /* 代購件，和之前確認過的結算（付清後才補代購，只轉差額）。
+       有沒有代購看整趟，不只看算得進去的那幾筆 */
+    const [proxyRes, pastRes] = await Promise.all([
+      supabase.from("expense_proxy_items")
+        .select("id, expense_id, buyer_member_id, for_member_id, outside, amount_foreign, amount_twd, cash, expenses!inner(trip_id, deleted_at)")
+        .eq("expenses.trip_id", trip_id).is("expenses.deleted_at", null),
+      supabase.from("settlements")
+        .select("created_at, carries, settlement_items(from_member_id, to_member_id, amount, is_cleared)")
+        .eq("trip_id", trip_id).eq("status", "confirmed"),
+    ]);
+    if (proxyRes.error) throw proxyRes.error;
+    if (pastRes.error) throw pastRes.error;
+    const proxies = (proxyRes.data ?? []) as unknown as (ProxyItem & { expense_id: string })[];
+    for (const exp of expenses) exp.proxies = proxies.filter((p) => p.expense_id === exp.id);
+    const paid = carriedPaid(proxies.length > 0, (pastRes.data ?? []) as PastSettlement[]);
+
     /* CR Issue #6 原本在這裡：shared 零參與人 → 整趟回 422。
        R-10（2026-11 產品負責人拍板）推翻：0 人的舊資料**整筆算付款人自己的**，
        由 runSettlement 處理（帳永遠平衡），不再讓一筆舊資料擋住整趟結算。
@@ -114,7 +131,7 @@ serve(async (req) => {
     // ── 5. Calculate（CR Issue #5：改呼叫 shared runSettlement）───────────────
     let result: ReturnType<typeof runSettlement>;
     try {
-      result = runSettlement(members, expenses, allSplits);
+      result = runSettlement(members, expenses, allSplits, paid);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (message.includes("settlement_integrity_error")) {
@@ -143,7 +160,7 @@ serve(async (req) => {
     // 建立新 settlement（draft，等待使用者確認）
     const { data: settlement, error: settlErr } = await admin
       .from("settlements")
-      .insert({ trip_id, created_by: user.id, status: "draft" })
+      .insert({ trip_id, created_by: user.id, status: "draft", carries: paid.length > 0 })
       .select()
       .single();
 
