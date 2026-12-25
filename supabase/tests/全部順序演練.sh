@@ -18,7 +18,9 @@ mkdir -p "$W/m/過夜/工具" "$W/m/supabase/migrations"; cp 過夜/工具/{mkdb
 bash "$W/m/過夜/工具/mkdb.sh" > "$W/mk"; [ ! -s "$W/mk" ] || { cat "$W/mk"; no '001～019 套不起來'; }
 sed -n "/^create schema backup/,/^S\$/p" supabase/tests/套用與退回.sh | sed '$d' | $Q -d t
 cat_ > "$W/c0"; data > "$W/d0"; grep -q '^expenses|40|' "$W/d0" || no '假的舊帳沒放進去'
-up; cat_ > "$W/c1"; data | diff "$W/d0" - && ok "${#ORDER[@]} 支照順序套用，原本每張表的每一列都沒變" || no '原本的帳變了'
+P0=$($Q -d t -c 'select count(*) from trip_members where person_id is null'); up; cat_ > "$W/c1"
+[ "$($Q -d t -c 'select count(*) from trip_members where person_id is null')" = "$P0" ] && ok '舊成員一位都沒有被連到通訊錄' || no '動到舊成員'
+data | diff "$W/d0" - && ok "${#ORDER[@]} 支照順序套用，原本每張表的每一列都沒變" || no '原本的帳變了'
 $Q -d postgres -c 'drop database if exists tz_all' -c 'create database tz_all template t'
 $Q -d t -c 'truncate auth.users, profiles cascade'
 for x in 022_024_多人打底 040_042_邀請與權限; do node "supabase/tests/$x.cjs" > "$W/o" 2>&1 || { grep '✗' "$W/o" || tail -5 "$W/o"; no "$x"; }; ok "$x（$(grep -c '^✓' "$W/o") 項）"; done
