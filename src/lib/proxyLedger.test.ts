@@ -101,4 +101,13 @@ describe('跟日常一起結', () => {
     for (const members of [[M('me', '小君', 'u1'), M('mei', '小美', 'u2')], [M('me', '小君', null), M('mei', '小美', 'u2')], [M('me', '小君', 'u9'), M('mei', '小美')], [M('me', '小君', 'u9'), M('mei', '小美', 'u2')]])
       expect(lineSum(settledText(after.settlements[0], { ...after, me: 'mei', members }))).toBe(370);
   });
+  it('代購收和退剛好抵掉：每一筆的「扣」結清前後一樣', () => {
+    const g = { ...h, proxies: [due('1', 500, { member_id: 'mei' }), due('2', -500, { member_id: 'mei' })] }, Q = proxiesWith(g, 'mei');
+    const cut = (t: string) => t.split('\n').filter(l => l.includes('東西')).map(l => l.startsWith('扣 '));
+    const before = cut(billText([], g.members[0], g.members[1], '2026-04-01', g.dues!, Q));
+    const plan = settlePlan([], 'me', 'mei', 1000, 'keep', g.dues!, Q), after = applySettle(g, { other: 'mei', on: '2026-04-01', plan, newId: 'n' }, 'n');
+    expect(before).toEqual([true, false]);
+    for (const members of [g.members, [M('me', '小君', 'u1'), M('mei', '小美', 'u2')]])
+      expect(cut(settledText(after.settlements[0], { ...after, members }))).toEqual(before);
+  });
 });

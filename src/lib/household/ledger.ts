@@ -203,13 +203,13 @@ export interface SettlementView {
 }
 /** 代購那幾行，換成「誰轉給誰」的方向：正＝跟轉帳同方向 */
 function proxyRows(s: HSettlement, members: HMember[]) {
-  const to = members.find(m => m.id === s.to_member_id)?.user_id;
+  const from = members.find(m => m.id === s.from_member_id)?.user_id, to = members.find(m => m.id === s.to_member_id)?.user_id;
   const rest = sum(s.household_settlement_items.map(i => (i.member_id === s.from_member_id ? 1 : -1) * i.repaid)) + sum(s.household_settlement_trips.map(i => i.dir * i.repaid));
   const got = sum((s.proxy_settlements ?? []).map(p => p.amount));
   return (s.proxy_settlements ?? []).flatMap(p => {
     /* 收代購錢的人是轉出去的那一位，這幾行就是反方向（抵掉的）。先看哪個方向加起來等於這次轉的錢：
        帳號會解除連結、會換，金額不會。代購收和退剛好抵掉、分不出來時才看帳號 */
-    const dir = got ? (rest + got === s.amount ? 1 : -1) : !to || p.user_id === to ? 1 : -1;
+    const dir = got ? (rest + got === s.amount ? 1 : -1) : p.user_id === to ? 1 : p.user_id === from || (!from && to) ? -1 : 1;
     return p.proxy_payments.map(i => ({ ...i, repaid: dir * i.got || 0, waived: dir * (i.off - i.off_back) || 0 }));
   }).sort((a, b) => a.expense_date.localeCompare(b.expense_date));
 }
