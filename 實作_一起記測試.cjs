@@ -62,6 +62,9 @@ async function whole() {
   await s.go(`${T}/more`);
   const more = await s.text();
   ok(more.includes('退出這趟') && !/編輯行程|刪除行程|找旅伴/.test(more), '甲7 旅伴的更多只有自己能做的', more);
+  await s.go(`${T}/edit`); ok(!/去哪|記下來|存起來/.test((await s.text()).replace(/記一筆/g, '')), '甲7b 直接打網址也打不開編輯行程', (await s.text()).slice(0, 80));
+  await s.go(`${T}/delete`); ok(!/刪除行程|刪掉這趟/.test(await s.text()), '甲7c 直接打網址也打不開刪除');
+  await s.go(`${T}/invite`); ok(!(await s.text()).includes('複製邀請連結'), '甲7d 旅伴進不了邀請頁');
   await s.go(T);
 
   const n0 = await s.rows();
@@ -78,7 +81,9 @@ async function whole() {
   ok(Number((await s.row('ZZ 小美買的水')).twd_amount) === 200, '甲13 還沒選之前不會蓋掉');
   await s.tap(`留${mate}的`); await H.sleep(300);
   ok(Number((await s.row('ZZ 小美買的水')).twd_amount) === 200, '甲14 留對方的，就是對方的金額');
-  await s.tap('ZZ 小美買的水', true); await s.type(AMT, '150'); await s.other(id, { twd_amount: 210 }, MATE); await s.tap('記下來'); await s.tap('留我的'); await H.sleep(400);
+  await s.tap('ZZ 小美買的水', true); await s.type(AMT, '150'); await s.other(id, { twd_amount: 210 }, MATE); await s.tap('記下來'); await s.other(id, { twd_amount: 220 }, MATE); await s.tap('留我的');
+  ok(await s.see('$220') && Number((await s.row('ZZ 小美買的水')).twd_amount) === 220, '甲14b 比較的時候對方又改一次：再問一次，沒有蓋掉', await s.text('.dlg'));
+  await s.tap('留我的'); await H.sleep(400);
   ok(Number((await s.row('ZZ 小美買的水')).twd_amount) === 150, '甲15 留我的，就是我的金額', (await s.row('ZZ 小美買的水')).twd_amount);
 
   await s.tap('ZZ 小美買的水', true); await s.tap('刪除這筆');
