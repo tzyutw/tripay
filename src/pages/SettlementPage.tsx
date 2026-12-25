@@ -634,10 +634,12 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       <div className="min-h-screen bg-bg flex flex-col">
         {Nav}
         {place && !inTab ? (
-          <div className="donemap">
-            <TripMap place={place} H={170} at={[0.67, 104]} zoom={1.4} avoid={[180, 90]} />
-            <div className="plate">{DoneText}</div>
-          </div>
+          <>
+            <div className="doneplate" style={{ paddingTop: 16 }}>{DoneText}</div>
+            <div className="donemap">
+              <TripMap place={place} H={140} at={[0.67, 72]} zoom={1.4} />
+            </div>
+          </>
         ) : inTab ? <div className="doneplate" style={{ paddingTop: 16 }}>{DoneText}</div> : (
           <div className="empty" style={{ padding: '30px 22px' }}>
             <FoldSignature />
