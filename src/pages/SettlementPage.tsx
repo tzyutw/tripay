@@ -767,7 +767,7 @@ function SettleProxies({ trip, expenses, me, tx, paid }: { trip: TripWithMembers
     {noTwd > 0 && <p className="hint pxline">還有 {noTwd} 筆台幣沒填，上面少算了它。</p>}
     {paid.length > 0 && <><div className="listhd"><span>已經付清</span></div>
       {paid.map(p => <div className="pxline paidline" key={`${p.from}>${p.to}`}><span>{pair(p.from, p.to)}</span><span className="money">{money(p.amount)}</span></div>)}</>}
-    <ProxyDues tripId={trip.id} />
+    <ProxyDues tripId={trip.id} expenses={expenses} />
   </>;
 }
 

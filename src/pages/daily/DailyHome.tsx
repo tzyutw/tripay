@@ -3,7 +3,9 @@ import { Fragment, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
-import { allClear, monthList, monthSum, duesWith, netAll, openWith, proxiesWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
+import { allClear, monthList, monthSum, duesWith, netAll, openWith, pendingWith, proxiesWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
+import { useQuery } from '@tanstack/react-query';
+import { proxyPast } from '@/lib/proxyDues';
 import { duesNet, owedPeople } from '@/lib/proxyLedger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
@@ -18,7 +20,7 @@ const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 const VIEWS: [View, string][] = [['all', '全部'], ['personal', SCOPE.personal], ['home', SCOPE.home]];
 
 /** 跟家人的帳那一行：有沒有、要說什麼 */
-function owe(H: Household): { text: string; open: boolean } | null {
+function owe(H: Household, soloPast: boolean): { text: string; open: boolean } | null {
   const others = H.members.filter(m => m.id !== H.me);
   let get = 0, pay = 0, open = false;
   others.forEach(m => {
@@ -30,7 +32,8 @@ function owe(H: Household): { text: string; open: boolean } | null {
   const outside = owedPeople((H.proxies ?? []).filter(d => !d.member_id), []);
   outside.forEach(p => { const v = duesNet(p.open); open = true; if (v > 0) get += v; else pay -= v; });
   if (!open) {
-    const text = H.settlements.length ? allClear(H) : restText(H, others.map(m => m.id));
+    const rest = restText(H, others.map(m => m.id)), wait = others.some(m => pendingWith(H, m.id).length);
+    const text = !wait && (H.settlements.length || (soloPast && !rest)) ? allClear(H) : rest;
     return text ? { text, open } : null;
   }
   const text = [get && `${outside.length ? '' : '家人'}要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || (outside.length ? '還有代購沒結' : '互相抵掉了，按一下結清');
@@ -39,10 +42,11 @@ function owe(H: Household): { text: string; open: boolean } | null {
 
 export default function DailyHome({ H }: { H: Household }) {
   const navigate = useNavigate(), [q] = useSearchParams(), today = useToday();
+  const { data: solo = [] } = useQuery(proxyPast());
   const ym = YM.test(q.get('m') ?? '') ? q.get('m')! : ymOf(today), n = +ym.slice(5);
   /* 整本帳空了就沒有頁籤可切，一律看全部 */
   const view = H.entries.length ? viewOf(q.get('f')) : 'all', all = view === 'all', side = view === 'all' ? '' : SCOPE[view], shown = inView(H.entries, H.me, view);
-  const M = monthSum(shown, H.me, ym), oweText = view === 'personal' ? null : owe(H), other = useElsewhere(ym);
+  const M = monthSum(shown, H.me, ym), oweText = view === 'personal' ? null : owe(H, solo.some(s => !s.household_settlement_id)), other = useElsewhere(ym);
   const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(shown, H.me, k).paid })) : [];
   /* 網址還留著個人或家用的話拿掉，不然記了第一筆會跳到看不到它的那一邊 */
   const stale = !H.entries.length && q.has('f');

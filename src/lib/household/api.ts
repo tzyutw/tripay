@@ -209,7 +209,7 @@ const TRIP_KEYS = ['settlement', 'statements', 'trip-household-paid', 'my-cards'
 export interface SettleArgs { other: string; on: string; plan: SettlePlan; newId: string }
 export const useSettle = () => useWrite((a: SettleArgs) =>
   rpc<string>('settle_household', { p_other: a.other, p_amount: a.plan.amount, p_on: a.on, p_items: a.plan.items, p_new_id: a.newId, p_trips: a.plan.trips,
-    /* 沒有代購就不帶，資料庫還沒更新時照樣能結 */
+    /* 沒有代購就不帶 */
     ...(a.plan.proxies.length ? { p_proxies: a.plan.proxies } : {}) }), applySettle, TRIP_KEYS);
 export const useUndoSettle = () => useWrite((id: string) => rpc<null>('undo_household_settlement', { p_settlement: id }), applyUndo, TRIP_KEYS);
 /** 跟沒同行的人結清，不用有日常帳本。同一個 newId 送兩次只算一次 */
@@ -226,6 +226,8 @@ export const useUndoProxy = () => {
   const qc = useQueryClient();
   return useWrite(async (id: string) => {
     await rpc<null>('undo_proxy_settlement', { p_settlement: id });
+    /* 先把欠的讀回來再拿掉紀錄，不然這一位會有一瞬間什麼都沒有 */
+    await qc.refetchQueries({ queryKey: proxyDues().queryKey });
     qc.setQueryData(proxyPast().queryKey, L => L?.filter(s => s.id !== id));
   });
 };

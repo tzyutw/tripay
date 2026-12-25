@@ -40,7 +40,7 @@ export interface ProxyPast {
   id: string; person_id: string; person_name: string; person_emoji: string; amount: number; settled_on: string; created_at: string;
   /** 跟日常一起結的，要從日常那邊改回還沒 */
   household_settlement_id: string | null;
-  proxy_payments: { got: number; off: number; off_back: number }[];
+  proxy_payments: { expense_id: string | null; got: number; off: number; off_back: number }[];
 }
 const myId = async () => {
   const { data: { session }, error } = await supabase.auth.getSession();
@@ -52,7 +52,7 @@ export const proxyPast = () => queryOptions({
   queryKey: ['household', 'proxy-past'], retry: false,
   queryFn: async () => {
     const { data, error } = await supabase.from('proxy_settlements' as never)
-      .select('id, person_id, person_name, person_emoji, amount, settled_on, created_at, household_settlement_id, proxy_payments(got, off, off_back)')
+      .select('id, person_id, person_name, person_emoji, amount, settled_on, created_at, household_settlement_id, proxy_payments(expense_id, got, off, off_back)')
       .eq('user_id', await myId()).order('settled_on', { ascending: false }).order('created_at', { ascending: false });
     if (error) throw error;
     return (data ?? []) as unknown as ProxyPast[];

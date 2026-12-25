@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Icon } from '@/components/Icon';
 import Dialog from '@/components/shared/Dialog';
 import { askText, proxyTodos, viewerOf } from '@/lib/proxyView';
-import { duesSum, proxyDues } from '@/lib/proxyDues';
+import { duesSum, proxyDues, proxyPast } from '@/lib/proxyDues';
 import { gap, money } from '@/lib/format';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 
@@ -30,11 +30,14 @@ export function ProxyTodos({ trip, expenses, me, onEdit }: { trip: TripWithMembe
   </>;
 }
 
-/** 這一趟還要跟沒同行的人收多少。讀不到就不顯示，不擋整頁 */
-export function ProxyDues({ tripId }: { tripId: string }) {
+/** 這一趟還要跟沒同行的人收多少。都收齊了也留著，按錯才改得回來。讀不到就不顯示，不擋整頁 */
+export function ProxyDues({ tripId, expenses }: { tripId: string; expenses: { id: string }[] }) {
   const { data = [] } = useQuery(proxyDues()), navigate = useNavigate();
   const s = duesSum(data.filter(d => d.trip_id === tripId));
-  if (!s.people) return null;
+  const { data: past = [] } = useQuery(proxyPast());
+  if (!s.people && !past.some(p => p.proxy_payments.some(x => expenses.some(e => e.id === x.expense_id)))) return null;
+  if (!s.people) return <button className="owerow" onClick={() => navigate('/owed')}>
+    <span className="mid"><b>代購・都結清了</b></span><Icon name="next" size={16} /></button>;
   return <button className="owerow" onClick={() => navigate('/owed')}>
     <span className="mid"><b>代購・要收回 <span className="money">{money(s.due)}</span></b>
       <span>{s.people} 個沒同行的人{s.back ? `，另要退 ${money(s.back)}` : ''}{s.pending ? `，${s.pending} 筆台幣還沒填` : ''}</span></span>

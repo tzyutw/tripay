@@ -56,7 +56,7 @@ const settle = (all: (t: string) => Row[], id: string, person: string, amount: n
   const w = all('people').find(x => x.id === person);
   pays.push(...items.map(i => ({ settlement: id, person, expense: i.expense_id, got: i.repaid, waived: i.waived })));
   all('proxy_settlements').push({ id, user_id: 'u1', person_id: person, person_name: w?.name ?? '', person_emoji: w?.emoji ?? '', amount, settled_on: on, created_at: `${on}T00:00:00Z`, household_settlement_id: null,
-    proxy_payments: items.map(i => ({ got: i.repaid, off: Math.max(0, i.waived), off_back: Math.max(0, -i.waived) })) });
+    proxy_payments: items.map(i => ({ expense_id: i.expense_id, got: i.repaid, off: Math.max(0, i.waived), off_back: Math.max(0, -i.waived) })) });
 };
 /** 收過錢的那幾筆。第一次讀到才放，讓 fixtures 先排好 */
 export function pxSeed(all: (t: string) => Row[]) {
