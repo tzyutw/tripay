@@ -7,7 +7,7 @@ import { localToday } from '@/lib/tripDays';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
-import { PX_RPC, pxPeople, pxRpc, savedItems } from './proxyStub';
+import { PX_RPC, pxPeople, pxRpc, pxSeed, savedItems } from './proxyStub';
 
 /* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
 const MY_RPC = ['my_card_books', 'person_link_state', 'create_person_invite', 'unlink_person', 'accept_person_invite', 'peek_person_invite'];
@@ -180,6 +180,7 @@ function cascade(table: string, r: Row) {
 }
 
 function chain(table: string) {
+  if (table === 'proxy_settlements') pxSeed(all);
   /* ⚠️ `rows[table]` 會被寫入改動，所以**每次取用都要重讀**，
      不能在函式開頭抓一份快照——抓了快照就等於寫進去也讀不到。 */
   const R = rows as unknown as Record<string, Record<string, unknown>[]>;

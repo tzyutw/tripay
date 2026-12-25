@@ -3,7 +3,8 @@ import { Fragment, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
-import { allClear, monthList, monthSum, duesWith, netAll, openWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
+import { allClear, monthList, monthSum, duesWith, netAll, openWith, proxiesWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
+import { duesNet, owedPeople } from '@/lib/proxyLedger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
 import { useToday } from '@/lib/household/hooks';
@@ -21,15 +22,18 @@ function owe(H: Household): { text: string; open: boolean } | null {
   const others = H.members.filter(m => m.id !== H.me);
   let get = 0, pay = 0, open = false;
   others.forEach(m => {
-    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id), v = netAll(L, T, H.me, m.id);
-    if (L.length || T.length) open = true;
+    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id), P = proxiesWith(H, m.id), v = netAll(L, T, H.me, m.id, P);
+    if (L.length || T.length || P.length) open = true;
     if (v > 0) get += v; else pay -= v;
   });
+  /* 幫不在日常裡的人代購的，也是還沒結的帳 */
+  const outside = owedPeople((H.proxies ?? []).filter(d => !d.member_id), []);
+  outside.forEach(p => { const v = duesNet(p.open); open = true; if (v > 0) get += v; else pay -= v; });
   if (!open) {
     const text = H.settlements.length ? allClear(H) : restText(H, others.map(m => m.id));
     return text ? { text, open } : null;
   }
-  const text = [get && `家人要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || '互相抵掉了，按一下結清';
+  const text = [get && `${outside.length ? '' : '家人'}要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || (outside.length ? '還有代購沒結' : '互相抵掉了，按一下結清');
   return { text, open };
 }
 

@@ -3,6 +3,7 @@
  *   ?direct=1              從連結直接開到那一頁，沒有上一頁
  *   ?data=empty            一筆都沒有　　?data=long　塞爆版面的名字和金額
  *   ?dues=1               有旅遊和副卡要一起結（兩趟結算好的、一期還沒結算、一趟以前的）　　?dues=only 只有旅遊　　?dues=old|wait 只有以前的／只有還沒結算的　　?dues=down 讀不到
+ *   ?px=1　幫小美和沒同行的人代購過（配 dues 一起結）
  *   ?who=ask               推不出哪一位是自己：開日常之前先問
  *   ?as=mei                換成小美的角度　　?joined=0　小美還沒加入
  *   ?route=/daily-invite/demo&inv=ok|move|joined|self|busy|bad|late|anon   點開邀請連結
@@ -14,7 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { localToday } from '@/lib/tripDays';
-import type { HCategoryRow, HEntry, HMember, HSettlement, Scope, SplitMode, TripDue } from '@/lib/household/types';
+import type { HCategoryRow, HEntry, HMember, Household, HSettlement, Scope, SplitMode, TripDue } from '@/lib/household/types';
 import { DEFAULTS } from '@/lib/household/categories';
 import { splitAmounts } from '@/lib/household/ledger';
 import '@/index.css';
@@ -72,6 +73,12 @@ let dues: TripDue[] = !D ? [] : [due('t1', long ? '名字很長的那一趟 2026
 if (D === 'only') entries = [];
 if (D === 'old') dues = dues.filter(d => d.old);
 if (D === 'wait') dues = dues.filter(d => d.left === null);
+/* 代購：正＝對方要給 Rozi。p-mei 就是日常的小美 */
+type Px = NonNullable<Household['proxies']>[number];
+const pd = (id: string, title: string, left: number | null, o: Partial<Px> = {}): Px => ({ person_id: 'p-mei', name: '小美', emoji: '🐱', member_id: 'mei', expense_id: id, trip_id: 't1', trip: '釜山慶生🎉',
+  title, date: ago(18), currency: 'KRW', foreign: 30000, got: 0, left, gone: false, ...o });
+let px: Px[] = !Q.get('px') || as === 'mei' ? [] : [pd('x91', '百貨公司', 630), pd('x92', '免稅店香水', -200, { got: 1200 }), pd('x93', '超市零食', null),
+  pd('x94', '藥妝店', 420, { person_id: 'p-hua', name: '小華', emoji: '', member_id: null })];
 const paidBy: Record<string, { d: TripDue; repaid: number; waived: number }[]> = {};
 
 const trip = { id: 't1', owner_id: 'u-me', name: '宜蘭兩天一夜', kind: 'trip', currency: 'TWD', start_date: ago(10), end_date: ago(9), owner_member_id: 'tm1', cash_rate_twd: null, cash_rate_foreign: null,
@@ -105,6 +112,7 @@ function save(p: P) {
   entries = [...entries.filter(e => e.id !== id), next];
   return ok({ id, updated_at: now });
 }
+const pxPaid: Record<string, Px[]> = {};
 const RPC: Record<string, (a: never) => { data: unknown; error: unknown }> = {
   ensure_household: () => ok('h'),
   add_household_member: ({ p_name, p_emoji }: { p_name: string; p_emoji: string }) => {
@@ -116,27 +124,34 @@ const RPC: Record<string, (a: never) => { data: unknown; error: unknown }> = {
   delete_household_entry: ({ p_entry }: { p_entry: string }) => {
     const e = entries.find(x => x.id === p_entry); if (!e || !seen(e)) return no('42501');
     if (e.household_shares.some(s => s.repaid || s.waived)) return no('HH002'); if (e.payer_member_id !== as && e.created_by !== uid) return no('HH004'); e.deleted = true; return ok(null); },
-  settle_household: ({ p_other, p_amount, p_on, p_items, p_new_id, p_trips }: { p_other: string; p_amount: number; p_on: string; p_new_id: string; p_items: { entry_id: string; left: number; repaid: number; waived: number }[]; p_trips: { trip_id: string; left: number; repaid: number; waived: number }[] }) => {
+  settle_household: ({ p_other, p_amount, p_on, p_items, p_new_id, p_trips, p_proxies = [] }: { p_proxies?: { person_id: string; expense_id: string; left: number; repaid: number; waived: number }[] } & { p_other: string; p_amount: number; p_on: string; p_new_id: string; p_items: { entry_id: string; left: number; repaid: number; waived: number }[]; p_trips: { trip_id: string; left: number; repaid: number; waived: number }[] }) => {
     if (settlements.some(s => s.id === p_new_id)) return ok(p_new_id);
     const L = p_items.map(i => { const e = entries.find(x => x.id === i.entry_id)!, debtor = e.payer_member_id === as ? p_other : as; return { i, debtor, s: e.household_shares.find(x => x.member_id === debtor) }; });
     if (fail === 'changed') { fail = ''; return no('HH001'); }
     const flip = as === 'me' ? 1 : -1, T = p_trips.map(i => ({ i, d: dues.find(x => x.trip_id === i.trip_id)! }));
     if (T.some(({ i, d }) => !d || !d.left || d.left * flip !== i.left)) return no('HH001');
-    if (!(L.length + T.length) || L.some(({ i, s }) => !s || s.amount - s.repaid - s.waived !== i.left)) return no('HH001');
-    if (L.reduce((a, { i, debtor }) => a + (debtor === p_other ? i.repaid : -i.repaid), 0) + T.reduce((a, { i }) => a + i.repaid, 0) !== p_amount) return no('HH003');
+    const X = p_proxies.map(i => ({ i, d: px.find(d => d.expense_id === i.expense_id && d.person_id === i.person_id && d.member_id === p_other) }));
+    if (X.some(({ i, d }) => !d || d.left !== i.left || (i.waived && i.repaid + i.waived !== i.left))) return no('HH001');
+    if (!(L.length + T.length + X.length) || L.some(({ i, s }) => !s || s.amount - s.repaid - s.waived !== i.left)) return no('HH001');
+    if (L.reduce((a, { i, debtor }) => a + (debtor === p_other ? i.repaid : -i.repaid), 0) + T.reduce((a, { i }) => a + i.repaid, 0) + X.reduce((a, { i }) => a + i.repaid, 0) !== p_amount) return no('HH003');
     paidBy[p_new_id] = T.map(({ i, d }) => ({ d: { ...d }, repaid: i.repaid * flip, waived: i.waived * flip }));
     dues = dues.map(d => { const p = paidBy[p_new_id].find(x => x.d.trip_id === d.trip_id); return p ? { ...d, left: d.left! - p.repaid - p.waived, paid: d.paid + p.repaid + p.waived, old: false } : d; });
+    pxPaid[p_new_id] = structuredClone(X.map(({ d }) => d!));
+    px = px.map(d => { const x = X.find(y => y.d === d); return x ? { ...d, got: d.got + x.i.repaid, left: d.left! - x.i.repaid - x.i.waived } : d; });
     for (const { i, s } of L) { s!.repaid += i.repaid; s!.waived += i.waived; }
     const [from, to] = p_amount >= 0 ? [p_other, as] : [as, p_other];
     settlements.push({ id: p_new_id, from_member_id: from, to_member_id: to, amount: Math.abs(p_amount), settled_on: p_on, created_at: new Date().toISOString(),
       household_settlement_items: L.map(({ i, debtor }) => ({ entry_id: i.entry_id, member_id: debtor, repaid: i.repaid, waived: i.waived })),
-      household_settlement_trips: T.map(({ i, d }) => { const s = i.left > 0 ? 1 : -1; return { trip_id: d.trip_id, name: d.name, kind: d.kind, on_date: d.date, dir: (i.left > 0) === (p_amount >= 0) ? 1 : -1, repaid: s * i.repaid, waived: s * i.waived }; }) });
+      household_settlement_trips: T.map(({ i, d }) => { const s = i.left > 0 ? 1 : -1; return { trip_id: d.trip_id, name: d.name, kind: d.kind, on_date: d.date, dir: (i.left > 0) === (p_amount >= 0) ? 1 : -1, repaid: s * i.repaid, waived: s * i.waived }; }),
+      proxy_settlements: X.length ? [{ user_id: uid, amount: X.reduce((a, { i }) => a + i.repaid, 0), proxy_payments: X.map(({ i, d }) => ({ title: d!.title, expense_date: d!.date, got: i.repaid, off: Math.max(0, i.waived), off_back: Math.max(0, -i.waived) })) }] : [] });
     return ok(p_new_id); },
   undo_household_settlement: ({ p_settlement }: { p_settlement: string }) => {
     const s = settlements.find(x => x.id === p_settlement); if (!s) return no('42501');
     for (const i of s.household_settlement_items) { const x = entries.find(e => e.id === i.entry_id)!.household_shares.find(y => y.member_id === i.member_id)!; x.repaid -= i.repaid; x.waived -= i.waived; }
     dues = dues.map(d => paidBy[p_settlement]?.find(x => x.d.trip_id === d.trip_id)?.d ?? d);
+    px = px.map(d => pxPaid[p_settlement]?.find(x => x.expense_id === d.expense_id) ?? d);
     settlements = settlements.filter(x => x !== s); return ok(null); },
+  my_proxy_dues: () => D === 'down' ? no('XX') : ok(px.filter(d => d.left !== 0)),
   household_trip_dues: () => D === 'down' ? no('XX') : ok(dues.filter(d => d.left !== 0 && (as === 'me' || !d.old)).map(d => as === 'me' ? d : { ...d, member_id: 'me', left: d.left && -d.left, paid: -d.paid })),
 };
 const inv = Q.get('inv') ?? 'ok';
@@ -156,7 +171,7 @@ const TABLE: Record<string, () => unknown[]> = {
   households: () => [{ owner_id: 'u-me' }], trips: () => trips.length ? [trip] : [],
   household_members: () => whoAsk && !calls.some(c => c.fn === 'ensure_household') ? [] : members, household_entries: () => entries.filter(seen),
   household_settlements: () => settlements.filter(s => [s.from_member_id, s.to_member_id].includes(as)),
-  household_categories: () => categories[uid], expenses: () => trips,
+  household_categories: () => categories[uid], proxy_settlements: () => [], expenses: () => trips,
 };
 const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
 (window as unknown as { __SUPABASE_STUB__: unknown }).__SUPABASE_STUB__ = {
@@ -166,7 +181,7 @@ const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
     await wait(60);
     if (fail === 'write') return { data: null, error: { message: 'Failed to fetch' } };
     /* 其實存進去了，只是回應沒等到。讀旅遊那支不算，要留給寫入 */
-    if (fail === 'slow' && fn !== 'household_trip_dues') { fail = ''; RPC[fn](args); return { data: null, error: { message: 'Failed to fetch（逾時）' } }; }
+    if (fail === 'slow' && fn !== 'household_trip_dues' && fn !== 'my_proxy_dues') { fail = ''; RPC[fn](args); return { data: null, error: { message: 'Failed to fetch（逾時）' } }; }
     return RPC[fn](args);
   },
   from: (t: string) => {
@@ -194,6 +209,7 @@ const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
 };
 
 const { default: DailyPage } = await import('@/pages/daily/DailyPage');
+const { default: OwedPage } = await import('@/pages/owed/OwedPage');
 const { default: TripListPage } = await import('@/pages/TripListPage');
 const { default: InvitePage } = await import('@/pages/cards/InvitePage');
 function Where() { const l = useLocation(); (window as unknown as { __AT__: string }).__AT__ = l.pathname + l.search; return null; }
@@ -202,7 +218,7 @@ createRoot(document.getElementById('root')!).render(
     <ToastProvider>
       <MemoryRouter initialEntries={Q.get('route') ? [...(Q.has('direct') ? [] : ['/daily']), Q.get('route')!] : ['/daily']}>
         <Where />
-        <Routes><Route path="/daily/*" element={<DailyPage />} /><Route path="/" element={<TripListPage />} /><Route path="/daily-invite/:code" element={<InvitePage kind="daily" />} /><Route path="*" element={<div>別的頁面</div>} /></Routes>
+        <Routes><Route path="/daily/*" element={<DailyPage />} /><Route path="/owed/*" element={<OwedPage />} /><Route path="/" element={<TripListPage />} /><Route path="/daily-invite/:code" element={<InvitePage kind="daily" />} /><Route path="*" element={<div>別的頁面</div>} /></Routes>
       </MemoryRouter>
     </ToastProvider>
   </QueryClientProvider>,

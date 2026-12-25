@@ -6,6 +6,8 @@ import { tripSummary } from '@/lib/summary';
 import { fetchSelfPerson } from '@/lib/self';
 import type { DailyBook } from '@/lib/billImport/plan';
 import { EXPENSE_ROW, type ExpenseWithSplits, type TripWithMembers } from '@/types/database';
+import { proxyDues, proxyPast, type ProxyDue } from '@/lib/proxyDues';
+import { afterSettle, dueKey, type ProxyPlan } from '@/lib/proxyLedger';
 import type { Candidate, Draft, SettlePlan } from './ledger';
 import { draftShares } from './ledger';
 import type { HCategoryRow, HEntry, HMember, Household, HSettlement, TripDue } from './types';
@@ -45,25 +47,26 @@ export function useHousehold(enabled = true) {
     queryFn: async ({ signal }) => {
       const uid = await userId();
       await rpc('ensure_household');
-      const [members, entries, settlements, categories, homes, dues] = await Promise.all([
+      const [members, entries, settlements, categories, homes, dues, proxies] = await Promise.all([
         readAll<HMember>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order, brought_by')
           .order('sort_order').order('id').range(a, b).abortSignal(signal)),
         readAll<HEntry>((a, b) => supabase.from('household_entries')
           .select('id, kind, entry_date, category, category_emoji, title, amount, payer_member_id, split_mode, created_by, created_at, updated_at, household_shares(member_id, amount, fixed, repaid, waived, scope)')
           .order('entry_date', { ascending: false }).order('id').range(a, b).abortSignal(signal)),
         readAll<HSettlement>((a, b) => supabase.from('household_settlements')
-          .select('id, from_member_id, to_member_id, amount, settled_on, created_at, household_settlement_items(entry_id, member_id, repaid, waived), household_settlement_trips(trip_id, name, kind, on_date, dir, repaid, waived)')
+          .select('id, from_member_id, to_member_id, amount, settled_on, created_at, household_settlement_items(entry_id, member_id, repaid, waived), household_settlement_trips(trip_id, name, kind, on_date, dir, repaid, waived), proxy_settlements(user_id, amount, proxy_payments(title, expense_date, got, off, off_back))')
           .order('settled_on', { ascending: false }).order('id').range(a, b).abortSignal(signal)),
         readAll<HCategoryRow>((a, b) => supabase.from('household_categories').select('kind, name, emoji, scope, hidden')
           .order('created_at').order('name').range(a, b).abortSignal(signal)),
         readAll<{ owner_id: string | null }>((a, b) => supabase.from('households').select('owner_id').order('id').range(a, b).abortSignal(signal)),
         /* 旅遊讀不到，日常還是要能用；畫面會說讀不到，不會當成沒有 */
         rpc<TripDue[]>('household_trip_dues').catch(() => null),
+        rpc<ProxyDue[]>('my_proxy_dues').catch(() => null),
       ]);
       const me = members.find(m => m.user_id === uid);
       if (!me) throw new Error('家裡找不到自己');
       const owner = homes[0]?.owner_id;
-      return { me: me.id, owner: members.find(m => owner && m.user_id === owner)?.id ?? null, members, entries, settlements, categories, dues };
+      return { me: me.id, owner: members.find(m => owner && m.user_id === owner)?.id ?? null, members, entries, settlements, categories, dues, proxies };
     },
   });
 }
@@ -205,8 +208,27 @@ export const useDeleteEntry = () => useWrite((id: string) => rpc<null>('delete_h
 const TRIP_KEYS = ['settlement', 'statements', 'trip-household-paid', 'my-cards'];
 export interface SettleArgs { other: string; on: string; plan: SettlePlan; newId: string }
 export const useSettle = () => useWrite((a: SettleArgs) =>
-  rpc<string>('settle_household', { p_other: a.other, p_amount: a.plan.amount, p_on: a.on, p_items: a.plan.items, p_new_id: a.newId, p_trips: a.plan.trips }), applySettle, TRIP_KEYS);
+  rpc<string>('settle_household', { p_other: a.other, p_amount: a.plan.amount, p_on: a.on, p_items: a.plan.items, p_new_id: a.newId, p_trips: a.plan.trips,
+    /* 沒有代購就不帶，資料庫還沒更新時照樣能結 */
+    ...(a.plan.proxies.length ? { p_proxies: a.plan.proxies } : {}) }), applySettle, TRIP_KEYS);
 export const useUndoSettle = () => useWrite((id: string) => rpc<null>('undo_household_settlement', { p_settlement: id }), applyUndo, TRIP_KEYS);
+/** 跟沒同行的人結清，不用有日常帳本。同一個 newId 送兩次只算一次 */
+export interface ProxySettleArgs { person: string; on: string; plan: ProxyPlan; newId: string }
+export const useSettleProxy = () => {
+  const qc = useQueryClient();
+  return useWrite(async (a: ProxySettleArgs) => {
+    const id = await rpc<string>('settle_proxy', { p_person: a.person, p_amount: a.plan.amount, p_on: a.on, p_items: a.plan.items, p_new_id: a.newId });
+    qc.setQueryData(proxyDues().queryKey, L => L && afterSettle(L, a.plan.items));
+    return id;
+  });
+};
+export const useUndoProxy = () => {
+  const qc = useQueryClient();
+  return useWrite(async (id: string) => {
+    await rpc<null>('undo_proxy_settlement', { p_settlement: id });
+    qc.setQueryData(proxyPast().queryKey, L => L?.filter(s => s.id !== id));
+  });
+};
 export const useAddMember = () => useWrite((a: { name: string; emoji: string }) => rpc<string>('add_household_member', { p_name: a.name, p_emoji: a.emoji }),
   (H, a, id) => H.members.some(m => m.id === id) ? H
     : { ...H, members: [...H.members, { id, name: a.name.trim(), emoji: a.emoji, user_id: null, sort_order: 1e6 }] });
@@ -250,14 +272,18 @@ export function applySettle(H: Household, a: SettleArgs, id: string): Household 
     const p = d.member_id === a.other ? paid.get(d.trip_id) : undefined;
     return p ? { ...d, left: (d.left ?? 0) - p.repaid - p.waived, paid: d.paid + p.repaid + p.waived, old: false } : d;
   }).filter(d => d.left !== 0);
+  const gone = (H.proxies ?? []).filter(d => d.member_id === a.other), took = a.plan.proxies.map(i => ({ i, d: gone.find(d => dueKey(d) === dueKey(i)) }));
   return {
-    ...H, dues, entries: repay(H, items, 1),
+    ...H, dues, proxies: H.proxies && afterSettle(H.proxies, a.plan.proxies), entries: repay(H, items, 1),
     settlements: [{ id, from_member_id: from, to_member_id: to, amount: Math.abs(a.plan.amount), settled_on: a.on,
       created_at: new Date().toISOString(), household_settlement_items: items,
       household_settlement_trips: a.plan.trips.map(p => {
         const d = all.find(x => x.trip_id === p.trip_id && x.member_id === a.other)!, s = p.left > 0 ? 1 : -1;
         return { trip_id: p.trip_id, name: d.name, kind: d.kind, on_date: d.date, dir: (p.left > 0) === (a.plan.amount >= 0) ? 1 as const : -1 as const, repaid: s * p.repaid, waived: s * p.waived };
-      }) }, ...H.settlements],
+      }),
+      proxy_settlements: took.length ? [{ user_id: H.members.find(m => m.id === H.me)?.user_id ?? '', amount: took.reduce((x, { i }) => x + i.repaid, 0),
+        proxy_payments: took.map(({ i, d }) => ({ title: d?.title ?? '', expense_date: d?.date ?? a.on, got: i.repaid, off: Math.max(0, i.waived), off_back: Math.max(0, -i.waived) })) }] : [],
+      }, ...H.settlements],
   };
 }
 export function applyUndo(H: Household, id: string): Household {

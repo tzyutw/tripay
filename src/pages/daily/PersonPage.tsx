@@ -5,12 +5,14 @@ import { useToast } from '@/contexts/ToastContext';
 import { md } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
 import type { HEntry, Household, TripDue } from '@/lib/household/types';
-import { allClear, billText, dueKind, duesWith, howSplit, leftWith, netAll, oldDuesWith, openWith, waitingWith, repaidWith, settledText, settlementsWith, spaced } from '@/lib/household/ledger';
+import { allClear, billText, dueKind, duesWith, howSplit, leftWith, netAll, oldDuesWith, openWith, pendingWith, proxiesWith, waitingWith, repaidWith, settledText, settlementsWith, spaced } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import { useUndoSettle } from '@/lib/household/api';
-import { errorText, MSG_ELSEWHERE_FAIL, MSG_UNDONE } from '@/lib/household/messages';
+import { errorText, MSG_ELSEWHERE_FAIL, MSG_PROXY_FAIL, MSG_PROXY_WAIT, MSG_UNDONE } from '@/lib/household/messages';
 import { Dialog } from '@/components/household/BottomSheet';
 import { CatIcon, Chip, memberOf, TitleBar, twd } from '@/components/household/bits';
+import { dueKey } from '@/lib/proxyLedger';
+import ProxyLine from '@/components/household/ProxyLine';
 import SettleSheet from './SettleSheet';
 
 export default function PersonPage({ H }: { H: Household }) {
@@ -21,17 +23,21 @@ export default function PersonPage({ H }: { H: Household }) {
   if (id === H.me || !H.members.some(m => m.id === id)) return <Navigate to="/daily/family" replace />;
 
   const who = memberOf(H, id), nm = spaced(who.name), daily = openWith(H.entries, H.me, id);
-  const trips = duesWith(H, id), old = oldDuesWith(H, id), waiting = waitingWith(H, id), all = daily.length + trips.length;
+  const trips = duesWith(H, id), old = oldDuesWith(H, id), waiting = waitingWith(H, id);
+  const px = proxiesWith(H, id), pxWait = pendingWith(H, id), all = daily.length + trips.length + px.length;
   /* skip 記的是點過的：平常是「先不算」；開始記日常之前的旅遊本來就不算，點過才是「加進來」 */
   const now = daily.filter(e => !skip.includes(e.id)), nowT = [...trips.filter(d => !skip.includes(d.trip_id)), ...old.filter(d => skip.includes(d.trip_id))];
-  const picked = now.length + nowT.length, net = netAll(now, nowT, H.me, id), past = settlementsWith(H.settlements, H.me, id);
+  const nowP = px.filter(d => !skip.includes(dueKey(d)));
+  const picked = now.length + nowT.length + nowP.length, net = netAll(now, nowT, H.me, id, nowP), past = settlementsWith(H.settlements, H.me, id, H.members);
 
   /* 「先不算」記在這一頁的歷史裡，點進去改一筆再回來還在 */
   const keepSkip = (next: string[]) => {
     setSkip(next); navigate('.', { replace: true, relative: 'path', state: { ...(location.state as object | null), skip: next } });
   };
   const toggle = (e: string) => keepSkip(skip.includes(e) ? skip.filter(x => x !== e) : [...skip, e]);
-  const dailyIds = daily.map(e => e.id), tripIds = trips.map(d => d.trip_id), kinds = new Set(trips.map(d => d.kind));
+  const dailyIds = daily.map(e => e.id), tripIds = trips.map(d => d.trip_id), pxIds = px.map(dueKey), kinds = new Set(trips.map(d => d.kind));
+  /* 有兩種以上才需要「只結其中一種」 */
+  const groups = [{ t: '日常', ids: dailyIds }, { t: kinds.size > 1 ? '旅遊和副卡' : kinds.has('trip') ? '旅遊' : '副卡', ids: tripIds }, { t: '代購', ids: pxIds }].filter(g => g.ids.length);
   const same = (ids: string[]) => ids.length === skip.length && ids.every(x => skip.includes(x));
   const show = (text: string) => {
     setBill(text);
@@ -40,25 +46,28 @@ export default function PersonPage({ H }: { H: Household }) {
   const openTrip = (d: TripDue) => navigate(d.mine ? `/trips/${d.trip_id}/settlement` : '/my-cards');
   /* 名字很長就截短，全名在點結清時看得到 */
   const short = <span className="nmclip">{nm.trim()}</span>;
-  const says = net > 0 ? <>{short}{nm.endsWith(' ') && ' '}要還你</> : net < 0 ? <>你要給{nm.startsWith(' ') && ' '}{short}</> : picked ? '互相抵掉了' : all ? '這次都先不算' : !past.length && old.length + waiting.length ? '現在沒有要結的' : allClear(H);
+  const says = net > 0 ? <>{short}{nm.endsWith(' ') && ' '}要還你</> : net < 0 ? <>你要給{nm.startsWith(' ') && ' '}{short}</> : picked ? '互相抵掉了' : all ? '這次都先不算' : !past.length && old.length + waiting.length + pxWait.length ? '現在沒有要結的' : allClear(H);
 
   return (
     <div className="hh hhpage">
       <TitleBar title={`跟${nm}的帳`} onBack={back} />
       <div className="statcard"><div className="tot"><span>{says}</span><span className="totright"><b className="money">{twd(Math.abs(net))}</b></span></div></div>
-      {daily.length > 0 && trips.length > 0 && (
+      {groups.length > 1 && (
         <div className="fld which"><div className="chips">
           <Chip on={same([])} onClick={() => keepSkip([])}>全部一起結</Chip>
-          <Chip on={same(tripIds)} onClick={() => keepSkip(tripIds)}>只結日常</Chip>
-          <Chip on={same(dailyIds)} onClick={() => keepSkip(dailyIds)}>只結{kinds.size > 1 ? '旅遊和副卡' : kinds.has('trip') ? '旅遊' : '副卡'}</Chip>
+          {groups.map(g => { const rest = groups.filter(x => x !== g).flatMap(x => x.ids); return <Chip key={g.t} on={same(rest)} onClick={() => keepSkip(rest)}>只結{g.t}</Chip>; })}
         </div></div>
       )}
-      {daily.length > 0 && trips.length + waiting.length > 0 && <div className="listhd"><span>日常</span></div>}
+      {daily.length > 0 && trips.length + waiting.length + px.length + pxWait.length > 0 && <div className="listhd"><span>日常</span></div>}
       {daily.map(e => <Line key={e.id} e={e} H={H} other={id} net={net} off={skip.includes(e.id)} nm={nm} onOpen={() => navigate(`/daily/e/${e.id}`)} onToggle={() => toggle(e.id)} />)}
       {trips.length + waiting.length > 0 && <div className="listhd"><span>旅遊和副卡</span></div>}
       {H.dues === null && <p className="hint elsefail">{MSG_ELSEWHERE_FAIL}</p>}
       {trips.map(d => <TripLine key={d.trip_id} d={d} net={net} off={skip.includes(d.trip_id)} onOpen={openTrip} onToggle={toggle} />)}
       {waiting.map(d => <TripLine key={d.trip_id} d={d} net={net} off={false} onOpen={openTrip} />)}
+      {px.length + pxWait.length > 0 && <div className="listhd"><span>代購</span></div>}
+      {H.proxies === null && <p className="hint elsefail">{MSG_PROXY_FAIL}</p>}
+      {[...px, ...pxWait].map(d => <ProxyLine key={dueKey(d)} d={d} against={net < 0} off={skip.includes(dueKey(d))} onToggle={toggle} />)}
+      {pxWait.length > 0 && <p className="hint elsefail">{MSG_PROXY_WAIT}</p>}
       {old.length > 0 && <div className="listhd"><span>開始記日常之前的</span>
         <button className="swchip" aria-expanded={oldOpen} onClick={() => setOldOpen(!oldOpen)}>{oldOpen ? '收起來' : `看 ${old.length} 筆`}</button></div>}
       {oldOpen && old.map(d => <TripLine key={d.trip_id} d={d} net={net} off={!skip.includes(d.trip_id)} onOpen={openTrip} onToggle={toggle} />)}
@@ -67,7 +76,7 @@ export default function PersonPage({ H }: { H: Household }) {
         <div className="exprow bill past" key={s.id}>
           <button className="bm" aria-label={`看 ${md(s.on)} 結清的是哪幾筆`} onClick={() => show(settledText(H.settlements.find(x => x.id === s.id)!, H))}>
           <span className="mid"><span className="t">{(s.amount > 0 ? `${nm}轉給你` : s.amount < 0 ? `你轉給${nm}` : '互相抵掉').trim()}</span>
-            <span className="s"><span className="pill gr">{md(s.on)}</span><span className="pill gr">{s.count} 筆</span>{s.trips > 0 && <span className="pill gr">含旅遊或副卡</span>}
+            <span className="s"><span className="pill gr">{md(s.on)}</span><span className="pill gr">{s.count} 筆</span>{s.trips > 0 && <span className="pill gr">含旅遊或副卡</span>}{s.proxies > 0 && <span className="pill gr">含代購</span>}
               {s.waived !== 0 && <span className="pill gr">{twd(Math.abs(s.waived))} {s.waived > 0 ? '不用補' : '不用找'}</span>}</span></span>
           <span className="a"><span className="money">{twd(Math.abs(s.amount))}</span></span>
           </button>
@@ -77,12 +86,12 @@ export default function PersonPage({ H }: { H: Household }) {
       <div className="grow" />
       {(all > 0 || picked > 0) && (
         <div className="btnrow sticky">
-          <button className="btn gh" disabled={!picked} onClick={() => show(billText(now, memberOf(H, H.me), who, localToday(), nowT))}>複製明細</button>
+          <button className="btn gh" disabled={!picked} onClick={() => show(billText(now, memberOf(H, H.me), who, localToday(), nowT, nowP))}>複製明細</button>
           <button className="btn" disabled={!picked} onClick={() => setSettling(true)}>結清</button>
         </div>
       )}
       {bill && <Dialog label="明細"><p className="billtx">{bill}</p><button className="btn" onClick={() => setBill('')}>好了</button></Dialog>}
-      {settling && picked > 0 && <SettleSheet H={H} L={now} T={nowT} other={id} onClose={() => setSettling(false)} onDone={() => { setSettling(false); keepSkip([]); }} />}
+      {settling && picked > 0 && <SettleSheet H={H} L={now} T={nowT} P={nowP} other={id} onClose={() => setSettling(false)} onDone={() => { setSettling(false); keepSkip([]); }} />}
       {undoId && (
         <Dialog label="改回還沒結">
           <p className="dlgt">改回還沒結？</p>

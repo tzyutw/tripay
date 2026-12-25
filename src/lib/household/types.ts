@@ -1,5 +1,7 @@
 /* 日常記帳（家用＋個人）的資料形狀，對應 supabase/migrations/030_household.sql。
    表是新的，不放進 types/database.ts：旅遊那邊一個字都用不到。 */
+import type { ProxyDue } from '@/lib/proxyDues';
+
 export type Scope = 'home' | 'personal';
 export type Kind = 'out' | 'in';
 /** self 自己付自己出／split 一起分／lend 付錢的人先墊，全部是另一個人的 */
@@ -76,6 +78,12 @@ export interface HSettlement {
   created_at: string;
   household_settlement_items: HSettlementItem[];
   household_settlement_trips: HSettlementTrip[];
+  /** 這次順便收的代購。user_id＝收錢的那個帳號，金額是他的角度 */
+  proxy_settlements?: HSettlementProxy[];
+}
+export interface HSettlementProxy {
+  user_id: string; amount: number;
+  proxy_payments: { title: string; expense_date: string; got: number; off: number; off_back: number }[];
 }
 
 export interface HCategoryRow { kind: Kind; name: string; emoji: string; scope: Scope; hidden: boolean }
@@ -89,5 +97,7 @@ export interface Household {
   settlements: HSettlement[];
   /** 旅遊和副卡；null＝現在讀不到 */
   dues: TripDue[] | null;
+  /** 我幫別人代購、還沒結的（含不在日常裡的人）；null＝現在讀不到 */
+  proxies?: ProxyDue[] | null;
   categories: HCategoryRow[];
 }

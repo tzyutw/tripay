@@ -32,6 +32,7 @@ const TripInvitePage = lazy(() => import('@/pages/together/TripInvitePage'));
 const TripLogPage = lazy(() => import('@/pages/together/TripLogPage'));
 const ImportPage = lazy(() => import('@/pages/cards/ImportPage'));
 /* 日常（家用＋個人）：自己一包，只用旅遊的人不會下載 */
+const OwedPage = lazy(() => import('@/pages/owed/OwedPage'));
 const DailyPage = lazy(() => import('@/pages/daily/DailyPage'));
 
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
@@ -122,6 +123,7 @@ export default function App() {
               <Route path="/cards"  element={<Later><CardsPage /></Later>} />
               <Route path="/bills"  element={<Later><BillsPage /></Later>} />
               <Route path="/bills/import" element={<Later><ImportPage /></Later>} />
+              <Route path="/owed/*" element={<Later><OwedPage /></Later>} />
               <Route path="/daily/*" element={<Later><DailyPage /></Later>} />
               <Route path="/admin/*" element={
                 <Suspense fallback={<div className="spin"><i /></div>}><AdminPage /></Suspense>
