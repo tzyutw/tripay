@@ -146,6 +146,7 @@ const SCAN = [
   { q: 'screen=s03&px=long&members=long',  name: 'S-03 有代購（長名字）' },
   { q: 'screen=s03&px=1',                  name: 'S-03 代購，複製給旅伴的文字', steps: [{ sel: '.pxtodo .clearbtn' }] },
   { q: 'screen=s05&px=1',                  name: 'S-05 有代購，付清後的差額', expand: ['查看計算依據'] },
+  { q: 'screen=s06&px=1',                  name: 'S-06 分享頁有代購', expand: ['查看計算依據'] },
   { q: 'screen=owed&px=paid',              name: '還沒結的帳（要收、要退、結清了、有同行）' },
   { q: 'screen=owed',                      name: '還沒結的帳（空的）' },
   { q: 'screen=owed&px=long&members=long', name: '還沒結的帳（長名字）' },

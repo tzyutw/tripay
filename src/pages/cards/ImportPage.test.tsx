@@ -254,6 +254,11 @@ describe('旅遊已經記過的', () => {
     expect(await find(trip({}, 'tm-mei'))).toEqual([0, 0, 0]);
     expect(await find(trip({}, 'tm-ming'))).toEqual([0, 1, 0]);
   });
+  it('代購那一筆照整張收據的金額認：全部是幫別人買、只有一部分是、家人幫別人買的，都認得出來，只抵一筆', async () => {
+    const px = (o: object) => ({ expense_type: 'individual', individual_member_id: 'tm-rozi', expense_proxy_items: [{ id: 'p', buyer_member_id: null, for_member_id: null, outside: true, amount_twd: null, amount_foreign: null, cash: false, ...o }] });
+    for (const o of [{}, { amount_twd: 800 }, { buyer_member_id: 'tm-mei', amount_twd: 1200 }]) expect(await find(trip(px(o)))).toEqual([1, 0, 0]);
+    expect(await find(trip({ ...px({ amount_foreign: 5000 }), twd_amount: 3100, foreign_amount: 14000 }))).toEqual([1, 0, 0]);
+  });
   it('外幣差 7% 會問、9% 不問；都是台幣要一樣；差 3 天問、4 天不問', async () => {
     expect(await find(trip({ twd_amount: 3210, foreign_amount: 14000 }))).toEqual([1, 0, 0]);
     expect(await find(trip({ twd_amount: 3270, foreign_amount: 14000 }))).toEqual([0, 0, 0]);
