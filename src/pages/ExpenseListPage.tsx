@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
+import { linkTo } from '@/lib/deepLink';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { getCurrencySymbol } from '@/lib/currencies';
 import TripCover from '@/components/map/TripCover';
@@ -61,9 +62,9 @@ function ShareSheet({
     staleTime: 30_000,
   });
 
-  // BASE_URL 在 production 是 '/tripay/'、dev 是 '/'（結尾一定有斜線）。
+  // linkTo 會帶上 BASE_URL（production 是 '/tripay/'、dev 是 '/'）。
   // 原本漏掉它，複製出去的連結變成 tzyutw.github.io/share/… 少了 /tripay，開起來是空白頁。
-  const shareUrl = `${window.location.origin}${import.meta.env.BASE_URL}share/${trip.share_token}`;
+  const shareUrl = linkTo(`share/${trip.share_token}`);
 
   function copySummary() {
     /* 已結算卻拿不到那次結算，跟還沒讀到一樣：寧可不給，也不給錯的金額 */

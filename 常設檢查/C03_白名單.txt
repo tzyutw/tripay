@@ -86,3 +86,8 @@ src/components/save-rows.test.ts
 supabase/tests/022*
 supabase/rollback/*
 實作_斷網與重送測試.cjs
+# 上正式前的演練（2026-12-25）
+src/lib/deepLink.ts
+src/lib/deepLink.test.ts
+supabase/rollback/020_032.sql
+supabase/tests/套用與退回.sh
