@@ -24,7 +24,8 @@ const H = require('./lib/harness.cjs');
 
 const MEASURE = () => {
   const SEL = 'button,a,input,select,textarea,[role=button]';
-  const top = [...document.querySelectorAll('body > .fixed.inset-0')].pop();
+  /* 確認框開著時（有的畫在 sheet 裡面），底下那片本來就該被蓋住，只量確認框裡的 */
+  const top = [...document.querySelectorAll('.dlgwrap')].filter(e => e.getClientRects().length).pop() ?? [...document.querySelectorAll('body > .fixed.inset-0')].pop();
   const root = top || document.body;
   const all = [...document.querySelectorAll(SEL)];
   const covered = top ? all.filter(e => !top.contains(e)).length : 0;
