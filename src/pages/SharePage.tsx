@@ -187,7 +187,7 @@ export default function SharePage() {
           兩處分開寫遲早會走鐘，理由與 statCard()／expenseGroups() 相同。 */}
       <div className="sec">誰付給誰</div>
       <TransferView t={t} tx={tx} variant="arrows" clearedIds={clearedIds} />
-      <SettleProxies trip={trip as never} expenses={expenses} me={null} tx={tx} paid={live.paid} share />
+      <SettleProxies trip={trip as never} expenses={expenses} me={null} tx={tx} paid={live.paid} stale={view.stale} share />
       {/* 修-11　已結算之後帳又被改過：與結算頁同一句；分享頁不放按鈕（訪客沒有帳號） */}
       {view.stale && (
         <p className="note warn" style={{ margin: '0 14px 8px' }}>

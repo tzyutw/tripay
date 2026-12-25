@@ -335,5 +335,13 @@ describe('代購', () => {
     /* 小美現在該給 600＋200＝800，付過 500，還差 300 */
     expect(tx()).toHaveLength(1); expect(tx()[0]).toContain('300'); expect(flat()).toContain('付清後的差額');
   });
+  it('付清後才補代購、還沒重新計算：舊金額下面不說「含代購」', async () => {
+    payload.v = { ...base(), trip: { ...trip, status: 'settled' }, proxies: [px({ outside: false, for_member_id: M[1] })],
+      settlements: [{ id: 's1', trip_id: 't1', status: 'confirmed', settled_at: '2026-03-20T00:00:00Z', created_at: '2026-03-20T00:00:00Z', carries: false }],
+      settlement_items: [{ id: 'i', settlement_id: 's1', from_member_id: M[1], to_member_id: M[0], amount: 500, is_cleared: true }] };
+    await show();
+    expect(tx().join()).toContain('500'); expect(flat()).toContain('數字跟現在的帳不一樣了');
+    expect(document.querySelector('[data-pxline]')).toBeNull();
+  });
   it('資料庫還沒更新（沒有代購那一袋）照樣能看', async () => { payload.v = base(); await show(); expect(tx().join()).toContain('500'); });
 });

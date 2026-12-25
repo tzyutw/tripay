@@ -488,7 +488,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const view = settlementView(trip.status, settlement ? items : null, preview, t.members.map(m => m.id));
   const txNow = view.tx;
   /* 已結算之後帳又被改過：即時淨額與凍結值任一人差 > 1 元就算有變動。
-     只提示，指向既有的「重新計算」，不新做按鈕。 */
+     只提示不自動重算；重算都走同一顆「重新計算」。 */
   const staleSettlement = view.stale;
   /* 實-12　判斷與行程頁 `ExpenseListPage` 同一支（`deriveDisplayStatus`） */
   const displayNow   = deriveDisplayStatus(trip);
@@ -525,7 +525,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     </div>
   ) : null;
 
-  const ProxyLines = bill ? null : <SettleProxies trip={trip} expenses={expenses} me={role.mate ? role.me : trip.owner_member_id} tx={txNow} paid={preview.paid} />;
+  const ProxyLines = bill ? null : <SettleProxies trip={trip} expenses={expenses} me={role.mate ? role.me : trip.owner_member_id} tx={txNow} paid={preview.paid} stale={view.stale} />;
   const DailyNote = <DailyPaidNote rows={dailyPaid} nameOf={id => memberMap[id]?.name ?? ''} />;
 
   const StaleNote = staleSettlement ? (
@@ -760,14 +760,14 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 }
 
 /** 轉帳下面跟代購有關的：這筆錢裡有多少是代購、之前付清過哪些、還缺什麼 */
-export function SettleProxies({ trip, expenses, me, tx, paid, share = false }: { /** 分享頁：不列要跟誰收錢 */ share?: boolean; trip: TripWithMembers; expenses: ExpenseWithSplits[]; me: string | null; tx: Tx[]; paid: Paid[] }) {
+export function SettleProxies({ trip, expenses, me, tx, paid, stale, share = false }: { /** 上面是結算當時的金額、帳後來改過：不能拿現在的代購說那筆錢「含」多少 */ stale: boolean; /** 分享頁：不列要跟誰收錢 */ share?: boolean; trip: TripWithMembers; expenses: ExpenseWithSplits[]; me: string | null; tx: Tx[]; paid: Paid[] }) {
   if (!paid.length && !expenses.some(e => e.expense_proxy_items?.length)) return null;
   const v = viewerOf(trip, me), px = proxyShare(expenses, trip), noTwd = expenses.filter(e => !e.settled_on_spot && e.twd_amount == null).length;
   const you = (id: string) => (id === me ? '你' : v.name(id)), pair = (a: string, b: string) => spaced(`${v.name(a)} 給 ${v.name(b)}`);
   const froms = [...new Set(tx.map(x => x.from))].filter(id => px.bought[id] || px.agent[id]);
   return <>
     {paid.length > 0 && tx.length > 0 && <p className="hint pxline">付清後的差額</p>}
-    {!paid.length && froms.map(id => <div className="pxline" key={id} data-pxline={id}>
+    {!paid.length && !stale && froms.map(id => <div className="pxline" key={id} data-pxline={id}>
       <b>{gap(`${v.name(id)}要給的`)}</b>
       {px.bought[id] ? <span>{gap(`含幫${you(id)}買的`)} {money(px.bought[id])}</span> : null}
       {px.agent[id] ? <span>{gap(`含${you(id)}的代購`)} {money(px.agent[id])}</span> : null}
