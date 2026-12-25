@@ -95,7 +95,11 @@ create or replace function public.expense_version()
 returns trigger language plpgsql set search_path = public, pg_temp as $$
 declare n public.expenses;
 begin
-  if tg_op = 'INSERT' then new.version := 1; new.updated_at := clock_timestamp(); return new; end if;
+  if tg_op = 'INSERT' then
+    new.version := 1;
+    if new.created_at = now() then new.created_at := clock_timestamp(); new.updated_at := new.created_at; end if;      -- 兩個要一樣，不然後台會說它改過
+    return new;
+  end if;
   new.created_by := old.created_by;
   new.version := old.version; new.updated_at := old.updated_at; new.updated_by := old.updated_by;
   /* 整列一起比，之後加的欄位自動算進去。持卡人是另一個觸發器跟著卡片算的，不是使用者改的 */

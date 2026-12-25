@@ -124,7 +124,7 @@ const ledger = () => one(`select md5(string_agg(to_jsonb(e)::text,'' order by id
   ok('標付清：乙標自己收的 1 筆，再按一次也算成功；甲標得了另一筆', [run(B, `select clear_settlement_item('${id(4101)}')`), run(B, `select clear_settlement_item('${id(4101)}')`), +one('select count(*) from settlement_items where is_cleared'), run(A, `select clear_settlement_item('${id(4102)}')`)], ['t', 't', 1, 't']);
   sql(`update trips set status='archived' where id='${T}'`);
   ok('封存後：兩人都不能存、刪、還原，還看得到', [A, B].flatMap(u => [save(E[0]), del(E[0]), back(E[1])].map(q => /trip_locked/.test(err(u, q)))).concat(all(B)[0]), [...Array(6).fill(true), 1]);
-  /* 一邊做完先不送出、卡住 0.8 秒，另一邊 0.3 秒後才來。拿掉任何一個鎖，這三項都會失敗 */
+  /* 一邊做完先不送出、卡住 0.8 秒，另一邊 0.3 秒後才來。拿掉對應的鎖就會失敗 */
   const hold = (u, q) => later(u, `${q}; select pg_sleep(0.8)`), soon = async (u, q) => { await new Promise(r => setTimeout(r, 300)); return later(u, q); };
   const draft = k => { sql(`update trips set status='active' where id='${T}'; insert into settlements(id,trip_id,created_by,created_at) values ('${id(k)}','${T}','${A}',clock_timestamp()+interval '9.9 seconds')`); return `select confirm_settlement('${id(k)}','${A}')`; };
   let q = draft(5000);
@@ -133,6 +133,9 @@ const ledger = () => one(`select md5(string_agg(to_jsonb(e)::text,'' order by id
   q = draft(5001); sql(`update settlements set created_at=now()+interval '1 minute' where id='${id(5001)}'`);
   const [x2, y2] = await Promise.all([hold(A, q), soon(B, save(id(5101), {}, true))]);
   ok('結算到一半旅伴來存：等結算完，被擋下', [x2.ok, /trip_locked/.test(y2.o), +one(`select count(*) from expenses where id='${id(5101)}'`)], [true, true, 0]);
+  q = draft(5002); sql(`update settlements set created_at=now()+interval '1 minute' where id='${id(5002)}'`);
+  const [, y3] = await Promise.all([hold(A, q), soon(B, del(E[2]))]);
+  ok('結算到一半旅伴來刪：等結算完，被擋下', [/trip_locked/.test(y3.o), one(`select deleted_at is null from expenses where id='${E[2]}'`)], [true, 't']);
   sql(`update trips set status='active' where id='${T}'`);
   R(B, save(id(5102), {}, true)); const again = save(id(5102), { twd_amount: 5 }); R(B, again); sql(`update trips set status='settled' where id='${T}'`);
   ok('存成功但沒等到回應，這時行程被結算了：再送一次說存好了，不是說存不進去', R(B, again).status, 'saved');
@@ -163,6 +166,9 @@ const ledger = () => one(`select md5(string_agg(to_jsonb(e)::text,'' order by id
   const gone = R(A, `select to_jsonb(id) from expenses where id='${old}'`), oldM = run(A, `insert into trip_members(trip_id,name) values ('${T}','ZZ走的') returning id`);
   sql(`insert into expense_splits(expense_id,member_id) values ('${old}','${oldM}')`); run(A, `delete from trip_members where id='${oldM}' returning id`);
   ok('邀人之前就刪掉的：之後連帶動到也不列，拿編號去存也不給內容', [chg(B).rows.some(r => r.expense_id === gone), /expense_not_found/.test(err(B, `select save_expense('${old}',${J(row())},'[]',false,'${W}',${++seq},77)`))], [false, true]);
+  sql(`delete from expense_splits where expense_id='${old}'; delete from expenses where id='${old}'`);
+  ok('邀人之前就刪掉的：之後整筆清掉也不列', chg(B).rows.some(r => r.expense_id === old), false);
+  ok('新增的帳：建立和更新是同一刻', one(`select created_at = updated_at from expenses where id='${id(5100)}'`), 't');
   const k0 = chg(B).rows[0].at; R(B, save(E[2], { twd_amount: 1234 }));
   const mine = chg(B).rows.filter(r => r.at > k0);
   ok('改一次金額：只有一次存檔，帶改前改後', [new Set(mine.map(r => r.at)).size, mine.length, mine[0].old_row.twd_amount, mine[0].new_row.twd_amount, mine[0].actor], [1, 1, 900, 1234, B]);
