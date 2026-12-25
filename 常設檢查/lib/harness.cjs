@@ -191,6 +191,7 @@ const SCAN = [
   { q: 'screen=import&p2=long',            name: '匯入帳單（少一筆，對不上）', steps: pasteBill(BILL_TXT.replace('1,620', '1,020')) },
   { q: 'screen=import&p2=long',            name: '匯入帳單（看明細，改一筆）', steps: [...pasteBill(BILL_TXT.replace('1,620', '1,020')), { sel: '.impmain .rowb' }, { sel: '.exprow' }] },
   { q: 'screen=import&p2=1',               name: '匯入帳單（沒有小計）', steps: pasteBill(BILL_TXT.replace(/附卡本期.*$/gm, '')) },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（末四碼不認得，問是哪張主卡）', steps: pasteBill(BILL_TXT.replace(/5521|3821|4417|4088/g, m => `9${m.slice(1)}`)) },
   { q: 'screen=import&p2=long',            name: '匯入帳單（這是誰的卡）', steps: pasteBill(BILL_TXT) },
   { q: 'screen=import&p2=1',               name: '匯入帳單（確認）', steps: [...pasteBill(BILL_TXT), { text: '小明' }] },
   { q: 'screen=import&p2=long',            name: '匯入帳單（確認，長人名）', steps: [...pasteBill(BILL_TXT), { text: '名字特別特別長' }] },

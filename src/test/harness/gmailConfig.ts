@@ -14,7 +14,7 @@ const LONG: FakeMail[] = [{ id: 'l1', from: '名字特別特別長的第一國�
 const MANY: FakeMail[] = [{ ...BILLS[0], pdfs: ['信用卡帳單.pdf', '權益說明.pdf'] }, { id: 'f1', from: '晴天銀行 <bill@sunnny.example>', subject: '信用卡帳單逾期', pdfs: ['a.pdf'], auth: 'mx.google.com; spf=fail; dmarc=fail' }];
 if (gm) {
   localStorage.removeItem('tripay.gmail.banks.local');
-  if (gm === 'known') localStorage.setItem('tripay.gmail.banks.local', JSON.stringify({ banks: [{ addr: 'bill@sunny.example', name: '晴天銀行' }, { addr: 'card@island.example', name: '離島銀行' }], no: ['no-reply@harbor.example'], done: ['m1'] }));
+  if (gm === 'known') localStorage.setItem('tripay.gmail.banks.local', JSON.stringify({ banks: [{ addr: 'bill@sunny.example', name: '晴天銀行', boxes: ['rozi@mail.example'] }, { addr: 'card@island.example', name: '離島銀行', boxes: ['rozi@mail.example'] }], no: ['no-reply@harbor.example'], done: ['m1'] }));
   const box = gm === 'empty' ? NOISE : gm === 'long' ? LONG : gm === 'many' ? MANY
     : gm === 'known' ? [...BILLS, { ...BILLS[0], id: 'o1', ago: 32 }, { ...BILLS[1], id: 'o2', ago: 33 }] : [...BILLS, ...NOISE];
   const pdf = async () => { const b = new Uint8Array(await (await real(pdfUrl)).arrayBuffer()); let s = ''; for (const c of b) s += String.fromCharCode(c); return btoa(s); };

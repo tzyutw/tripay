@@ -197,9 +197,11 @@ export default function ImportPage() {
   }
 
   // 0. 哪張主卡
-  if (!primary) return wrap(back, <>{say('這是哪張卡的帳單？', '帳單上的末四碼還沒登記過，選一下是哪張主卡。')}
+  const codes = [...new Set(secs.flatMap(s => s.codes))];
+  if (!primary) return wrap(back, <>{say('這是哪張卡的帳單？', codes.length ? `帳單上的末四碼 ${codes.join('、')} 還沒登記過，選一下是哪張主卡。` : '帳單上沒有卡號末四碼，選一下是哪張主卡。')}
     <div className="fld">{ps.map(p => <button className="rowb" key={p.id} onClick={() => setData({ ...data, primaryId: p.id, secs: toImport(data.ev, cards, p.id) })}>
-      <PersonAvatar id={p.holder_person_id} people={people} /><span className="mid"><span className="t"><CardName card={p} /></span></span><Icon name="next" size={16} /></button>)}</div></>);
+      <PersonAvatar id={p.holder_person_id} people={people} /><span className="mid"><span className="t"><CardName card={p} /></span><span className="s">{nameOf(p.holder_person_id ?? '')}的卡</span></span><Icon name="next" size={16} /></button>)}
+      <button className="rowb" onClick={() => navigate('/cards')}><span className="mid"><span className="t">都不是，先加那張主卡</span><span className="s">家人的主卡要選家人當持卡人，加好再匯入一次</span></span><Icon name="next" size={16} /></button></div></>);
 
   // 看某一段的明細
   if (at !== null && secs[at]) {

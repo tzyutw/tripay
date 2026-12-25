@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('@/lib/gmail/config', () => ({ GMAIL_CLIENT_ID: 'cid', redirectUri: () => 'https://app.example/tripay/', importUrl: (c: string | null) => `/bills/import${c ? `?card=${c}` : ''}` }));
 import { connect, dropGmail, expireGmail, gmailBack, gmailToken, GMAIL_SCOPE, openSession, takeReturn } from './session';
 import { decodeWords, downloadPdf, findBills, isCardBill, parseFrom, SEARCH, toMail, type Mail } from './mail';
-import { bankRows, forgetNo, markDone, readMemory, sayNo, sayYes } from './banks';
+import { bankRows, forgetNo, markDone, readMemory, sayNo, sayYes, seenIn } from './banks';
 import { BILLS, fakeGmail, NOISE, raw } from '@/test/fixtures/gmailBox';
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); dropGmail(); history.replaceState(null, '', '/'); });
@@ -52,7 +52,7 @@ describe('找信', () => {
   it('三家列三封，電費、電信、保險、證券、刷卡通知、綜合對帳單 0 封；附件 0 次下載', async () => {
     const g = box([...NOISE, ...BILLS]), f = await findBills();
     expect(f.mails.map(m => m.id).sort()).toEqual(['m1', 'm2', 'm3']);
-    expect(bankRows(f.mails, readMemory())).toHaveLength(3);
+    expect(bankRows(f.mails, readMemory(), 'me')).toHaveLength(3);
     expect(g.downloads()).toBe(0);
   });
   it('每次搜尋都有日期和關鍵字；每次讀信都不要內文；通行證只在標頭、不在網址', async () => {
@@ -112,18 +112,27 @@ describe('記得銀行', () => {
   const mail = (id: string, addr: string, t: number): Mail => ({ id, addr, at: t, name: addr, subject: '', pdfs: [], fake: false });
   it('新的標新的；說不是的不再出現，也放得回來', () => {
     const ms = [mail('1', 'a', at(12, 5)), mail('2', 'b', at(12, 3))];
-    sayYes(ms[0]); sayNo('b');
-    expect(bankRows(ms, readMemory(), now).map(r => [r.addr, r.known, r.late])).toEqual([['a', true, false]]);
+    sayYes(ms[0], 'me'); sayNo('b');
+    expect(bankRows(ms, readMemory(), 'me', now).map(r => [r.addr, r.known, r.late])).toEqual([['a', true, false]]);
     forgetNo();
-    expect(bankRows(ms, readMemory(), now).map(r => [r.addr, r.known])).toEqual([['a', true], ['b', false]]);
+    expect(bankRows(ms, readMemory(), 'me', now).map(r => [r.addr, r.known])).toEqual([['a', true], ['b', false]]);
   });
   it('上個月有、這個月還沒寄：留在清單上；完全沒信也留一列', () => {
-    sayYes({ addr: 'a', name: 'A' }); sayYes({ addr: 'c', name: 'C' });
-    expect(bankRows([mail('1', 'a', at(11, 5)), mail('0', 'a', at(10, 25))], readMemory(), now).map(r => [r.name, r.late, r.now.length, r.old.length])).toEqual([['A', true, 1, 1], ['C', true, 0, 0]]);
+    sayYes({ addr: 'a', name: 'A' }, 'me'); sayYes({ addr: 'c', name: 'C' }, 'me');
+    expect(bankRows([mail('1', 'a', at(11, 5)), mail('0', 'a', at(10, 25))], readMemory(), 'me', now).map(r => [r.name, r.late, r.now.length, r.old.length])).toEqual([['A', true, 1, 1], ['C', true, 0, 0]]);
   });
-  it('存的只有名稱、地址、信的編號', () => {
-    const m9 = { ...mail('9', 'a', 1), name: 'A', subject: '主旨' }; sayYes(m9); markDone('9');
-    expect(JSON.parse(localStorage.getItem('tripay.gmail.banks.local')!)).toEqual({ banks: [{ addr: 'a', name: 'A' }], no: [], done: ['9'] });
+  it('存的只有名稱、地址、寄到哪個信箱、信的編號', () => {
+    const m9 = { ...mail('9', 'a', 1), name: 'A', subject: '主旨' }; sayYes(m9, 'me'); markDone('9');
+    expect(JSON.parse(localStorage.getItem('tripay.gmail.banks.local')!)).toEqual({ banks: [{ addr: 'a', name: 'A', boxes: ['me'] }], no: [], done: ['9'] });
+  });
+  it('兩個信箱：只寄到第一個的，看第二個時不說還沒看到；兩邊都寄的兩邊都記得', () => {
+    const late = (box: string) => bankRows([], readMemory(), box, now).map(r => r.addr);
+    sayYes({ addr: 'a', name: 'A' }, 'one'); sayYes({ addr: 'b', name: 'B' }, 'one');
+    expect([late('one'), late('two')]).toEqual([['a', 'b'], []]);
+    seenIn([mail('1', 'b', at(12, 5))], 'two');
+    expect([late('one').sort(), late('two')]).toEqual([['a', 'b'], ['b']]);
+    expect(bankRows([mail('2', 'a', at(12, 5))], readMemory(), 'two', now)[0].known).toBe(true);
+    seenIn([{ ...mail('3', 'a', at(12, 5)), fake: true }], 'two'); expect(late('two')).toEqual(['b']);
   });
   it('存的東西壞掉不會整頁白掉', () => { localStorage.setItem('tripay.gmail.banks.local', '{"banks":[null,3],"no":5}'); expect(readMemory()).toEqual({ banks: [], no: [], done: [] }); });
 });
