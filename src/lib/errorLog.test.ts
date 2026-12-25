@@ -6,7 +6,7 @@ vi.mock('@/lib/supabaseClient', () => ({
   supabase: { from: vi.fn(() => ({ insert })) },
 }));
 
-import { logClientError, flushErrorQueue, screenOf, messageOf } from './errorLog';
+import { logClientError, logCrash, flushErrorQueue, screenOf, messageOf } from './errorLog';
 
 const TRIP = '11111111-2222-3333-4444-555555555555';
 const KEY = 'tripay.errlog.queue.v1';
@@ -99,5 +99,25 @@ describe('記一筆', () => {
     await tick();
     expect(insert).not.toHaveBeenCalled();
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe('沒有人接住的錯誤', () => {
+  it('同一個錯誤 10 秒內只記一次（剛記過存檔失敗的也算）；一次最多 10 筆；瀏覽器雜訊不記', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const n = () => JSON.parse(localStorage.getItem(KEY) ?? '[]').length;
+    logClientError('save', new Error('同一個'), '/');
+    logCrash('程式中途出錯', new Error('同一個'));
+    expect(n()).toBe(1);
+    logCrash('程式中途出錯', new Error('ResizeObserver loop completed'));
+    expect(n()).toBe(1);
+    for (let i = 0; i < 30; i++) logCrash('程式中途出錯', new Error(`不同的 ${i}`));
+    expect(n()).toBe(11);
+  });
+
+  it('分享連結的代碼不記進紀錄', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    logClientError('sync', 'x', '/tripay/share/ZZ-secret-token');
+    expect(localStorage.getItem(KEY)).not.toContain('ZZ-secret-token');
   });
 });
