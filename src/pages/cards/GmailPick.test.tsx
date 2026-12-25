@@ -101,6 +101,8 @@ describe('從 Gmail 找', () => {
 
   it('沒找到：寫出看的是哪個信箱', async () => { await open(NOISE); expect(text()).toContain('rozi@mail.example 最近 70 天'); btn('換一個帳號'); manual(); });
 
+  it('有找到帳單也能換帳號', async () => { await open(); btn(/^換一個帳號/); manual(); });
+
   it.each([[[403, 'SERVICE_DISABLED'], 'Gmail API'], [[0], '沒有讀到 Gmail'], [[401], '連線到期了']] as const)('%s：說得出原因，也能自己選檔', async (f, t) => {
     await open(BILLS, () => f as unknown as [number, string?]); await see(t); manual();
   });

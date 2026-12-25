@@ -5,7 +5,7 @@ import Bar from './Bar';
 import { Icon } from '@/components/Icon';
 import { connect, dropGmail, gmailBack, gmailFound, gmailToken, keepFound, type Found } from '@/lib/gmail/session';
 import { DAYS, downloadPdf, findBills, GmailError, mailUrl, type GmailErrorKind, type Mail, type Pdf } from '@/lib/gmail/mail';
-import { bankRows, forgetNo, readMemory, sayNo, sayYes } from '@/lib/gmail/banks';
+import { bankRows, forgetNo, readMemory, sayNo, sayYes, seenIn } from '@/lib/gmail/banks';
 
 type Trouble = GmailErrorKind | 'denied' | 'failed';
 type At = { v: 'list' } | { v: 'finding' } | { v: 'getting' } | { v: 'ask' | 'open'; mail: Mail };
@@ -38,7 +38,7 @@ export default function GmailPick({ wrap, say, err, clearErr, card, manual, onBa
   const find = useCallback(async () => {
     const my = ++run.current;
     setBad(null); setAt({ v: 'finding' });
-    try { const f = await findBills(); if (my !== run.current) return; keepFound(f); setFound(f); setAt({ v: 'list' }); }
+    try { const f = await findBills(); if (my !== run.current) return; keepFound(f); setMem(seenIn(f.mails, f.email)); setFound(f); setAt({ v: 'list' }); }
     catch (e) { if (my === run.current) fail(e); }
   }, []);
   useEffect(() => { if (gmailToken() && !gmailFound()) void find(); return () => { run.current++; }; }, [find]);
@@ -66,7 +66,7 @@ export default function GmailPick({ wrap, say, err, clearErr, card, manual, onBa
   }
 
   if (!found) return wrap(bar(onBack), <>
-    {say('讓 Tripay 找信箱裡的帳單', '接下來 Google 會問你要不要讓 Tripay 讀信。')}{err}
+    {say('讓 Tripay 找信箱裡的帳單', '接下來 Google 會先提醒這個 App 還沒驗證，按「繼續」，再問你要不要讓 Tripay 讀信。')}{err}
     <div className="fld">
       <div className="rowb"><span className="mid"><span className="t">Google 給的權限是整個信箱</span><span className="s">Tripay 只找主旨像信用卡帳單的信，不能寄信、刪信</span></span></div>
       <div className="rowb"><span className="mid"><span className="t">信和帳單只在這支手機上讀</span><span className="s">離開匯入這一頁，連線就斷了</span></span></div></div></>,
@@ -81,7 +81,7 @@ export default function GmailPick({ wrap, say, err, clearErr, card, manual, onBa
       <div className="fld">{([['寄件人', m.name], ['地址', m.addr], ['主旨', m.subject], ['寄來的日子', day(m.at)]] as const).map(([l, v]) =>
         <div className="rowb" key={l}><span className="mid"><span className="s">{l}</span><span className="t">{v}</span></span></div>)}</div></>,
     <><button className="btn gh" onClick={() => { setMem(sayNo(m.addr)); toList(); }}>不是</button>
-      <button className="btn" onClick={() => { setMem(sayYes(m)); open(m); }}>是我的銀行</button></>);
+      <button className="btn" onClick={() => { setMem(sayYes(m, found.email)); open(m); }}>是我的銀行</button></>);
   }
 
   if (at.v === 'open') {
@@ -94,7 +94,7 @@ export default function GmailPick({ wrap, say, err, clearErr, card, manual, onBa
   }
 
   // ── 清單 ────────────────────────────────────────────────────────────────────
-  const rows = bankRows(found.mails, mem), hidden = mem.no.filter(a => found.mails.some(m => m.addr === a)).length;
+  const rows = bankRows(found.mails, mem, found.email), hidden = mem.no.filter(a => found.mails.some(m => m.addr === a)).length;
   const olds = rows.flatMap(r => r.old.map(m => ({ r, m }))).sort((a, b) => b.m.at - a.m.at), month = new Date().getMonth() + 1;
   const back = hidden > 0 && <button className="rowb" onClick={() => setMem(forgetNo())}><span className="mid"><span className="t">你說不是的 {hidden} 個寄件人</span><span className="s">按一下放回清單</span></span></button>;
   const more = found.more && <p className="hint">像帳單的信太多，只看了最新的 300 封。</p>;
@@ -115,5 +115,6 @@ export default function GmailPick({ wrap, say, err, clearErr, card, manual, onBa
         : <div className="rowb" key={r.addr}><span className="mid"><span className="t">{r.name}</span><span className="s">{month} 月的還沒看到</span></span></div>)}
       {olds.length > 0 && !older && <button className="rowb" onClick={() => setOlder(true)}><span className="mid"><span className="t">更早的 {olds.length} 份</span></span><Icon name="down" size={16} /></button>}
       {older && olds.map(({ r, m }) => item(r.name, m, r.known, false))}
-      {back}{more}</div></>, manual());
+      {back}{more}</div>
+    <div className="fld"><button className="rowb" onClick={go}><span className="mid"><span className="t">換一個帳號</span><span className="s">帳單也寄到別的 Gmail 的話</span></span><Icon name="next" size={16} /></button></div></>, manual());
 }
