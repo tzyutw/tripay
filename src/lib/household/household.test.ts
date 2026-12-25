@@ -234,6 +234,8 @@ describe('月份、類別、可能記過了', () => {
     expect(names(mei, c('我付的', me), c('小美付的', mei), c('阿明付的', { person: 'p-ming', name: '阿明', me: false }))).toEqual(['小美付的']);
     expect(names({ ...mei, person: null }, c('沒連通訊錄', { person: null, name: '美美', me: false })), '兩邊名字不同但對不出是誰').toEqual(['沒連通訊錄']);
     expect(names(me, c('行程沒標哪位是自己', { person: null, name: '老婆' })), '不知道是不是我').toEqual(['行程沒標哪位是自己']);
+    expect(names(mei, c('通訊錄有兩個小美', { person: 'p-mei2', name: '小美 ', me: false })), '同名不同編號').toEqual(['通訊錄有兩個小美']);
+    expect(names(mei, c('哪位是你標錯了', { person: 'p-mei', name: '美美', me: true })), '同編號').toEqual(['哪位是你標錯了']);
     expect(findDuplicate(1000, '2026-12-20', maybeSame(me, [c('小美付的', mei), c('我付的', me)]))?.what).toBe('我付的');
   });
 });

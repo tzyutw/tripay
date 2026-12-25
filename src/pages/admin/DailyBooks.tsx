@@ -87,8 +87,8 @@ function Entry({ model, house, me, e, name }: { model: Model; house: House; me: 
         )}
         <span className="s">
           {e.created_by ? model.userName(e.created_by) : '已刪除的帳號'} 記於 {fmtTime(e.created_at)}
-          {/* 結清也會更新時間，那不是有人改內容 */}
-          {!isSettled(e) && Date.parse(e.updated_at) - Date.parse(e.created_at) > 1000 && ` · 改過 ${fmtTime(e.updated_at)}`}
+          {/* 結清、救回也會更新時間，不一定是有人改內容，所以不說「改過」 */}
+          {!isSettled(e) && Date.parse(e.updated_at) - Date.parse(e.created_at) > 1000 && ` · 最後動過 ${fmtTime(e.updated_at)}`}
         </span>
       </>} />
   );
