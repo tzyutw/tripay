@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useToast } from '@/contexts/ToastContext';
-import { guardedWrite, isOffline, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
+import { guardedWrite, isOffline, MSG_COPY_MANUAL, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import Bar from '@/pages/cards/Bar';
 
 type Say = [title: string, text: string];
@@ -29,7 +29,7 @@ export default function AccountLink({ name, face, linked, email, say, onInvite, 
 
   return wrap(<>{head(cut ? say.cut : say.invite)}
     <div className="fld">{say.rules.map(([t, s]) => <div className="rowb" key={t}><span className="mid"><span className="t">{t}</span><span className="s">{s}</span></span></div>)}</div>
-    {url && <div className="fld"><p className="hint" role="status">{copied ? `複製好了，貼給${name}就可以。之前傳過的連結不能用了。` : '這支手機不讓我們複製。長按下面這行，自己複製。'}</p>
+    {url && <div className="fld"><p className="hint" role="status">{copied ? `複製好了，貼給${name}就可以。之前傳過的連結不能用了。` : MSG_COPY_MANUAL}</p>
       <p className="inviteurl">{url}</p></div>}
     <p className="hint" style={{ padding: '0 14px' }}>連結 7 天內有效，只能連一個帳號</p></>,
   <button className="btn" disabled={invite.isPending} onClick={() => invite.mutate()}>{invite.isPending ? '準備中…' : url ? '換一條新的連結' : '複製邀請連結'}</button>);

@@ -41,7 +41,7 @@ export function screenOf(pathname: string): { screen: string; tripId: string | n
     if (m[1] === 'new') return { screen: '建立行程', tripId: null };
     const sub: Record<string, string> = {
       edit: '編輯行程', more: '行程選單', share: '分享', copy: '複製行程',
-      delete: '刪除行程', settlement: '結算',
+      delete: '刪除行程', settlement: '結算', invite: '找旅伴一起記', log: '最近的變動',
     };
     return { screen: m[2] ? (sub[m[2]] ?? m[2]) : '記帳頁', tripId: id };
   }
@@ -50,6 +50,7 @@ export function screenOf(pathname: string): { screen: string; tripId: string | n
   if (p.startsWith('/settings')) return { screen: '設定', tripId: null };
   if (p.startsWith('/login')) return { screen: '登入', tripId: null };
   if (p.startsWith('/share/')) return { screen: '分享頁', tripId: null };
+  if (p.startsWith('/join/')) return { screen: '加入行程', tripId: null };
   if (p.startsWith('/admin')) return { screen: '後台', tripId: null };
   return { screen: p.slice(0, 60), tripId: null };
 }

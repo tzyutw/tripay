@@ -16,6 +16,12 @@ export interface MoreSheetProps {
   onArchive?: () => void;
   onDelete?: () => void;
   onClose?: () => void;
+  /** 找旅伴一起記。不給就不出現（旅伴、或資料庫還沒有這個功能） */
+  onInvite?: () => void;
+  /** 最近的變動 */
+  onLog?: () => void;
+  /** 有給＝我是旅伴：不能編輯、封存、刪除，改成可以退出 */
+  onLeave?: () => void;
 }
 
 function Item({ icon, text, del, onClick }: {
@@ -37,7 +43,7 @@ function Item({ icon, text, del, onClick }: {
  * **底部不要「取消」**——有返回鍵了，兩個做同一件事的東西不要並存。
  * 四個項目的文字、樣式（`.shopt.mi`）、分隔線（`.mrule`）與編號都沒動。
  */
-export default function MoreSheet({ status, onEdit, onShare, onCopy, onArchive, onDelete, onClose }: MoreSheetProps) {
+export default function MoreSheet({ status, onEdit, onShare, onCopy, onArchive, onDelete, onClose, onInvite, onLog, onLeave }: MoreSheetProps) {
   return (
     <div className="min-h-screen bg-bg flex flex-col">
       <div className="bar">
@@ -49,14 +55,17 @@ export default function MoreSheet({ status, onEdit, onShare, onCopy, onArchive, 
       </div>
       <div style={{ padding: '6px 14px 0' }}>
         {/* 封存＝預設只讀，所以封存態不出現「編輯行程」 */}
-        {status !== 'archived' && <Item icon="edit" text="編輯行程" onClick={onEdit} />}
+        {status !== 'archived' && !onLeave && <Item icon="edit" text="編輯行程" onClick={onEdit} />}
         <Item icon="share" text="分享" onClick={onShare} />
+        {onInvite && <Item icon="users" text="找旅伴一起記" onClick={onInvite} />}
+        {onLog && <Item icon="clock" text="最近的變動" onClick={onLog} />}
         <div className="mrule" />
         {/* 「複製成新的一趟」：它產出的是一趟新行程，屬於首頁層級 */}
         <Item icon="copy" text="複製成新的一趟" onClick={onCopy} />
         <div className="mrule" />
-        {status === 'settled' && <Item icon="archive" text="封存行程" onClick={onArchive} />}
-        <Item icon="del" text="刪除行程" del onClick={onDelete} />
+        {status === 'settled' && !onLeave && <Item icon="archive" text="封存行程" onClick={onArchive} />}
+        {onLeave ? <Item icon="exit" text="退出這趟" onClick={onLeave} />
+          : <Item icon="del" text="刪除行程" del onClick={onDelete} />}
       </div>
     </div>
   );

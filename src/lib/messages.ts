@@ -1,3 +1,4 @@
+import { gap } from '@/lib/format';
 /* 實作-A-4　未定案狀態的文案：**同一句只准寫一次**。
  * 逐字搬自 Tripay_原型.html 第 1884–1886 行，不得在別處另寫一份。
  *
@@ -227,3 +228,19 @@ export const MSG_USAGE_UNKNOWN = '還沒讀到這位有沒有消費紀錄，先�
 
 /** 沒有任何人要轉帳。結算頁與複製的文字摘要共用 */
 export const MSG_EVEN = '大家剛好打平';
+
+/** 產生了連結，但瀏覽器不給自動複製。連結會印在畫面上 */
+export const MSG_COPY_MANUAL = '這支手機不讓我們複製。長按下面這行，自己複製。';
+
+/* 多人一起記。owner＝開行程的人叫什麼 */
+/** 旅伴在結算後點帳、或存檔時剛好被結算 */
+export const msgSettledMate = (owner: string) => gap(`這趟已經結算了。要改的話，跟${owner}說一聲`);
+export const msgArchivedMate = (owner: string) => gap(`這趟封存了。要改的話，跟${owner}說一聲`);
+/** 匯率只有開行程的人能設 */
+export const msgRateByOwner = (owner: string) => gap(`匯率請${owner}設定`);
+export const msgWaitSettle = (owner: string) => gap(`等${owner}按結算，你這邊就看得到要付多少`);
+/** 結算算到一半旅伴改了帳，資料庫不收，要重算 */
+export const MSG_SETTLE_RACE = '旅伴剛剛改了帳，過幾秒再按一次結算';
+/** 刪掉之後，分帳裡的人被移出名單了 */
+export const MSG_SPLITS_GONE = '分帳的人有變，還原不了，要重新記一筆';
+export const MSG_RESTORE_FAIL = '還原不了，再試一次';

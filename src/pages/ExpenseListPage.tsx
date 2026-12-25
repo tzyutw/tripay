@@ -7,14 +7,14 @@ import { linkTo } from '@/lib/deepLink';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { getCurrencySymbol } from '@/lib/currencies';
 import TripCover from '@/components/map/TripCover';
-import { money } from '@/lib/format';
+import { gap, money } from '@/lib/format';
 import { tripSummary, tripRate } from '@/lib/summary';
 import { settleText } from '@/lib/settleText';
 import type { FrozenItem } from '@/lib/settlementView';
 import { useToast } from '@/contexts/ToastContext';
 import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_ARCHIVED_TAP_BILL, MSG_DELETE_FAIL,
          MSG_READ_FAIL_EXP_T, guardedWrite,
-         isDeviceOffline, MSG_SAVE_OFFLINE } from '@/lib/messages';
+         isDeviceOffline, isOffline, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgArchivedMate, msgRateByOwner, msgSettledMate } from '@/lib/messages';
 import { billsBack } from '@/lib/cards';
 import StatementHeader from '@/pages/cards/StatementHeader';
 import ReadError from '@/components/shared/ReadError';
@@ -26,6 +26,8 @@ import SettlementPage from '@/pages/SettlementPage';
 import { Icon } from '@/components/Icon';
 import Seg from '@/components/shared/Seg';
 import MoreSheet from '@/components/shared/MoreSheet';
+import Dialog from '@/components/shared/Dialog';
+import { freshWhen, leaveTrip, useRole } from '@/lib/together';
 import NotFound from '@/components/shared/NotFound';
 import ExpenseGroups from '@/components/shared/ExpenseGroups';
 import MemberLedger from '@/components/shared/MemberLedger';
@@ -140,6 +142,7 @@ export default function ExpenseListPage() {
   const [currencyMode,    setCurrencyMode]    = useState<'TWD' | 'FOR'>(
     () => (new URLSearchParams(window.location.search).get('view') === 'foreign' ? 'FOR' : 'TWD'));
   const [deleteConfirm,   setDeleteConfirm]   = useState('');
+  const [leaving,         setLeaving]         = useState(false);
   /* S-03-33 分段控制：切換檢視不是動作。「結算」分頁的內容就是 S-05 整頁 */
   const [tab,             setTab]             = useState<'exp' | 'settle'>('exp');
   const [statOpen,        setStatOpen]        = useState(false);   // #17-2 每人分擔預設收合
@@ -173,6 +176,8 @@ export default function ExpenseListPage() {
   const { toast: showToast } = useToast();
 
   // ── Queries ──────────────────────────────────────────────────────────────────
+  /* 有旅伴一起記的行程，切回來就重讀 */
+  const role = useRole(qc.getQueryData<TripWithMembers>(['trip', tripId]));
   const { data: trip, isLoading: tripLoading,
           isLoadingError: tripError, refetch: refetchTrip } = useQuery<TripWithMembers | null>({
     queryKey: ['trip', tripId],
@@ -191,6 +196,7 @@ export default function ExpenseListPage() {
       return (data as TripWithMembers) ?? null;
     },
     enabled: Boolean(tripId),
+    ...freshWhen(role.shared),
   });
 
   const { data: expData, isLoading: expLoading,
@@ -209,6 +215,7 @@ export default function ExpenseListPage() {
       return (data ?? []) as ExpenseWithSplits[];
     },
     enabled: Boolean(tripId),
+    ...freshWhen(role.shared),
   });
 
   const expenses = useMemo(() => expData ?? [], [expData]);
@@ -240,6 +247,12 @@ export default function ExpenseListPage() {
     },
     /* 實作-文-1　後端原文留給 console，畫面只講下一步 */
     onError: (e: Error) => { console.error(e); showToast(MSG_DELETE_FAIL); },
+  });
+
+  const leaveMutation = useMutation({
+    mutationFn: guardedWrite(async () => { if (!await leaveTrip(tripId!)) throw new Error('退出沒有生效'); }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); navigate('/', { replace: true }); },
+    onError: (e: Error) => { console.error(e); showToast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
   });
 
   const archiveMutation = useMutation({
@@ -331,7 +344,7 @@ export default function ExpenseListPage() {
   ).length;
 
   // /trips/:id/edit → 開啟行程編輯
-  const tripFormOpen = !bill && location.pathname.endsWith('/edit');
+  const tripFormOpen = !bill && !role.mate && location.pathname.endsWith('/edit');
   /* 🔴「分享」「複製成新的一趟」「刪除行程」按了完全沒反應的根因：
      它們原本是 `back(); setXxxOpen(true)`，而 `/trips/:id` 與 `/trips/:id/more`
      是兩個各自帶 element 的 sibling `<Route>`——React Router 會**卸載一個、
@@ -340,7 +353,7 @@ export default function ExpenseListPage() {
      一律改走 route：裝置的返回鍵也才會如預期。 */
   const shareSheetOpen = location.pathname.endsWith('/share');
   const copyOpen       = !bill && location.pathname.endsWith('/copy');
-  const deleteOpen     = !bill && location.pathname.endsWith('/delete');
+  const deleteOpen     = !bill && !role.mate && location.pathname.endsWith('/delete');
   const backToTrip = () => navigate(`/trips/${tripId}`, { replace: true });
   /* S-03-31「⋯」是**獨立頁面**（Rozi 2026-09-06），不是彈層——所以看 route 不看 state。
      按裝置返回鍵也就自然回到 S-03。 */
@@ -360,6 +373,8 @@ export default function ExpenseListPage() {
      是實作把正確行為當成 bug 修掉了。封存維持唯讀（決策 B）。 */
   function openEdit(eid: string) {
     if (isArchived) return;
+    /* 結算後只有開行程的人能改 */
+    if (role.mate && isSettled) { showToast(msgSettledMate(role.owner)); return; }
     setSp({ expense: eid }, { replace: true });
   }
 
@@ -368,8 +383,11 @@ export default function ExpenseListPage() {
      用 route 而不是 state，所以裝置的返回鍵也會回到 S-03。 */
   if (menuOpen) {
     const back = backToTrip;
-    return (
+    return (<>
       <MoreSheet
+        onInvite={role.mate || role.off ? undefined : () => navigate(`/trips/${tripId}/invite`)}
+        onLog={role.off ? undefined : () => navigate(`/trips/${tripId}/log`)}
+        onLeave={role.mate ? () => setLeaving(true) : undefined}
         status={display as 'planned' | 'active' | 'settled' | 'archived'}
         onEdit={openTripEdit}
         onShare={() => navigate(`/trips/${tripId}/share`)}
@@ -379,7 +397,10 @@ export default function ExpenseListPage() {
         onDelete={() => { setDeleteConfirm(''); navigate(`/trips/${tripId}/delete`); }}
         onClose={back}
       />
-    );
+      {leaving && <Dialog title="退出這趟？" sub={gap(`你記過的帳會留著。要再加入，跟${role.owner}拿新的連結。`)} onClose={() => setLeaving(false)} actions={<>
+        <button className="btn gh" onClick={() => setLeaving(false)}>先不要</button>
+        <button className="btn" disabled={leaveMutation.isPending} onClick={() => leaveMutation.mutate()}>{leaveMutation.isPending ? '退出中…' : '退出'}</button></>} />}
+    </>);
   }
 
   const backBtn = (
@@ -459,7 +480,7 @@ export default function ExpenseListPage() {
             ⚠️ 自己這一頁的「你付的」文案這一輪**維持原樣**（Rozi 還沒拍板
             ——她的行程 `owner_member_id` 是 null，系統分不出哪一位是她本人）。 */}
         <MemberLedger S={S} memberId={memberView}
-          onRowTap={id => (isArchived ? showToast(bill ? MSG_ARCHIVED_TAP_BILL : MSG_ARCHIVED_TAP) : openEdit(id))}
+          onRowTap={id => (isArchived ? showToast(bill ? MSG_ARCHIVED_TAP_BILL : role.mate ? msgArchivedMate(role.owner) : MSG_ARCHIVED_TAP) : openEdit(id))}
           footer={/* 實作-X-2　開關開著的時候這一頁也少了幾筆，
                      不說一聲的話三段加總跟剛剛點的那個數字就對不起來 */
             onlyShared && selfBucket.list.length > 0 ? selfSummaryRow : null} />
@@ -572,7 +593,8 @@ export default function ExpenseListPage() {
                 {showUn
                   ? `其中 ${nGap} 筆只填了外幣，還沒算進總花費。`
                   : `總花費還少了 ${nGap} 筆，它們只填了外幣。`}
-                {!rateNow && (
+                {!rateNow && role.mate && msgRateByOwner(role.owner)}
+                {!rateNow && !role.mate && (
                   <button className="ratelink" onClick={openTripEdit}>
                     設現金匯率 <Icon name="next" size={13} />
                   </button>
@@ -641,8 +663,8 @@ export default function ExpenseListPage() {
               清單底部要留白，否則最後一筆會被蓋住；留白跟著 `.btnrow` 存不存在走
               （已結算態沒有主鈕，那時不需要留白）。
               #28-6b 底部只留一顆主鈕，且依狀態變。 */}
-          {(isArchived || !isSettled) && <div className="btnpad" />}
-          {isArchived && (
+          {(isArchived ? !role.mate : !isSettled) && <div className="btnpad" />}
+          {isArchived && !role.mate && (
             <div className="btnrow sticky">
               <button className="btn gh" disabled={unarchiveMutation.isPending}
                 onClick={() => unarchiveMutation.mutate()}>
@@ -724,7 +746,7 @@ export default function ExpenseListPage() {
             if (qExpense) setSp({}, { replace: true });
             /* 已結算的行程改了帳，結算數字就過期了——講出來，但**不自動重算**：
                自動作廢會抹掉已經「標記付清」的紀錄，而且不可逆。 */
-            if (saved && isSettled) showToast(MSG_SETTLED_STALE);
+            if (saved && isSettled && !role.mate) showToast(MSG_SETTLED_STALE);
           }}
         />
       )}

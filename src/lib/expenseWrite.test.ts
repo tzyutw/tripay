@@ -17,7 +17,9 @@ vi.mock('@/lib/supabaseClient', () => ({
       if (!db.exp.has(id) && !a.p_create) return { data: null, error: new Error('expense_not_found') };
       if (fn === 'delete_expense') db.exp.set(id, { ...db.exp.get(id), deleted_at: 'x' });
       else {
-        if (db.exp.get(id)?.deleted_at && !a.p_create) return { data: { status: 'deleted' }, error: null };
+        const now = db.exp.get(id);
+        if (now && a.p_version != null && a.p_version !== now.version) return { data: { status: now.deleted_at ? 'deleted' : 'conflict', version: now.version, current: now }, error: null };
+        if (now?.deleted_at && !a.p_create) return { data: { status: 'deleted' }, error: null };
         db.exp.set(id, { ...db.exp.get(id), ...(a.p_row as object), deleted_at: null }); db.splits.set(id, a.p_splits);
       }
       db.seq.set(k, a.p_seq);
@@ -27,7 +29,7 @@ vi.mock('@/lib/supabaseClient', () => ({
     return q;
   } },
 }));
-import { writeExpense } from './expenseWrite';
+import { ExpenseClash, writeExpense } from './expenseWrite';
 
 const c = (twd: number, who: string[] = ['a', 'b']) =>
   ({ rows: async () => ({ row: { twd }, splitRows: who.map(m => ({ member_id: m })) }), sent: `${twd}${who}` });
@@ -134,6 +136,20 @@ describe('寫一筆消費：重按、改過、晚到', () => {
     db.exp.set('y1', { id: 'y1', twd: 1, deleted_at: 'x' });
     await expect(writeExpense('y1', c(900))).rejects.toThrow('沒有生效');
     expect(db.exp.get('y1')).toMatchObject({ twd: 1, deleted_at: 'x' });
+  });
+
+  it('打開之後別人改過：不寫，把現在那一份交出來；帶著新的版本再存就過', async () => {
+    db.exp.set('y3', { id: 'y3', twd: 5, version: 2 });
+    const e = await writeExpense('y3', { ...c(900), version: 1 }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ExpenseClash);
+    expect(e).toMatchObject({ kind: 'conflict', current: { twd: 5, version: 2 } });
+    expect(state('y3')).toMatchObject({ twd: 5 });
+    await writeExpense('y3', { ...c(900), version: 2 });
+    expect(state('y3')).toMatchObject({ twd: 900 });
+  });
+  it('沒給版本就不送版本', async () => {
+    await writeExpense('y4', c(900), { create: true });
+    expect(db.sent[0]).not.toHaveProperty('p_version');
   });
 
   it('手機時間曾經調快又調回來：照樣存得進去', async () => {
