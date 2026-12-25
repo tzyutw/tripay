@@ -119,3 +119,8 @@ src/lib/cardExpense.ts
 src/lib/summary.ts
 src/lib/titleEmoji.ts
 src/main.tsx
+# 重複提醒（單 13）
+src/lib/sameExpense.ts
+src/lib/sameExpense.test.ts
+supabase/tests/全部順序演練.sh
+實作_輸入框與選單測試.cjs
