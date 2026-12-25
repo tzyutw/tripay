@@ -14,7 +14,7 @@ export interface ImportInput {
   secs: ImportSection[];
   ym: string;
   primaryId: string;
-  /** 使用者認定旅遊已經算過的那幾筆 → 那趟旅遊的名字 */
+  /** 使用者認定旅遊或日常已經算過的那幾筆 → 寫進備註的那句（countedNote） */
   counted: Map<number, string>;
 }
 export interface ImportResult { tripId: string; added: number; dup: number; moved: number }
@@ -79,7 +79,7 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
   for (const s of real) for (const r of s.rows) {
     const m = marks.get(r.id);
     if (m) { if (m.kind === 'dup') dup++; continue; }
-    const id = crypto.randomUUID(), who = mem.get(s.who) as string, amt = r.amt as number, trip = counted.get(r.id);
+    const id = crypto.randomUUID(), who = mem.get(s.who) as string, amt = r.amt as number, done = counted.get(r.id);
     /* 結算只收「共同項」的負數，所以退款跟贊助用同一種記法：負的、只算在持卡人身上，他要還的就少那麼多 */
     const refund = amt < 0, title = r.name || '沒讀到店名';
     add.push({
@@ -88,10 +88,10 @@ export async function importBill({ secs, ym, primaryId, counted }: ImportInput):
         payer_member_id: payer, title, category_emoji: emojiForTitle(title), category_emoji_manual: false,
         expense_date: fullDate(r.date, bmOf(ym)), foreign_amount: null, twd_amount: amt, foreign_pending: true, twd_pending: false,
         twd_from_rate: false, exchange_rate: null, payment_method: 'credit_card', payment_label: BILLED, expense_type: 'shared',
-        deleted_at: new Date().toISOString(), individual_member_id: trip || refund ? null : who, split_fill_currency: 'TWD', settled_on_spot: false, is_sponsor: Boolean(trip) || refund,
-        note: trip ? `旅遊「${trip}」算過了`.slice(0, 200) : null,
+        deleted_at: new Date().toISOString(), individual_member_id: done || refund ? null : who, split_fill_currency: 'TWD', settled_on_spot: false, is_sponsor: Boolean(done) || refund,
+        note: done ? done.slice(0, 200) : null,
       },
-      split: split(id, trip ? payer : who),
+      split: split(id, done ? payer : who),
     });
   }
   /* 帳和「分給誰」要分兩次寫。只寫到一半的話，會變成帳在、卻沒有人要還，而且看不出來。

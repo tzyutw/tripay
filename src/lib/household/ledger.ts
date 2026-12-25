@@ -340,7 +340,7 @@ export function recentTitles(entries: HEntry[], d: Draft): HEntry[] {
 
 /* ── 可能記過了 ── */
 
-export interface Candidate { date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
+export interface Candidate { id?: string; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
 const DAY = 86_400_000;
 /** 前後 3 天內、金額相同就問一次。國外的台幣各家匯率不同，差 8% 以內也問。 */
 export function findDuplicate(amount: number, date: string, L: Candidate[]): Candidate | undefined {

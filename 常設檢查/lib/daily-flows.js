@@ -240,6 +240,13 @@
       await home(); ok(!has('薪水') && !has('收入') && !has('排骨便當') && !has('貓砂'), '看不到別人的收入和個人花費'); sums('小美'); ok(owe().includes('你要給'), '方向相反：' + owe()); await audit('小美首頁');
       await click('.owerow'); await click('Rozi'); await until(() => $('.exprow.bill:not(.past)'), '明細'); eq(total(), 21750, '跟 Rozi 那邊同一個數字'); ok(has('你要給 Rozi'), '說法');
     } },
+    '哪一位是你': { q: 'who=ask', async run() {
+      await until(() => has('哪一位是你'), '先問'); eq(calls('ensure_household').length, 0, '問完才開日常的帳'); ok(!has('讀不出來'), '沒有錯誤'); await audit('哪一位是你');
+      await click('Rozi'); await home(); eq([calls('update trips').length, calls('update trips')[0].args.owner_member_id], [1, 'tm1'], '標上那一位'); ok(!has('哪一位是你'), '不再問'); eq(calls('ensure_household').length > 0, true, '接著打開日常');
+    } },
+    '都不是我': { q: 'who=ask', async run() {
+      await until(() => has('哪一位是你'), '先問'); await click('都不是我'); await home(); eq(calls('update trips').length, 0, '沒有亂標'); localStorage.removeItem('tripay.self.none');
+    } },
     '首頁三格': { q: '', async run() {
       await home(); const tabs = () => $$('.homeseg button').map(b => b.textContent), on = () => $('.homeseg .on')?.textContent;
       const top = () => { const s = $('.homeseg').getBoundingClientRect(); return [Math.round(s.top), Math.round(s.left), Math.round(s.width)]; };

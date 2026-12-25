@@ -165,3 +165,8 @@ src/test/harness/gmail*.ts
 .github/workflows/deploy.yml
 決策符合性檢查表.md
 _驗收案例.md
+
+# 同一筆錢不重複要、哪一位是你（2026-12-25）
+src/lib/self.ts
+src/lib/self.test.ts
+實作_備註與說明測試.cjs

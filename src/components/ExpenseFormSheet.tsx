@@ -21,6 +21,9 @@ import { writeExpense, ExpenseClash, type CurrentExpense } from '@/lib/expenseWr
 import { amountOf, nameOfMember, diffFacts, facts, type Diff } from '@/lib/expenseFacts';
 import { amountsOf, findTwins, type Twin } from '@/lib/sameExpense';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
+import { useNearbyElsewhere } from '@/lib/household/api';
+import { findDuplicate, type Candidate } from '@/lib/household/ledger';
+import { DUP_APART, DUP_SAME, DUP_T, dupText } from '@/lib/household/messages';
 import {
   newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, isAnother,
 } from '@/lib/expenseDraft';
@@ -558,8 +561,11 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
   /* 別人已經記了一樣的，正在問是不是同一筆 */
   const [twins, setTwins] = useState<Twin[] | null>(null);
+  /* 日常、帳單或旅遊已經有一樣的 */
+  const [elsewhere, setElse] = useState<Candidate | null>(null);
+  const near = useNearbyElsewhere(f.date, book ? 'statement' : 'trip', !isEdit);
   const asking = useRef(false);
-  asking.current = twins !== null;
+  asking.current = twins !== null || elsewhere !== null;
   /* 正在查別人有沒有記過：還沒真的送出，這時關掉會像存好了、其實沒有。最多幾秒，先不給關 */
   const [looking, setLooking] = useState(false);
   const tryClose = () => { if (!looking) onClose(); };
@@ -643,6 +649,17 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     /* 沒邀人的行程，中間改的是自己另一支手機：照舊直接存。版本一律會送，因為「有沒有旅伴」可能還沒讀到、或剛剛才加入 */
     !role.shared && (!now.updated_by || now.updated_by === trip.owner_id) || !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
 
+  /** 日常、帳單（或旅遊）是不是已經記過這一筆：兩邊都記，家人會被要兩次錢。
+      打開表單時就先讀好；還沒讀到或讀不到就不問，不擋存檔 */
+  function sameElsewhere(): Candidate | undefined {
+    const { row, c: mine } = buildRows(f, trip, members, { tripId }), a = amountsOf(row, mine);
+    if (!a.twd || a.twd <= 0 || row.is_sponsor) return undefined;
+    const L = (near.data ?? []).filter(x => !apart.current.has(x.id!))
+      /* 這筆有外幣：銀行換的台幣會差一點。日常只記台幣，要一樣才問 */
+      .map(x => (a.foreign && x.where !== '日常' ? { ...x, foreign: true } : x));
+    return findDuplicate(Math.round(a.twd), f.date, L);
+  }
+
   /** 新記的這一筆，別人是不是已經記過。查不到最新的就看清單上那一份，不能因為這樣存不了 */
   async function sameByOthers(): Promise<Twin[]> {
     const me = myId();
@@ -689,6 +706,12 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
           throw new AskSame(same);
         }
+        const other = sameElsewhere();
+        if (other) {
+          sentRef.current = before.sent; mixedRef.current = before.mixed;
+          saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
+          throw new AskElsewhere(other);
+        }
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
@@ -733,6 +756,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
        原文留給 console；畫面講的是「發生什麼」＋「下一步能做什麼」。 */
     onError: (e: Error) => {
       if (e instanceof AskSame) { setTwins(e.twins); return; }
+      if (e instanceof AskElsewhere) { setElse(e.found); return; }
       if (e instanceof ExpenseClash && !book) {
         const now = e.kind === 'conflict' ? e.current : null;
         /* 正在問要留哪一個：背景重讀不可以把「我的」換掉 */
@@ -754,7 +778,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   /* 不是同一筆：照記，這幾筆不再問 */
   const notSame = () => {
     for (const x of twins ?? []) apart.current.add(x.e.id);
-    setTwins(null); save.mutate();
+    if (elsewhere) apart.current.add(elsewhere.id!);
+    setTwins(null); setElse(null); save.mutate();
   };
   /* 是同一筆：我這筆不要了。先前送出過的話可能已經存進去了，要一起拿掉 */
   const isSame = useMutation({
@@ -952,7 +977,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             <div className="note warn">
               <Icon name="warn" size={14} /> {role.mate ? `先記著了。${msgRateByOwner(role.owner)}。` : MSG_NO_RATE}
             </div>
-          ) : c.twdPending ? (
+          ) : c.twdPending && c.forTotalEff != null ? (   /* 兩欄都還沒填：還沒記，不說「先記著了」 */
             <div className="note warn"><Icon name="warn" size={14} /> {MSG_TWD_PENDING}</div>
           ) : null}
         </div>
@@ -1177,6 +1202,9 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       )}
       {twins && <SameDialog twins={twins} currency={cur} nameOf={role.nameOf} payerOf={nameOfMember(base)} busy={isSame.isPending || save.isPending}
         onSame={() => isSame.mutate(undefined)} onApart={notSame} />}
+      {elsewhere && <Dialog title={DUP_T} sub={dupText(elsewhere)} actions={<>
+        <button className="btn gh" disabled={isSame.isPending || save.isPending} onClick={notSame}>{DUP_APART}</button>
+        <button className="btn" disabled={isSame.isPending || save.isPending} onClick={() => isSame.mutate(undefined)}>{DUP_SAME}</button></>} />}
       {clash && !clash.now && <Dialog title="這一筆已經被刪掉了" sub="要留著你改的內容，可以重新記成一筆。" actions={<>
         <button className="btn gh" onClick={drop}>不用了</button>
         <button className="btn" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? '存檔中…' : '重新記一筆'}</button></>} />}
@@ -1193,6 +1221,11 @@ const LOOK_MS = 4_000;
 /** 沒有存：別人已經記了一樣的，要先問 */
 class AskSame extends Error {
   constructor(readonly twins: Twin[]) { super('別人已經記了一樣的，先問是不是同一筆'); }
+}
+
+/** 沒有存：日常、帳單或旅遊已經有一樣的，要先問 */
+class AskElsewhere extends Error {
+  constructor(readonly found: Candidate) { super('另一邊已經記了一樣的，先問是不是同一筆'); }
 }
 
 /** 別人已經記了一樣的：列出來讓人認，是同一筆就不用再記 */

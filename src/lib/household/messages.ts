@@ -1,5 +1,7 @@
 /* 日常記帳的文案，同一句只寫在這裡。 */
+import { md } from '@/lib/format';
 import { isOffline, MSG_SAVE_FAIL } from '@/lib/messages';
+import { spaced, type Candidate } from './ledger';
 
 export const MSG_READ_FAIL_T = '現在讀不到你的日常記帳';
 export const MSG_ELSEWHERE_FAIL = '旅遊和副卡帳單現在讀不到';
@@ -15,6 +17,12 @@ export const MSG_UNSURE = '連不上網路，不確定有沒有存到。再按�
 export const MSG_NOT_YOURS = '這筆是家人付的，要請付錢或記帳的人來改';
 export const MSG_ALREADY = '剛剛那次其實記好了';
 export const MSG_SETTLED_EDIT = '這筆結清過，改了之後的差額會放回還沒結的帳';
+
+/** 三邊（旅遊、帳單、日常）記到同一筆時問的，每一邊都用這一份 */
+export const DUP_T = '這筆好像記過了', DUP_APART = '是另一筆', DUP_SAME = '不用再記';
+const twd = (n: number) => `$ ${Math.round(n).toLocaleString('en-US')}`;
+export const dupText = (c: Candidate) =>
+  `${c.where}裡有一筆 ${md(c.date)} 的「${c.what}」，${c.foreign ? `台幣是 ${twd(c.twd)}` : `也是 ${twd(c.twd)}`}${c.by && `，${spaced(c.by)}付的`}。`;
 
 export type ErrorCode = 'changed' | 'settled' | 'gone' | 'payer' | 'other';
 /** 資料庫的錯誤代碼，對照 030_household.sql */

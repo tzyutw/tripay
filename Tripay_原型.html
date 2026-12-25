@@ -3509,7 +3509,7 @@ function paintS04() {
     note.innerHTML = c.needRateLink
       ? b('S-04-38', `<div class="note warn">${ic('warn',14)} ${MSG_NO_RATE}
           <a href="#s02b" class="ratelink">去設定 ${ic('next',13)}</a></div>`)
-      : c.twdPending
+      : c.twdPending && Number.isFinite(parseFloat(g.forAmt))   // 兩欄都還沒填：還沒記，不說「先記著了」
         ? `<div class="note warn">${ic('warn',14)} ${MSG_TWD_PENDING}</div>`
         /* 教學句已經常駐在標題右側，這裡不再重複——同一句寫兩份遲早會走鐘 */
         : '';

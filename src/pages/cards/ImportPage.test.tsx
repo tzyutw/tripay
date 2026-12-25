@@ -10,6 +10,7 @@ import { billRow, fetchCards, fetchPeople, fetchStatements, ymOf } from '@/lib/c
 import { parseText } from '@/lib/billImport/engine';
 import { findTwins, gapOf, importedElsewhere, markRows, sumOf, toImport, type TripWithBook } from '@/lib/billImport/plan';
 import { importBill } from '@/lib/billImport/write';
+import { fetchDailyBook } from '@/lib/household/api';
 import ImportPage from './ImportPage';
 
 const BILL = readFileSync('src/test/fixtures/bills/示範帳單.txt', 'utf8');
@@ -272,5 +273,89 @@ describe('旅遊已經記過的', () => {
     await importBill({ secs: x.secs, ym: '2026-12', primaryId: 'c-main', counted: new Map([[x.secs[0].rows[0].id, '釜山']]) });
     const r = billRow(await month('2026-12'));
     expect([r.total, r.owes.map(o => o.amount)]).toEqual([3500, [500]]);
+  });
+});
+
+/* 日常記過的那一筆：Rozi 是 h-rozi，小美是 h-mei；通訊錄對得到 */
+const daily = (payer = 'h-rozi', shares: Record<string, number> = { 'h-rozi': 600, 'h-mei': 600 }, o: object = {}) => {
+  Object.assign(rows(), {
+    household_members: [{ id: 'h-rozi', name: 'Rozi', emoji: '', user_id: 'u1', person_id: 'p-rozi' }, { id: 'h-mei', name: '小美', emoji: '', user_id: null, person_id: 'p-mei' },
+      { id: 'h-ming', name: '小明', emoji: '', user_id: null, person_id: 'p-ming' }],
+    household_entries: [{ id: 'd1', kind: 'out', entry_date: '2026-11-20', title: '買菜', amount: 1200, payer_member_id: payer,
+      household_shares: Object.entries(shares).map(([member_id, amount]) => ({ member_id, amount })), ...o }],
+  });
+};
+const VEG = '11/20 11/22 晴天超市 1,200 5521\n附卡本期消費 1,200';
+
+describe('日常已經記過的', () => {
+  it('小美刷副卡買菜 1,200、日常記了平分：認同一筆之後帳單不再要，一共只要還 600', async () => {
+    await paste(VEG, () => daily());
+    expect(text()).toContain('日常好像記過這 1 筆');
+    expect(text()).toContain('日常 11/20 記了「買菜」，小美要出 $ 600');
+    press('是同一筆'); press('選好了');
+    const ym = (screen.getByRole('combobox') as HTMLSelectElement).value;
+    expect(text()).toContain('家人要還你$ 0'); expect(text()).toContain('日常算過的 $ 1,200 會留在帳單');
+    await go();
+    const st = await month(ym), e = st.expenses[0];
+    expect([st.expenses.length, billRow(st).total, billRow(st).owes]).toEqual([1, 1200, []]);
+    expect(e.note).toBe('日常算過了');
+    const inDaily = (rows().household_entries[0].household_shares as { member_id: string; amount: number }[]).find(s => s.member_id === 'h-mei')!.amount;
+    expect(inDaily + billRow(st).owes.reduce((a, o) => a + o.amount, 0)).toBe(600);
+  });
+  it('說不是同一筆：兩筆都要還', async () => {
+    await paste(VEG, () => daily());
+    press('不是'); press('選好了'); const ym = (screen.getByRole('combobox') as HTMLSelectElement).value; await go();
+    expect(billRow(await month(ym)).owes.map(o => o.amount)).toEqual([1200]);
+  });
+  it('日常是空的、還沒開始記：不問，也不會順手開一本日常的帳', async () => {
+    await paste(VEG); pickMonth('2026-12');
+    expect(text()).not.toContain('好像記過'); expect(text()).toContain('家人要還你$ 1,200');
+    expect(rows().household_members ?? []).toHaveLength(0);
+  });
+  const twins = async (prep: () => void, self: string | null = 'p-rozi', me = 'p-rozi') => {
+    await bootStub('p2=1'); prep(); const x = await load(VEG), t = findTwins(x.secs, '2026-12', me, x.people, [], new Map(), await fetchDailyBook(), self);
+    return { ask: [...t.ask.values()].map(v => [v.where, v.owes]), other: [...t.other.values()].map(v => v.payer) };
+  };
+  it('小美自己付的不問（她欠帳單、你欠日常，剛好對）；小明付的只提醒；全部算小美的寫出要出多少', async () => {
+    expect(await twins(() => daily('h-mei'))).toEqual({ ask: [], other: [] });
+    expect(await twins(() => daily('h-ming'))).toEqual({ ask: [], other: ['小明'] });
+    expect(await twins(() => daily('h-rozi', { 'h-rozi': 0, 'h-mei': 1200 }))).toEqual({ ask: [['日常', 1200]], other: [] });
+    expect(await twins(() => daily('h-rozi', { 'h-rozi': 1200 }))).toEqual({ ask: [['日常', 0]], other: [] });
+  });
+  it('差 3 天問、4 天不問；差 1 塊不問', async () => {
+    expect((await twins(() => daily(undefined, undefined, { entry_date: '2026-11-23' }))).ask).toHaveLength(1);
+    expect((await twins(() => daily(undefined, undefined, { entry_date: '2026-11-24' }))).ask).toHaveLength(0);
+    expect((await twins(() => daily(undefined, undefined, { amount: 1201 }))).ask).toHaveLength(0);
+  });
+  it('加入家人開的日常：家人名單連的是別人的通訊錄，用帳號和名字還是認得出來', async () => {
+    const other = (mei: object) => { daily(); const m = rows().household_members; m[0].person_id = 'x-rozi'; Object.assign(m[1], { person_id: 'x-mei' }, mei); };
+    expect((await twins(() => other({}))).ask).toEqual([['日常', 600]]);
+    expect((await twins(() => { other({ name: '美美', user_id: 'u-mei' }); rows().people.find(p => p.id === 'p-mei')!.account_id = 'u-mei'; })).ask).toEqual([['日常', 600]]);
+  });
+  it('旅遊和日常各有一筆一樣的：帳單兩筆都問，各抵一筆', async () => {
+    await bootStub('p2=1'); daily();
+    const x = await load('11/20 11/22 晴天超市 1,200 5521\n11/20 11/22 海鮮餐廳 1,200 5521\n附卡本期消費 2,400');
+    const t = findTwins(x.secs, '2026-12', 'p-rozi', x.people, [{ id: 'T', name: '釜山', owner_member_id: 'a', cash_rate_twd: null, cash_rate_foreign: null, trip_members: [{ id: 'a', name: 'R', person_id: null }],
+      expenses: [{ id: 'x', title: '晚餐', expense_date: '2026-11-20', twd_amount: 1200, foreign_amount: null, payer_member_id: 'a' }] }] as unknown as TripWithBook[], new Map(), await fetchDailyBook(), 'p-rozi');
+    expect([...t.ask.values()].map(v => v.where).sort()).toEqual(['「釜山」', '日常'].sort());
+  });
+});
+
+describe('家人的主卡', () => {
+  /* 主卡是小明的，小美拿他的附卡，Rozi 幫忙匯入 */
+  const mingCard = () => { rows().cards.find(c => c.id === 'c-main')!.holder_person_id = 'p-ming'; daily('h-rozi', { 'h-rozi': 1200 }, { entry_date: '2026-01-01' }); };
+  it('確認頁寫要還給小明，不寫「還你」；帳單上「哪一位是自己」不會標成小明', async () => {
+    await paste(VEG, mingCard); pickMonth('2026-12');
+    expect(text()).toContain('要還小明$ 1,200'); expect(text()).not.toMatch(/還你|你自己/);
+    await go();
+    expect(text()).toContain('要還小明'); expect(text()).not.toMatch(/還你|你自己/);
+    const st = await month('2026-12'), me = st.trip_members.find(m => m.id === st.owner_member_id);
+    expect(me?.person_id ?? null).toBe(null);
+    expect(st.trip_members.map(m => m.person_id).sort()).toEqual(['p-mei', 'p-ming']);
+  });
+  it('日常記的是你付的（不是小明）：不當成已經還過，只提醒', async () => {
+    await bootStub('p2=1'); mingCard(); rows().household_entries[0].entry_date = '2026-11-20';
+    const x = await load(VEG), t = findTwins(x.secs, '2026-12', 'p-ming', x.people, [], new Map(), await fetchDailyBook(), 'p-rozi');
+    expect([t.ask.size, t.other.size]).toEqual([0, 1]);
   });
 });

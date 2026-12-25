@@ -164,15 +164,13 @@ const parseRgb = s => (s.match(/\d+/g) || []).slice(0, 3).map(Number);
     ok(!t.includes('ZZ 這句備註'), `${name} 不該顯示備註（她明講「不用列在總行程頁」）`);
   }
 
-  /* ── 9 金額的兩段說明同時顯示 ────────────────────────────────────────── */
+  /* ── 9 兩欄都還沒填：只有教學句。「先記著了」留給填了外幣卻算不出台幣的時候（2026-12-25）── */
   console.log('');
   await go('screen=s04');
   const both = await text();
-  console.log(`   s04：教學句 ${both.includes('填一邊就好，另一邊自動換算')}｜` +
-              `台幣未定警示 ${both.includes('先記著了。補上台幣金額就會算進結算。')}`);
+  console.log(`   s04：教學句 ${both.includes('填一邊就好，另一邊自動換算')}｜先記著了 ${both.includes('先記著了')}`);
   ok(both.includes('填一邊就好，另一邊自動換算'), '教學句不見了');
-  ok(both.includes('先記著了。補上台幣金額就會算進結算。'),
-    '兩句沒有同時顯示——她要的就是這個');
+  ok(!both.includes('先記著了'), '一個字都還沒填就說「先記著了」');
   ok(!both.includes('填一邊就好，另一邊會自動換算'), '舊字串（帶「會」）還在');
   const once = (both.match(/填一邊就好，另一邊自動換算/g) || []).length;
   ok(once === 1, `教學句出現 ${once} 次，應恰好 1 次（金額欄下方不得重複）`);

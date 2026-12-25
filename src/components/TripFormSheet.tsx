@@ -509,6 +509,7 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
     onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ['trips'] });
       qc.invalidateQueries({ queryKey: ['people'] });     // 新的旅伴會進通訊錄（022）
+      qc.invalidateQueries({ queryKey: ['self'] });       // 新的一趟要認出哪一位是自己
       if (!isEdit) onCreated(id);
       else {
         qc.invalidateQueries({ queryKey: ['trip', tripId] });

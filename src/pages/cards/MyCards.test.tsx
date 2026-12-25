@@ -93,11 +93,16 @@ describe('我的副卡', () => {
     expect(text()).toContain('2025年刷了$700');
     expect(text()).toContain('$15,558');
   });
-  it('首頁有連上才出現入口，而且不放金額', async () => {
-    await open('/', 'mine=1');
+  it('首頁「帳單」那一格有連上才出現入口，不放金額，也不說「還沒有卡片」；旅遊那一格沒有', async () => {
+    await open('/?tab=bill', 'mine=1');
     await waitFor(() => expect(text()).toContain('我的副卡Rozi幫你記的'));
     expect(text()).not.toMatch(/\$/);
-    await open('/', '');
+    expect(text()).not.toContain('還沒有卡片'); expect(text()).toContain('加一張自己的卡');
+    await open('/', 'mine=1');
+    await waitFor(() => expect(text()).toContain('濟州島四寶團'));
+    expect(text()).not.toContain('我的副卡');
+    await open('/?tab=bill', '');
+    expect(text()).toContain('還沒有卡片');
     expect(text()).not.toContain('我的副卡');
   });
 });
