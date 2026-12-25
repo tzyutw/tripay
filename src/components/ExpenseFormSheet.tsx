@@ -18,7 +18,7 @@ import { getCurrencySymbol } from '@/lib/currencies';
 import { gap, md, weekday, firstGrapheme } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
 import { writeExpense, ExpenseClash, type CurrentExpense } from '@/lib/expenseWrite';
-import { diffFacts, facts, type Diff } from '@/lib/expenseFacts';
+import { nameOfMember, diffFacts, facts, type Diff } from '@/lib/expenseFacts';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
 import {
   newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, isAnother,
@@ -617,14 +617,16 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
   // ── 存檔 ──────────────────────────────────────────────────────────────────────
   /** 我改的跟資料庫現在的差在哪裡，用畫面上的說法比 */
-  const factsCtx = { currency: cur, members: base.map(m => m.id), name: (id: string) => base.find(m => m.id === id)?.name ?? '移除的成員' };
+  const factsCtx = { currency: cur, members: base.map(m => m.id), name: nameOfMember(base) };
   const factsOf = (e: CurrentExpense) => facts({ ...e }, e.expense_splits.map(s => ({ ...s })), factsCtx);
   const against = (now: CurrentExpense): Diff[] => {
     const mine = buildRows(f, trip, members, { tripId });
     return diffFacts(facts(mine.row, mine.splitRows, factsCtx), factsOf(now));
   };
   /** 對方那次跟我打開時看到的一樣（只是重存一次），或改得跟我一樣：不用問 */
-  const sameToMe = (now: CurrentExpense) => !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
+  const sameToMe = (now: CurrentExpense) =>
+    /* 沒邀人的行程，中間改的是自己另一支手機：照舊直接存。版本一律會送，因為「有沒有旅伴」可能還沒讀到、或剛剛才加入 */
+    !role.shared && (!now.updated_by || now.updated_by === trip.owner_id) || !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
 
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
@@ -645,7 +647,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
-        let version = isEdit && role.shared ? opened.current?.version : undefined, kept;
+        let version = isEdit && !book ? opened.current?.version : undefined, kept;
         for (let i = 0; ; i++) {
           try { kept = await writeExpense(eid, { rows, sent, version }, { create: !isEdit }); break; } catch (e) {
             if (i < 2 && e instanceof ExpenseClash && e.current && e.kind === 'conflict' && sameToMe(e.current)) { version = e.current.version; continue; }

@@ -398,7 +398,7 @@ function billFunction(name: string, body: Row) {
   return null;
 }
 /* 存、刪、補算匯率的資料庫函式（024）。跟資料庫一樣：全部成功或全部不做、人要屬於這一趟、沒有人分的不收 */
-type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[]; p_version?: number };
+type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[]; p_version?: number; p_writer?: string };
 const TG = makeTogether(all);
 const dbErr = (code: string, message: string) => ({ data: null, error: { code, message } });
 /** save_expense 收的欄位，跟 024 的 c_cols 同一份（phase2Stub.test.ts 會比對）；多送一欄資料庫會整次拒絕 */
@@ -407,12 +407,13 @@ const SAVE_COLS = ['trip_id', 'payer_member_id', 'title', 'category_emoji', 'cat
   'expense_type', 'individual_member_id', 'split_fill_currency', 'settled_on_spot', 'is_sponsor', 'note', 'card_id'];
 (window as unknown as { __SAVE_COLS__: string[] }).__SAVE_COLS__ = SAVE_COLS;
 const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbError | null }> = {
-  save_expense: ({ p_id, p_row, p_splits, p_create, p_version }) => {
+  save_expense: ({ p_id, p_row, p_splits, p_create, p_version, p_writer }) => {
     TG.beforeSave(p_id);
     const cur = all('expenses').find(e => e.id === p_id), was = cur ? TG.copy(cur) : null;
     if (!cur && !p_create) return dbErr('P0002', 'expense_not_found');
     if (TG.locked()) return dbErr('42501', 'trip_locked');
-    if (cur && p_version != null && p_version !== cur.version)
+    /* 現在這一版就是同一支手機剛存的（上次其實存好了，只是沒收到回應）：不算衝突，跟 expense_gate 一樣 */
+    if (cur && p_version != null && p_version !== cur.version && !(TG.lastSave.get(p_id) === `${p_writer}:${nowUid()}:${cur.version}`))
       return { data: { status: cur.deleted_at ? 'deleted' : 'conflict', version: cur.version, current: TG.copy(cur) }, error: null };
     if (cur?.deleted_at && !p_create) return { data: { status: 'deleted' }, error: null };
     const bad = Object.keys(p_row).find(k => !SAVE_COLS.includes(k));
@@ -428,7 +429,8 @@ const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbErro
     list.push(...splits);
     if (cur) Object.assign(cur, p_row, { deleted_at: null, expense_splits: [...splits], updated_at: at, updated_by: nowUid(), version: Number(cur.version ?? 1) + 1 });
     else all('expenses').push({ ...EXPENSE_DEFAULTS, ...p_row, id: p_id, created_by: nowUid(), created_at: at, updated_at: at, expense_splits: [...splits] });
-    TG.track(was, TG.copy(all('expenses').find(e => e.id === p_id)!));
+    const done = all('expenses').find(e => e.id === p_id)!;
+    TG.track(was, TG.copy(done)); TG.lastSave.set(p_id, `${p_writer}:${nowUid()}:${done.version}`);
     return { data: { status: 'saved' }, error: null };
   },
   delete_expense: ({ p_id }) => {

@@ -4,7 +4,7 @@
    `?join=ok|known|empty|bad|joined|anon` 點開邀請連結時的樣子
    `?clash=edit|same|gone` 按「記下來」的當下，小美剛好先改過／只改了看不到的欄位／刪掉了
    `?log=none|rate` 最近的變動：空的／設過匯率
-   `?race=1` 按結算時旅伴剛好在改帳。`?tgdb=off` 資料庫還沒有這些函式 */
+   `?race=1` 按結算時旅伴剛好在改帳。`?tgdb=off` 資料庫還沒有這些函式、`fail` 讀不到誰加入了 */
 type Row = Record<string, unknown>;
 const Q = new URLSearchParams(location.search);
 export const OWNER_UID = 'u1', MATE_UID = 'u2', NEW_UID = 'u9';
@@ -101,6 +101,7 @@ export function makeTogether(all: (t: string) => Row[]) {
   const fail = (code: string, message: string) => ({ data: null, error: { code, message } });
   const ok = (data: unknown) => ({ data, error: null });
   function rpc(fn: string, a: Row): { data: unknown; error: unknown } {
+    if (fn === 'trip_together' && Q.get('tgdb') === 'fail') return fail('', 'Failed to fetch');
     if (Q.get('tgdb') === 'off') return fail('PGRST202', 'Could not find the function');
     const t = trip(), mine = t && uid === t.owner_id;
     if (fn === 'trip_together') return ok(((a.p_trips as string[]) ?? []).filter(x => x === t?.id && (mine || members().some(m => m.user_id === uid))).map(x => ({ trip_id: x, owner_id: t!.owner_id, owner: ownerName,
@@ -150,6 +151,6 @@ export function makeTogether(all: (t: string) => Row[]) {
   /** 我看得到這趟嗎（旅伴退出、被移出後就看不到） */
   const sees = (r: Row) => r.kind !== 'trip' || !uid || r.owner_id === uid || members().some(m => m.user_id === uid);
   void shareStopped;
-  return { rpc, track, copy, beforeSave, locked, sees };
+  return { rpc, lastSave: new Map<string, string>(), track, copy, beforeSave, locked, sees };
 }
 export const raceOnSettle = Q.get('race') === '1';

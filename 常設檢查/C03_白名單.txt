@@ -110,3 +110,12 @@ src/map-theme.css
 src/test/harness/*
 常設檢查/*
 實作_一起記測試.cjs
+.env.harness
+supabase/migrations/040_trip_invite.sql
+supabase/migrations/041_trip_access.sql
+supabase/migrations/042_trip_changes.sql
+# 日常、測試版連結那幾批改的，合進來的（多人一起記沒有動）
+src/lib/cardExpense.ts
+src/lib/summary.ts
+src/lib/titleEmoji.ts
+src/main.tsx

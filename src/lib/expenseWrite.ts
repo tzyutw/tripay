@@ -60,6 +60,19 @@ export class ExpenseClash extends Error {
   constructor(readonly kind: 'conflict' | 'deleted', readonly current: CurrentExpense | null) { super(`存檔沒有生效：別人先動過這一筆（${kind}）`); }
 }
 
+async function inOrder(send: (p_seq: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<Reply | null> {
+  const ask = async (seq: number) => {
+    const { data, error } = await send(seq);
+    if (error) throw error;
+    return data as Reply | null;
+  };
+  const r = await ask(nextSeq());
+  /* 手機時間曾經調快過又調回來：上次的次數在未來，照它往後接，不然這筆會一直存不進去 */
+  if (r?.status !== 'stale' || (r.seq ?? 0) <= Date.now() + 60_000) return r;
+  lastSeq = r.seq as number;
+  return ask(nextSeq());
+}
+
 async function apply(id: string, c: Content, create: boolean, signal: AbortSignal): Promise<void> {
   let send: (p_seq: number) => PromiseLike<{ data: unknown; error: unknown }>;
   const who = { p_id: id, p_writer: thisDevice() };
@@ -71,17 +84,7 @@ async function apply(id: string, c: Content, create: boolean, signal: AbortSigna
     const p_splits = splitRows.map(r => ({ ...r, id: splitId(id, r.member_id as string) }));
     send = p_seq => supabase.rpc('save_expense', { ...who, p_seq, p_create: create, p_row: row, p_splits, ...(c.version == null ? {} : { p_version: c.version }) }).abortSignal(signal);
   }
-  const ask = async (seq: number) => {
-    const { data, error } = await send(seq);
-    if (error) throw error;
-    return data as Reply | null;
-  };
-  let r = await ask(nextSeq());
-  /* 手機時間曾經調快過又調回來：上次的次數在未來，照它往後接，不然這筆會一直存不進去 */
-  if (r?.status === 'stale' && (r.seq ?? 0) > Date.now() + 60_000) {
-    lastSeq = r.seq as number;
-    r = await ask(nextSeq());
-  }
+  const r = await inOrder(send);
   if (c !== 'deleted' && (r?.status === 'conflict' || r?.status === 'deleted')) throw new ExpenseClash(r.status, r.current ?? null);
   if (r?.status !== 'saved') throw new Error(`${c === 'deleted' ? '刪除' : '存檔'}沒有生效（${r?.status ?? '沒有回應'}），請重試或回報`);
 }
@@ -126,8 +129,6 @@ export async function writeExpense(
 
 /** 把刪掉的那筆救回來。分帳的人已經不在這趟了，資料庫會丟 `splits_gone` */
 export async function restoreExpense(id: string): Promise<void> {
-  const { data, error } = await supabase.rpc('restore_expense', { p_id: id, p_writer: thisDevice(), p_seq: nextSeq() });
-  if (error) throw error;
-  const r = data as Reply | null;
+  const r = await inOrder(async p_seq => supabase.rpc('restore_expense', { p_id: id, p_writer: thisDevice(), p_seq }));
   if (r?.status !== 'saved') throw new Error(`還原沒有生效（${r?.status ?? '沒有回應'}）`);
 }

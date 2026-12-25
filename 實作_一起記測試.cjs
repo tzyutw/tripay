@@ -172,7 +172,13 @@ async function off() {
   await s.close();
   s = await start('screen=tgtrip&tg=alone&expense=e4&clash=edit');
   ok(!(await s.text()).includes('記的'), '丁2 沒邀人的行程不標誰記的');
-  await s.tap('記下來'); ok(await s.see('編輯消費', false), '丁3 沒邀人的行程照舊直接存');
+  await s.tap('記下來'); ok(await s.see('剛剛也改了這一筆'), '丁3 打開之後旅伴才加入、又改了同一筆：照樣會問');
+  await s.close();
+  s = await start('screen=tgtrip&tg=alone&expense=e4'); await s.type(AMT, '2700'); await s.other('e4', { twd_amount: 99 }, OWNER); await s.tap('記下來');
+  ok(await s.see('編輯消費', false) && await s.p.evaluate(() => Number(window.__HARNESS_FIXTURE__.expenses.find(e => e.id === 'e4').twd_amount)) === 2700, '丁3b 沒邀人、自己另一支手機改的：照舊直接存');
+  await s.close();
+  s = await start('screen=tgtrip&tg=1&tgdb=fail&expense=e4'); await s.type(AMT, '2700'); await s.other('e4', { twd_amount: 99 }, 'u2'); await s.tap('記下來');
+  ok(await s.see('剛剛也改了這一筆') && await s.p.evaluate(() => Number(window.__HARNESS_FIXTURE__.expenses.find(e => e.id === 'e4').twd_amount)) === 99, '丁3c 讀不到誰加入了：照樣會問，沒有蓋掉', await s.text('.dlg'));
   await s.close();
   s = await start('screen=join&join=taken');
   const name = await s.p.$eval('.rowb.pick', e => e.innerText.trim().split('\n').pop()); await s.tap(name, true); await s.tap(`我是${name}`);
