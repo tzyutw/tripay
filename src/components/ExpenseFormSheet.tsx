@@ -866,14 +866,13 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
         {/* S-04-10　日期。#29-1 不是「這一筆的屬性」，是「這一批帳的共同前提」——
             一天只設一次，卻擋在每筆都要填的「誰付的」前面，所以放在標題正下方，
-            不排進欄位序列。#35-2 與「去哪？」同款的欄位列（標籤與值同一列）。 */}
-        {place ? (
+            不排進欄位序列。#35-2 與「去哪？」同款的欄位列（標籤與值同一列）。
+            自己一列、**不疊在地圖上**，地圖在下面（跟 S-03 的標題同一個排法）。 */}
+        <div className="fld">{DateField}</div>
+        {place && (
           <div className="formmap">
-            <TripMap place={place} H={84} at={[0.73, 44]} zoom={2.1} avoid={[220, 84]} />
-            {DateField}
+            <TripMap place={place} H={72} at={[0.73, 34]} zoom={2.1} />
           </div>
-        ) : (
-          <div className="fld">{DateField}</div>
         )}
         {!book && <DayPick start={trip.start_date} end={trip.end_date} value={f.date} onPick={pickDate} />}
 

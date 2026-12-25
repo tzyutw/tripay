@@ -1585,7 +1585,7 @@ function renderS00() {
           ${b('S-00-4', `<div class="s00tag">大家一起出發，帳交給 Tripay。</div>`)}
         </div>
       </div>
-      <div class="s00map">${homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'濟州島',start:'2000-01-01',status:'settled'},{id:'c',name:'沖繩',start:'2000-01-01',status:'settled'}],800,{still:1,padT:380,padB:170,zoom:.8,dx:26})}</div>
+      <div class="s00map">${homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'濟州島',start:'2000-01-01',status:'settled'},{id:'c',name:'沖繩',start:'2000-01-01',status:'settled'}],420,{still:1,padT:56,padB:36,zoom:.8,dx:26})}</div>
       <div class="s00col s00act">
         ${b('S-00-5', `<button id="s00login" class="gbtn" style="width:100%">${GOOGLE_G} 用 Google 繼續</button>`)}
       </div>
@@ -3420,7 +3420,8 @@ const pm4 = !cm && placeOf(t);
       <span class="v tnum" id="e-dateval">${md(g.date)}（${'日一二三四五六'[new Date(g.date).getDay()]}）</span>
       ${ic('calendar',16)}
       <input type="date" id="e-date" value="${g.date}"></div></div>`);
-  h += pm4 ? `<div class="formmap">${tripMap(t, 84, { cx:286, cy:44, zoom:2.1, pb:4, avoid:[[0,0,220,84]] })}${date4}</div>` : date4;
+  /* 日期自己一列，不疊在地圖上（Rozi 2026-12-25） */
+  h += date4 + (pm4 ? `<div class="formmap">${tripMap(t, 72, { cx:286, cy:34, zoom:2.1, pb:4 })}</div>` : '');
   if (!cm) h += dayPick(t, g.date);
 
   h += b('S-04-2', `<div class="fld"><div class="fieldrow">
@@ -3793,8 +3794,8 @@ function renderS05() {
       + b('S-05-15', `<div class="btnrow"><span class="btn qt">重新計算</span><span class="btn">${bill ? '封存帳單' : '封存行程'}</span></div>`);
   } else {
     const pm5 = placeOf(t);
-    h = nav + (pm5 ? b('S-05-16', `<div class="donemap">${tripMap(t, 170, { cx:262, cy:104, zoom:1.4, pb:8, avoid:[[0,0,180,90]] })}
-      <div class="plate"><p style="font-size:var(--fs-title);font-weight:700">帳算清楚了</p><p>下次去哪？</p></div></div>`) : b('S-05-16', `<div class="empty" style="padding:30px 22px">
+    h = nav + (pm5 ? b('S-05-16', `<div class="donemap"><div class="plate"><p style="font-size:var(--fs-title);font-weight:700">帳算清楚了</p><p>下次去哪？</p></div>
+      ${tripMap(t, 140, { cx:262, cy:72, zoom:1.4, pb:8 })}</div>`) : b('S-05-16', `<div class="empty" style="padding:30px 22px">
       <svg class="anim fold" viewBox="0 -6 102 82" style="width:86px;height:69px" aria-label="一疊帳摺起來寄出去">
         <g class="sheetline">
           <path d="M14 10 h54 l18 18 v40 h-72 z" fill="#fff" stroke="var(--wi)" stroke-width="1.6" stroke-linejoin="round"/>
@@ -5165,11 +5166,7 @@ html.dev,html.dev body{background:#fff!important}
 .ui .exprow .s .avatar{border:0}
 /* 記一筆 */
 .ui .formmap{position:relative;overflow:hidden;background:var(--sea)}
-.ui .formmap .mapsvg{height:84px}
-.ui .formmap>.b{position:absolute;left:14px;top:14px}.ui .formmap .fld{padding:0}
-.ui .formmap .fieldrow.datefield{background:#fff;border:0;border-radius:var(--r-base);padding:0 12px;height:var(--h-field);box-shadow:none}
-.ui .formmap .fieldrow.datefield>.lbl{width:auto}
-.ui .formmap .fieldrow.datefield>.v{flex:none}
+.ui .formmap .mapsvg{height:72px}
 .ui .fieldrow.datefield>input[type=date]{height:100%}
 .ui .daypick{background:var(--tint);overflow-x:auto;scrollbar-width:none;margin-bottom:14px}
 .ui .daypick::-webkit-scrollbar{display:none}
@@ -5210,9 +5207,9 @@ html.dev,html.dev body{background:#fff!important}
 .ui .fnode .avatar.letter{font-size:18px;border:0}
 .ui .fnode .trunc{max-width:100%}
 .ui .flow .avatar{background-color:#fff}
-.ui .donemap{position:relative;height:170px;overflow:hidden}
-.ui .donemap .mapsvg{height:170px}
-.ui .donemap .plate{position:absolute;left:14px;top:16px}
+.ui .donemap{position:relative;overflow:hidden}
+.ui .donemap .mapsvg{height:140px}
+.ui .donemap .plate{display:block;width:fit-content;margin:16px 0 0;box-shadow:none!important}
 .ui .donemap .plate p{margin:0}.ui .donemap .plate p+p{font-size:var(--fs-sub);color:var(--gr)}
 .ui #s03settlepane .donemap{height:auto;padding:16px 0 0}.ui #s03settlepane .donemap .mapsvg{display:none}.ui #s03settlepane .donemap .plate{position:static;padding:7px 14px 9px}
 .ui .progbox{background:none!important;border:0!important;padding:0!important}
@@ -5223,19 +5220,18 @@ html.dev,html.dev body{background:#fff!important}
 /* 登入 */
 .ui .s00wrap{background:var(--sea)!important;padding:0!important;align-items:stretch}
 .ui .s00brand{padding:72px 26px 0}
-.ui .s00wrap{position:relative}.ui .s00map{flex:1;min-height:146px}.ui .s00brand,.ui .s00act{position:relative;z-index:1}
+.ui .s00wrap{position:relative}.ui .s00map{flex:1;min-height:146px;position:relative;overflow:hidden}.ui .s00brand,.ui .s00act{position:relative;z-index:1}
 .ui .s00map .homemap{position:absolute;inset:0;aspect-ratio:auto!important}
 .ui .s00wrap .s00col{width:min(280px,100%)}
-.ui .s00act{padding:0 0 calc(34px + var(--sab));align-self:center}
+.ui .s00act{padding:12px 0 calc(34px + var(--sab));align-self:center}
 .ui .s00tag{margin-top:18px;color:var(--md)!important}
 .ui .s00brand .b:nth-child(2)>div[style]{color:var(--md)!important}
 @media(prefers-reduced-motion:no-preference){.ui .flow path{transition:stroke-dasharray .3s}}
 .ui .rowb[data-payrow]{padding:10px 0!important}
-.ui .formmap .fieldrow.datefield>svg{position:static}
 .ui .mrule{width:calc(100% + 28px)}
 .ui .exprow:not(.rt-row){border:0;border-bottom:1px solid var(--ln);border-radius:0;background:none;padding:12px 0;margin:0 14px}
 .ui .exprow.pend:not(.rt-row){box-shadow:inset 2px 0 var(--out);padding-left:10px}
-.ui .plate,.ui .formmap .fieldrow.datefield{box-shadow:0 0 0 1px var(--pl)!important}
+.ui .plate{box-shadow:0 0 0 1px var(--pl)!important}
 .ui .hero.mapped .ic2{background:rgba(255,255,255,.9);box-shadow:0 0 0 1px var(--pl)}
 .ui .hero .stamp{box-shadow:0 0 0 1px var(--pl)}
 .ui .mrule{max-width:none}
@@ -5250,7 +5246,6 @@ html.dev,html.dev body{background:#fff!important}
 .ui .plate .tt{font-size:17px!important;line-height:1.35}
 .ui .hero.mapped .pv-strip,.ui .hero.plain .pv-strip{padding:11px 14px 5px}
 .ui .hero .pv-strip .lb{margin-top:3px;line-height:16px}
-.ui .formmap>.b{top:20px}
 .ui .dprow button{height:54px}.ui .dprow i{margin:12px 0 7px}.ui .dprow button.on i{margin:9px 0 4px}.ui .dprow button::before{top:17px}
 .ui .statcard .tot{padding:10px 14px 0}
 .ui .statcard .tot b{font-size:30px}
@@ -5333,10 +5328,10 @@ html.lite .ui .homemap,html.lite .ui .herowrap,html.lite .ui .hero,html.lite .ui
 html.lite .ui .mapsvg{background:var(--sea)}
 html.lite .ui .homemap .mapsvg{-webkit-mask-image:linear-gradient(#000 91%,transparent);mask-image:linear-gradient(#000 91%,transparent)}
 html.lite .ui .hero.mapped .mapsvg,html.lite .ui .placemap .mapsvg,html.lite .ui .formmap .mapsvg{-webkit-mask-image:linear-gradient(#000 84%,transparent);mask-image:linear-gradient(#000 84%,transparent)}
-html.lite .ui .s00map .mapsvg{-webkit-mask-image:linear-gradient(transparent,#000 24%);mask-image:linear-gradient(transparent,#000 24%)}
+html.lite .ui .s00map .mapsvg{-webkit-mask-image:linear-gradient(transparent,#000 24%,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(transparent,#000 24%,#000 calc(100% - 24px),transparent)}
 html.lite .ui .mapsvg path[stroke="var(--w)"],html.lite .ui .flow path{stroke:var(--line);stroke-width:1.75}
 html.lite .ui .mapsvg circle[stroke]{stroke:var(--line);stroke-width:2.5}
-html.lite .ui .plate,html.lite .ui .formmap .fieldrow.datefield,html.lite .ui .hero.mapped .ic2,html.lite .ui .hero .stamp{box-shadow:0 2px 10px rgba(40,90,110,.08)!important}
+html.lite .ui .plate,html.lite .ui .hero.mapped .ic2,html.lite .ui .hero .stamp{box-shadow:0 2px 10px rgba(40,90,110,.08)!important}
 /* 路線：細、淡，只有今天是飽和色 */
 html.lite .ui .pv-strip s{background:var(--line);height:1.5px}
 html.lite .ui .pv-strip s.todo{background:none;height:0;border-top:1.5px dotted var(--line)}
