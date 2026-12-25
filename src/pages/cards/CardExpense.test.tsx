@@ -53,27 +53,31 @@ describe('新的一筆', () => {
     expect(rows().trips).toHaveLength(n + 1);
     expect(await owes('2026-12')).toEqual({ 小美: 500 });
   });
-  it.each([1, 2, 3, 4, 5].flatMap(n => [[n, false], [n, true]] as [number, boolean][]))('斷在第 %i 次寫入（寫進去了但沒收到回應：%s），再按一次只會有一筆、一份帳單', async (n, lost) => {
+  /* 帳單、成員、主卡人，第 4 次是消費＋分帳一起（024 之後沒有第 5 次） */
+  it.each([1, 2, 3, 4].flatMap(n => [[n, false], [n, true]] as [number, boolean][]))('斷在第 %i 次寫入（寫進去了但沒收到回應：%s），再按一次只會有一筆、一份帳單', async (n, lost) => {
     await go('/bills'); const bills0 = rows().trips.length;
     await add(/5521/, '2026-11-20');
-    const db = stub() as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }, from = db.from;
+    type Call = (...a: unknown[]) => unknown;
+    const db = stub() as unknown as { from: (t: string) => Record<string, Call>; rpc: Call }, { from, rpc } = db;
     let k = 0, cut = false;
+    const drop = (f: Call): Call => (...a) => {
+      if (++k !== n) return f(...a);
+      cut = true;
+      if (!lost) throw new Error('Failed to fetch');
+      const r = f(...a) as Promise<unknown>, th = r.then.bind(r);
+      r.then = ((ok: never, no: never) => th(() => { throw new Error('Failed to fetch'); }).then(ok, no)) as never;
+      return r;
+    };
     db.from = t => {
       const c = from(t);
-      for (const op of ['insert', 'update', 'upsert']) { const f = c[op].bind(c); c[op] = (...a) => {
-        if (++k !== n) return f(...a);
-        cut = true;
-        if (!lost) throw new Error('Failed to fetch');
-        const r = f(...a) as Promise<unknown>, th = r.then.bind(r);
-        r.then = ((ok: never, no: never) => th(() => { throw new Error('Failed to fetch'); }).then(ok, no)) as never;
-        return r;
-      }; }
+      for (const op of ['insert', 'update', 'upsert']) c[op] = drop(c[op].bind(c));
       return c;
     };
+    db.rpc = drop(rpc);
     press('記下來'); await waitFor(() => expect(cut).toBe(true));
     /* 有的步驟回應丟了，會自己重查接著做完，表單直接關掉 */
     await waitFor(() => { const b = screen.queryByRole('button', { name: '記下來' }); if (b) expect(b).toBeEnabled(); expect(screen.queryByText('存檔中…')).toBeNull(); });
-    db.from = from;
+    db.from = from; db.rpc = rpc;
     if (screen.queryByRole('button', { name: '記下來' })) press('記下來');
     await saved();
     expect(rows().trips).toHaveLength(bills0 + 1);
@@ -119,10 +123,10 @@ describe('存到一半斷線又關掉', () => {
     });
     const before = await owes('2026-09');
     await add(/7777/, '2026-09-10', '900');
-    const db = stub() as unknown as { from: (t: string) => Record<string, unknown> }, from = db.from;
-    db.from = t => { const c = from(t); if (t === 'expenses') c.insert = () => { throw new Error('Failed to fetch'); }; return c; };
+    const db = stub() as unknown as { rpc: (...a: unknown[]) => unknown }, rpc = db.rpc;
+    db.rpc = () => { throw new Error('Failed to fetch'); };
     press('記下來'); await waitFor(() => expect(rows().trip_members.some(m => m.trip_id === SEP && m.person_id === 'p-new')).toBe(true));
-    await waitFor(() => expect(btn('記下來')).toBeEnabled()); db.from = from;
+    await waitFor(() => expect(btn('記下來')).toBeEnabled()); db.rpc = rpc;
     press('關閉'); await saved(); press(/^記一筆$/); await form();
     expect(btn(/^阿?\s*阿新$/)).toHaveClass('on');
     press('記下來'); await saved();

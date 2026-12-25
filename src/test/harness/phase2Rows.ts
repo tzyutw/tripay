@@ -75,7 +75,7 @@ export function p2Rows(mode: string | null, noEmoji = false): P2Rows {
     const st = open(primary, periodFor(primary.statement_day, e.date).ym);
     const parts = e.parts.map(p => member(st, p));
     out.expenses.push({
-      id: e.id, trip_id: st.id, card_id: e.cardId, created_by: 'u1', updated_by: null,
+      id: e.id, trip_id: st.id, card_id: e.cardId, created_by: 'u1', updated_by: null, version: 1,
       title: e.title, category_emoji: e.emoji, category_emoji_manual: false, expense_date: e.date, note: null,
       twd_amount: +e.twdAmt, foreign_amount: null, exchange_rate: null, twd_from_rate: false,
       foreign_pending: false, twd_pending: false, payment_method: 'credit_card', payment_label: null,

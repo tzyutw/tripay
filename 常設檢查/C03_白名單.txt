@@ -1,5 +1,5 @@
 # 常設 C3 的白名單（一行一個 glob）。**每一節指令開工時換成那一節的範圍。**
-# 目前這份是「副卡記帳過夜開發」那一節的範圍（換裝已進 main，它專用的檔案已拿掉）。
+# 目前這份是「副卡記帳過夜開發」＋「多人一起記第一批」的範圍（換裝已進 main，它專用的檔案已拿掉）。
 vite.config.ts
 src/index.css
 src/map-theme.css
@@ -79,3 +79,7 @@ supabase/tests/030_household_test.sql
 supabase/migrations/032_household_invite.sql
 supabase/tests/032_household_invite_test.sql
 supabase/tests/032_同時按.cjs
+# ── 多人一起記第一批（2026-12-25，單 1～4）。結算檔一樣刻意不放 ──
+src/lib/expenseWrite*
+supabase/tests/022*
+實作_斷網與重送測試.cjs

@@ -68,17 +68,15 @@ vi.mock('@/lib/supabaseClient', async () => {
           chain.eq = vi.fn((col: string, v: string) => { if (col === 'id') wantId = v; return eq0(col, v); });
           const single0 = () => Promise.resolve({
             data: [oldZero, oldEach].find(x => x.id === wantId) ?? null, error: null });
-          chain.insert = vi.fn((r: never) => {
-            captured.expenses.push(r);
-            chain.single = vi.fn(() => Promise.resolve({ data: { id: 'new-exp' }, error: null }));
-            return chain;
-          });
-          chain.update = vi.fn((r: never) => { captured.expenses.push(r); return chain; });
           chain.single = single0;
         }
-        if (table === 'expense_splits')
-          chain.insert = vi.fn((r: never[]) => { captured.splits.push(...r); return chain; });
         return chain;
+      },
+      /* 存檔走資料庫函式（024）：消費和分帳一起送 */
+      rpc: (fn: string, a: { p_row: never; p_splits: never[] }) => {
+        if (fn === 'save_expense') { captured.expenses.push(a.p_row); captured.splits.push(...a.p_splits); }
+        const r = Promise.resolve({ data: { status: 'saved' }, error: null });
+        return Object.assign(r, { abortSignal: () => r });
       },
     },
   };

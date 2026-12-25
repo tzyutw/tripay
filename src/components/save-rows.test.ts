@@ -30,7 +30,7 @@ const form = (o: Partial<FormState> = {}): FormState => ({
   partsOpen: false, onSpot: false, sponsor: false, note: '', ...o,
 });
 const build = (f: FormState, r: typeof withRate | typeof noRate = withRate) =>
-  buildRows(f, tripOf(r), members, { tripId: 't1', userId: 'u1' });
+  buildRows(f, tripOf(r), members, { tripId: 't1' });
 
 describe('O-①　只填外幣的整筆消費', () => {
   it('有匯率 → 存檔時就換算，twd_pending 是 false', () => {
@@ -375,7 +375,7 @@ describe('修-12　整數欄打小數點，存進去的是四捨五入後的整�
   });
   it('兩位小數的外幣（美元）不受影響：12.34 照存', () => {
     const t = { ...tripOf(noRate), currency: 'USD' } as TripWithMembers;
-    const { row } = buildRows(form({ forAmt: '12.34' }), t, members, { tripId: 't1', userId: 'u1' });
+    const { row } = buildRows(form({ forAmt: '12.34' }), t, members, { tripId: 't1' });
     expect(row.foreign_amount).toBe(12.34);
   });
 });
