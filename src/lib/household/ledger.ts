@@ -6,7 +6,7 @@
  *
  * 全部以「我」（me）的角度算，同一份資料換成家人來看，金額一樣、正負相反。
  */
-import type { Household, HEntry, HMember, HSettlement, Kind, Scope, SplitMode } from './types';
+import type { Household, HEntry, HMember, HSettlement, Kind, Scope, SplitMode, TripDue } from './types';
 
 export const ymOf = (d: string) => d.slice(0, 7);
 const sum = (L: number[]) => L.reduce((a, b) => a + b, 0);
@@ -109,6 +109,14 @@ export const openWith = (entries: HEntry[], me: string, other: string) =>
   entries.filter(e => leftWith(e, me, other) !== 0).sort(byNewest);
 export const netWith = (L: HEntry[], me: string, other: string) => sum(L.map(e => leftWith(e, me, other)));
 
+/* 旅遊和副卡：帳留在原處，這裡只看每一趟還差多少 */
+/** 這位家人、已經結算、還沒付清的；開始記日常之前的另外放 */
+export const duesWith = (H: Household, other: string) => (H.dues ?? []).filter(d => d.member_id === other && d.left && !d.old);
+export const oldDuesWith = (H: Household, other: string) => (H.dues ?? []).filter(d => d.member_id === other && d.left && d.old);
+export const waitingWith = (H: Household, other: string) => (H.dues ?? []).filter(d => d.member_id === other && d.left == null);
+/** 日常加上旅遊和副卡，互相抵掉之後。正＝對方要還我 */
+export const netAll = (L: HEntry[], T: TripDue[], me: string, other: string) => netWith(L, me, other) + sum(T.map(d => d.left ?? 0));
+
 /** 差幾塊錢多半是去零頭，差很多多半是先還一部分 */
 export type Rest = 'off' | 'keep';
 export const defaultRest = (gap: number): Rest => (Math.abs(gap) <= SMALL ? 'off' : 'keep');
@@ -125,16 +133,20 @@ export interface SettlePlan {
   gap: number;
   /** 送給資料庫的，金額都是「欠錢的人還了多少」 */
   items: { entry_id: string; left: number; repaid: number; waived: number }[];
+  /** 旅遊和副卡，金額都是「我」的角度：正＝對方給我 */
+  trips: { trip_id: string; left: number; repaid: number; waived: number }[];
 }
-/** 把實際轉的錢分回每一筆。差額記在同方向、金額最大的那筆上。 */
-export function settlePlan(L: HEntry[], me: string, other: string, transferred: number, rest: Rest): SettlePlan {
-  const net = netWith(L, me, other), dir = net < 0 ? -1 : 1, gap = net ? Math.abs(net) - transferred : 0;
+/** 把實際轉的錢分回每一筆。差額先記在日常的帳上，再來才是旅遊；都是同方向、金額最大的先。 */
+export function settlePlan(L: HEntry[], me: string, other: string, transferred: number, rest: Rest, T: TripDue[] = []): SettlePlan {
+  const net = netAll(L, T, me, other), dir = net < 0 ? -1 : 1, gap = net ? Math.abs(net) - transferred : 0;
   const items = L.map(e => {
     const left = leftWith(e, me, other);
     return { e, sign: e.payer_member_id === me ? 1 : -1, left, repaid: left, waived: 0 };
   });
+  const trips = T.map(d => ({ trip_id: d.trip_id, left: d.left ?? 0, repaid: d.left ?? 0, waived: 0 }));
   let diff = gap;
-  for (const i of items.filter(x => x.left * dir > 0).sort((a, b) => Math.abs(b.left) - Math.abs(a.left))) {
+  const big = <X extends { left: number }>(A: X[]) => A.filter(x => x.left * dir > 0).sort((a, b) => Math.abs(b.left) - Math.abs(a.left));
+  for (const i of [...big(items), ...big(trips)]) {
     if (!diff) break;
     const c = diff < 0 ? diff : Math.min(diff, Math.abs(i.left));
     i.repaid -= c * dir;
@@ -145,11 +157,14 @@ export function settlePlan(L: HEntry[], me: string, other: string, transferred: 
     net, gap, amount: net ? transferred * dir : 0,
     /* 這次一毛都沒還到的不送，不然會被當成結清過 */
     items: items.filter(i => i.repaid || i.waived).map(i => ({ entry_id: i.e.id, left: i.sign * i.left, repaid: i.sign * i.repaid || 0, waived: i.sign * i.waived || 0 })),
+    trips: trips.filter(i => i.repaid || i.waived),
   };
 }
 
 export interface SettlementView {
   id: string; on: string; count: number;
+  /** 裡面有幾趟旅遊或副卡帳單 */
+  trips: number;
   /** 正＝對方轉給我 */
   amount: number;
   /** 正＝不用補，負＝不用找 */
@@ -160,23 +175,28 @@ export function settlementsWith(L: HSettlement[], me: string, other: string): Se
     .sort((a, b) => b.settled_on.localeCompare(a.settled_on) || b.created_at.localeCompare(a.created_at))
     .map(s => {
       const amount = s.to_member_id === me ? s.amount : -s.amount, dir = amount < 0 ? -1 : 1;
-      const waived = sum(s.household_settlement_items.map(i => (i.member_id === me ? -1 : 1) * i.waived)) * dir;
-      return { id: s.id, on: s.settled_on, count: s.household_settlement_items.length, amount: amount || 0, waived: waived || 0 };
+      const waived = sum(s.household_settlement_items.map(i => (i.member_id === me ? -1 : 1) * i.waived)) * dir
+        + sum(s.household_settlement_trips.map(i => i.dir * i.waived)) * (s.to_member_id === me ? 1 : -1) * dir;
+      return { id: s.id, on: s.settled_on, count: s.household_settlement_items.length + s.household_settlement_trips.length, trips: s.household_settlement_trips.length, amount: amount || 0, waived: waived || 0 };
     });
 }
 
 /** 貼到 LINE 的文字：跟平常自己打的一樣，一行一筆，反方向的寫「扣」 */
-export function billText(L: HEntry[], me: HMember, other: HMember, today: string): string {
-  const net = netWith(L, me.id, other.id), dir = net < 0 ? -1 : 1, n = (v: number) => Math.abs(v).toLocaleString('en-US');
-  const lines = [...L].sort(byNewest).reverse().map(e => {
+export function billText(L: HEntry[], me: HMember, other: HMember, today: string, T: TripDue[] = []): string {
+  const net = netAll(L, T, me.id, other.id), dir = net < 0 ? -1 : 1, n = (v: number) => Math.abs(v).toLocaleString('en-US');
+  const daily = [...L].sort(byNewest).reverse().map(e => {
     const v = leftWith(e, me.id, other.id) * dir, h = howSplit(e), { s } = between(e, me.id, other.id)!;
     /* 還過一部分的，要寫出原本多少、還了多少，不然算式跟最後的數字對不起來 */
     const done = s.repaid || s.waived ? `${s.repaid ? `，已經還 $${n(s.repaid)}` : ''}${s.waived ? `，${s.waived > 0 ? '' : '多的 '}$${n(s.waived)} ${s.waived > 0 ? '不用補' : '不用找'}` : ''}，${s.amount - s.repaid - s.waived < 0 ? '多還' : '還剩'} $${n(v)}` : '';
     return `${v < 0 ? '扣 ' : ''}${shortDate(e.entry_date)} ${e.title} ${h ? `${h} ＝ ` : ''}$${n(done ? s.amount : v)}${done}`;
   });
+  const trips = [...T].sort((a, b) => a.date.localeCompare(b.date)).map(d => {
+    const v = (d.left ?? 0) * dir;
+    return `${v < 0 ? '扣 ' : ''}${shortDate(d.date)} ${d.name}（${dueKind(d.kind)}） $${n(v)}${d.paid ? `，之前付過 $${n(d.paid)}` : ''}`;
+  });
   const [from, to] = net > 0 ? [other, me] : [me, other];
   return [
-    `${spaced(other.name)}和${spaced(me.name)}的帳（到 ${shortDate(today)}）`.trimStart(), ...lines,
+    `${spaced(other.name)}和${spaced(me.name)}的帳（到 ${shortDate(today)}）`.trimStart(), ...daily, ...trips,
     net ? `${spaced(from.name)}要給${spaced(to.name).trimEnd()} $${n(net)}`.trimStart() : '互相抵掉，不用轉',
   ].join('\n');
 }
@@ -185,14 +205,17 @@ export function settledText(s: HSettlement, H: { me: string; entries: HEntry[]; 
   const n = (v: number) => Math.abs(v).toLocaleString('en-US'), name = (id: string) => spaced(H.members.find(m => m.id === id)?.name ?? '家人');
   const L = s.household_settlement_items.map(i => ({ i, e: H.entries.find(e => e.id === i.entry_id) }))
     .sort((a, b) => (a.e?.entry_date ?? '').localeCompare(b.e?.entry_date ?? ''));
-  const waived = sum(L.map(({ i }) => (i.member_id === s.from_member_id ? 1 : -1) * i.waived));
+  const T = [...s.household_settlement_trips].sort((a, b) => a.on_date.localeCompare(b.on_date));
+  const waived = sum(L.map(({ i }) => (i.member_id === s.from_member_id ? 1 : -1) * i.waived)) + sum(T.map(i => i.dir * i.waived));
   return [
     `${shortDate(s.settled_on)} 結清`,
     ...L.map(({ i, e }) => { const v = i.repaid + i.waived; return `${(i.member_id === s.from_member_id) === v > 0 ? '' : '扣 '}${e ? `${shortDate(e.entry_date)} ${e.title}` : '一筆帳'} $${n(v)}`; }),
+    ...T.map(i => { const v = (i.repaid + i.waived) * i.dir; return `${v > 0 ? '' : '扣 '}${shortDate(i.on_date)} ${i.name}（${dueKind(i.kind)}） $${n(v)}`; }),
     ...(waived ? [`零頭 $${n(waived)} ${waived > 0 ? '不用補' : '不用找'}`] : []),
     s.amount ? `${name(s.from_member_id)}轉給${name(s.to_member_id).trimEnd()} $${n(s.amount)}`.trimStart() : '互相抵掉，沒有轉帳',
   ].join('\n');
 }
+export const dueKind = (k: TripDue['kind']) => (k === 'trip' ? '旅遊' : '副卡帳單');
 /** 這一筆在兩個人之間怎麼算的 */
 export function howSplit(e: HEntry): string {
   if (e.split_mode !== 'split') return '';
@@ -299,3 +322,6 @@ export function findDuplicate(amount: number, date: string, L: Candidate[]): Can
   return L.find(c => Math.abs(Date.parse(c.date) - Date.parse(date)) <= 3 * DAY
     && (c.foreign ? Math.abs(c.twd - amount) <= 0.08 * Math.max(c.twd, amount) : Math.round(c.twd) === amount));
 }
+
+/** 沒有要結的時候怎麼說。旅遊和副卡讀不到，就只能說日常 */
+export const allClear = (H: Household) => H.dues === null ? '日常都結清了' : '都結清了';

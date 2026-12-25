@@ -124,3 +124,7 @@ src/lib/sameExpense.ts
 src/lib/sameExpense.test.ts
 supabase/tests/全部順序演練.sh
 實作_輸入框與選單測試.cjs
+# 旅遊、副卡、日常合起來結
+src/lib/settlementView.ts
+supabase/migrations/051_settle_together.sql
+supabase/tests/051_*

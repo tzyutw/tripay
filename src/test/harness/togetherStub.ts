@@ -33,7 +33,7 @@ become(uid);
 (window as unknown as { __AS__: typeof become }).__AS__ = become;
 
 const FNS = ['trip_together', 'trip_companions', 'create_trip_invite', 'revoke_trip_invites', 'remove_trip_companion', 'peek_trip_invite',
-  'accept_trip_invite', 'leave_trip', 'clear_settlement_item', 'trip_changes', 'restore_expense'];
+  'accept_trip_invite', 'leave_trip', 'clear_settlement_item', 'trip_changes', 'restore_expense', 'trip_household_paid'];
 export const isTogether = (fn: string) => FNS.includes(fn);
 
 export function makeTogether(all: (t: string) => Row[]) {
@@ -104,6 +104,11 @@ export function makeTogether(all: (t: string) => Row[]) {
   const fail = (code: string, message: string) => ({ data: null, error: { code, message } });
   const ok = (data: unknown) => ({ data, error: null });
   function rpc(fn: string, a: Row): { data: unknown; error: unknown } {
+    /* `?daily=1` 小美和 Rozi 在「日常」一起結過這一趟；行程沒結算時只說付過多少，結算了就說還差多少 */
+    if (fn === 'trip_household_paid') {
+      const [me, mei] = members(), d = Q.get('daily');
+      return ok(!d || !mei ? [] : [{ from: mei.id, to: me.id, paid: 8949, left: trip()?.status === 'settled' ? 51 : null }]);
+    }
     if (fn === 'trip_together' && Q.get('tgdb') === 'fail') return fail('', 'Failed to fetch');
     if (Q.get('tgdb') === 'off') return fail('PGRST202', 'Could not find the function');
     const t = trip(), mine = t && uid === t.owner_id;

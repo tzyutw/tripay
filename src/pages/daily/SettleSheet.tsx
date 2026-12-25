@@ -2,22 +2,22 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '@/contexts/ToastContext';
 import { localToday } from '@/lib/tripDays';
-import type { HEntry, Household } from '@/lib/household/types';
-import { canWaive, defaultRest, monthSum, netWith, settlePlan, spaced, ymOf, type Rest } from '@/lib/household/ledger';
+import type { HEntry, Household, TripDue } from '@/lib/household/types';
+import { canWaive, defaultRest, monthSum, netAll, settlePlan, spaced, ymOf, type Rest } from '@/lib/household/ledger';
 import { useSettle } from '@/lib/household/api';
 import { codeOf, errorText, MSG_ALREADY } from '@/lib/household/messages';
 import { BottomSheet } from '@/components/household/BottomSheet';
 import { Chip, memberOf, twd, Warn } from '@/components/household/bits';
 
-export default function SettleSheet({ H, L, other, onClose, onDone }: {
-  H: Household; L: HEntry[]; other: string; onClose: () => void; onDone: () => void;
+export default function SettleSheet({ H, L, T, other, onClose, onDone }: {
+  H: Household; L: HEntry[]; T: TripDue[]; other: string; onClose: () => void; onDone: () => void;
 }) {
   const { toast } = useToast(), settle = useSettle(), nm = spaced(memberOf(H, other).name);
-  const net = netWith(L, H.me, other);
+  const net = netAll(L, T, H.me, other);
   const [text, setText] = useState(String(Math.abs(net))), [rest, setRest] = useState<Rest | null>(null), [err, setErr] = useState(false);
   const [newId] = useState(() => crypto.randomUUID());
   const typed = +text || 0, gap = net ? Math.abs(net) - typed : 0, free = canWaive(net, gap), how = rest ?? defaultRest(gap);
-  const plan = settlePlan(L, H.me, other, typed, how), blank = net !== 0 && typed === 0;
+  const plan = settlePlan(L, H.me, other, typed, how, T), blank = net !== 0 && typed === 0;
 
   /* 結清之後，哪幾個月的「實際付了」會變 */
   const change = new Map<string, number>();
@@ -60,6 +60,11 @@ export default function SettleSheet({ H, L, other, onClose, onDone }: {
           <div className="eff">{months.map(([k, v]) => {
             const p = monthSum(H.entries, H.me, k).paid;
             return <div key={k}><span>{+k.slice(5)} 月實際付了</span><b className="money">{twd(p)} → {twd(p + v)}</b></div>;
+          })}
+          {/* 旅遊和副卡不算進「實際付了」，只說那一趟會不會付清 */}
+          {T.map(d => {
+            const p = plan.trips.find(x => x.trip_id === d.trip_id), v = (d.left ?? 0) - (p ? p.repaid + p.waived : 0);
+            return <div key={d.trip_id}><span>{d.name}</span><b className="money nw">{!v ? '付清' : v * (d.left ?? 0) > 0 ? `還差 ${twd(Math.abs(v))}` : `多付 ${twd(Math.abs(v))}`}</b></div>;
           })}</div>
         )}
       </div>

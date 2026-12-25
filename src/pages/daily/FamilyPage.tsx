@@ -2,10 +2,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Household } from '@/lib/household/types';
-import { invitable, netWith, openWith, settlementsWith } from '@/lib/household/ledger';
+import { allClear, duesWith, invitable, netAll, openWith, settlementsWith } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import { useAddMember } from '@/lib/household/api';
-import { errorText } from '@/lib/household/messages';
+import { errorText, MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
 import { useToast } from '@/contexts/ToastContext';
 import { Icon } from '@/components/Icon';
 import { AddChip, AddPanel, EMPTY } from '@/components/household/AddPanel';
@@ -14,8 +14,8 @@ import { Face, TitleBar, twd } from '@/components/household/bits';
 export default function FamilyPage({ H }: { H: Household }) {
   const navigate = useNavigate(), back = useBack('/daily');
   const rows = H.members.filter(m => m.id !== H.me).map(m => {
-    const L = openWith(H.entries, H.me, m.id);
-    return { m, open: L.length, net: netWith(L, H.me, m.id), done: settlementsWith(H.settlements, H.me, m.id).length };
+    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id);
+    return { m, open: L.length + T.length, net: netAll(L, T, H.me, m.id), done: settlementsWith(H.settlements, H.me, m.id).length };
   }).filter(r => r.open || r.done).sort((a, b) => b.open - a.open);
   return (
     <div className="hh hhpage">
@@ -24,10 +24,11 @@ export default function FamilyPage({ H }: { H: Household }) {
         <button className="exprow" key={m.id} onClick={() => navigate(`/daily/family/${m.id}`)}>
           <span className="ic"><Face H={H} id={m.id} /></span>
           <span className="mid"><span className="t">{m.name}</span>
-            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結` : '都結清了'}</span></span>
+            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結` : allClear(H)}</span></span>
           <span className="a"><span className={`money${net ? '' : ' z'}`}>{twd(Math.abs(net))}</span></span>
         </button>
       ))}
+      {H.dues === null && <p className="hint elsefail">{MSG_ELSEWHERE_FAIL}</p>}
       {!rows.length && <div className="empty"><p>還沒有跟家人分的帳</p><p>記一筆時選「一起分」或「幫家人先付」，就會出現在這裡。</p></div>}
       {H.owner === H.me && <Together H={H} />}
     </div>
