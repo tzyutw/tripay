@@ -66,7 +66,7 @@ import { fetchCards, fetchPeople, isClosed, primaryCards, primaryOf, refreshCard
 import { asPeople, billFor, everyone, fromCardExpense, membersFor, NO_BILL, noBill, pickCard, placeRows, toCardRows, type CardBook } from '@/lib/cardExpense';
 import { billName, periodFor } from '@/lib/statement';
 import type {
-  TripWithMembers, ExpenseWithSplits, ExpenseType, PaymentMethod, SplitFillCurrency,
+  TripWithMembers, ExpenseWithSplits, ExpenseType, PaymentMethod, SplitFillCurrency, ExpenseProxyItem,
 } from '@/types/database';
 import { EXPENSE_ROW } from '@/types/database';
 
@@ -535,6 +535,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
   /* 這張表單送過代購件：之後關掉代購再存，要說清楚是清空 */
   const pxSent = useRef(false);
+  /* 存的時候才知道的、資料庫現在的代購件（別人剛改過） */
+  const nowRef = useRef<ExpenseProxyItem[] | null>(null);
 
   const [f, setF] = useState<FormState>(() => draft?.f ?? fresh());
   const members = book ? membersFor(trip, book, f.cardId) : base;
@@ -711,8 +713,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       const rows = async () => {
         const r = buildRows(g, trip, members, { tripId });
         if (book) return placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null);
-        const there = opened.current?.row.expense_proxy_items ?? [], known = new Set(there.map(i => i.id));
-        const proxies = proxyRows(await settlePeople(dropHidden(g, known), qc, clash ? known : undefined), cur);
+        const there = nowRef.current ?? opened.current?.row.expense_proxy_items ?? [];
+        const proxies = proxyRows(await settlePeople(dropHidden(g, there), qc, there), cur);
         /* 沒有代購、以前也沒有過，就不送：這一筆跟代購無關 */
         const send = proxies.length || there.length || loaded?.expense_proxy_items?.length || mayExist.current || pxSent.current;
         pxSent.current ||= proxies.length > 0;
@@ -750,7 +752,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         let version = isEdit && !book ? opened.current?.version : undefined, kept;
         for (let i = 0; ; i++) {
           try { kept = await writeExpense(eid, { rows, sent, version }, { create: !isEdit }); break; } catch (e) {
-            if (i < 2 && e instanceof ExpenseClash && e.current && e.kind === 'conflict' && sameToMe(e.current)) { version = e.current.version; continue; }
+            if (i < 2 && e instanceof ExpenseClash && e.current && e.kind === 'conflict' && sameToMe(e.current)) { version = e.current.version; nowRef.current = e.current.expense_proxy_items ?? []; continue; }
             throw e;
           }
         }
@@ -837,7 +839,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       const { row, splitRows } = buildRows(f, trip, members, { tripId });
       /* 這是新的一筆：件的編號也要新的，舊的還跟著刪掉的那筆。再按一次要是同一組編號 */
       againRef.current ??= renewIds(f);
-      const proxies = proxyRows(await settlePeople(dropHidden(againRef.current, new Set()), qc, new Set()), cur);
+      const proxies = proxyRows(await settlePeople(dropHidden(againRef.current, []), qc, []), cur);
       await writeExpense(idRef.current, { rows: async () => ({ row, splitRows, ...(proxies.length ? { proxies } : {}) }), sent: snapshot(f) }, { create: true });
     }),
     onSuccess: () => {
@@ -1256,7 +1258,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       {clash && !clash.now && <Dialog title="這一筆已經被刪掉了" sub="要留著你改的內容，可以重新記成一筆。" actions={<>
         <button className="btn gh" onClick={drop}>不用了</button>
         <button className="btn" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? '存檔中…' : '重新記一筆'}</button></>} />}
-      {clash?.now && <ClashDialog diff={clash.diff} busy={save.isPending} onTheirs={drop} onMine={() => { opened.current = { version: clash.now!.version, snap: '', row: clash.now! }; setClash(null); save.mutate(); }}
+      {clash?.now && <ClashDialog diff={clash.diff} busy={save.isPending} onTheirs={drop} onMine={() => { nowRef.current = clash.now!.expense_proxy_items ?? []; opened.current = { version: clash.now!.version, snap: '', row: clash.now! }; setClash(null); save.mutate(); }}
         who={clash.now.updated_by && clash.now.updated_by === myId() ? '另一支手機' : role.nameOf(clash.now.updated_by) ?? '有人'} />}
     </div>,
     document.body,

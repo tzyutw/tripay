@@ -13,14 +13,14 @@ export type ProxyWho =
   | { kind: 'person'; id: string; name: string; emoji: string; /** 剛打的，存檔時才加進通訊錄 */ fresh?: boolean }
   | { kind: 'hidden' };
 export interface ProxyDraft { id: string; who: ProxyWho | null; /** 誰幫的，空的＝付款人 */ by: string | null; amt: string; cash: boolean;
-  /** 存的是另一種幣別（行程後來改過幣別）：沒改過金額就照比例換，不能把數字直接當成現在的幣別 */ was?: { amt: string; foreign: number | null; twd: number | null } }
+  /** 存的是另一種幣別（行程後來改過幣別、又少一邊總額換不過來）：沒重填就原樣存回去 */ was?: { foreign: number | null; twd: number | null } }
 export interface ProxyForm { on: boolean; /** 剩下的怎麼分 */ rest: 'all' | 'own'; items: ProxyDraft[]; /** 一件都沒點就存時用的編號，重送才會是同一件 */ spare?: string }
 
 export const NO_PROXY: ProxyForm = { on: false, rest: 'own', items: [] };
 export const blankItem = (): ProxyDraft => ({ id: newId(), who: null, by: null, amt: '', cash: false });
 export const buyerOf = (i: ProxyDraft, payer: string | null) => i.by ?? payer;
 /** 填 0 跟沒填一樣：存進去都是還沒填 */
-export const noAmt = (i: ProxyDraft) => !parseAmount(i.amt);
+export const noAmt = (i: ProxyDraft) => !parseAmount(i.amt) && !i.was;
 /** 別人幫的、金額還不知道 */
 export const isUnknown = (i: ProxyDraft, payer: string | null) => noAmt(i) && buyerOf(i, payer) !== payer;
 
@@ -41,18 +41,17 @@ function turn(w: { foreign: number | null; twd: number | null }, toTwd: boolean,
 export const withSpare = (f: FormState): FormState => f.px?.on && !f.px.items.length ? { ...f, px: { ...f.px, items: [{ ...blankItem(), id: f.px.spare ?? newId() }] } } : f;
 /** 消費換了新編號（變成另一筆），件的編號也要一起換 */
 export const renewIds = (f: FormState): FormState => f.px ? { ...f, px: { ...f.px, spare: newId(), items: f.px.items.map(i => ({ ...i, id: newId() })) } } : f;
-/** `known`：資料庫裡那一筆現在有的件。看不到名字的件如果已經不在了，就補不回來是誰，改成還沒填幫誰 */
-export const dropHidden = (f: FormState, known: Set<string>): FormState => f.px ? { ...f, px: { ...f.px, items: f.px.items.map(i => i.who?.kind === 'hidden' && !known.has(i.id) ? { ...i, who: null } : i) } } : f;
+/** `there`：資料庫裡那一筆現在的件。看不到名字的件如果已經不是幫沒同行的人買的，就補不回來是誰，改成還沒填幫誰 */
+export const dropHidden = (f: FormState, there: ExpenseProxyItem[]): FormState => f.px ? { ...f, px: { ...f.px, items: f.px.items.map(i => i.who?.kind === 'hidden' && !there.some(t => t.id === i.id && t.outside) ? { ...i, who: null } : i) } } : f;
 export function proxyItems(f: FormState, cur: string): ExpenseProxyItem[] {
   if (!f.px?.on) return [];
   const dec = decimalsFor(cur);
   return f.px.items.map((i, sort_order) => {
-    const a = parseAmount(dec ? i.amt : roundWholeAmount(i.amt)) || null, w = i.was && i.was.amt === i.amt ? i.was : null;
-    const swap = w && turn(w, inTwd(cur), parseAmount(f.forAmt), parseAmount(f.twdAmt), dec);
+    const a = parseAmount(dec ? i.amt : roundWholeAmount(i.amt)) || null, w = a ? null : i.was;
     return {
       id: i.id, expense_id: '', sort_order, cash: i.cash, buyer_member_id: i.by === f.payer ? null : i.by,
       for_member_id: i.who?.kind === 'member' ? i.who.id : null, outside: i.who?.kind === 'person' || i.who?.kind === 'hidden',
-      ...(w && !swap ? { amount_foreign: w.foreign, amount_twd: w.twd } : { amount_foreign: inTwd(cur) ? null : swap || a, amount_twd: inTwd(cur) ? swap || a : null }),
+      amount_foreign: w ? w.foreign : inTwd(cur) ? null : a, amount_twd: w ? w.twd : inTwd(cur) ? a : null,
       expense_proxy_names: i.who?.kind === 'person' ? { person_id: i.who.id, name: i.who.name, emoji: i.who.emoji, typed_by: null } : null,
     };
   });
@@ -72,8 +71,9 @@ export function fromProxies(e: ExpenseWithSplits, cur: string): ProxyForm {
     items: items.map(i => {
       const n = i.expense_proxy_names, raw = { foreign: i.amount_foreign, twd: i.amount_twd };
       const mine = inTwd(cur) ? raw.twd : raw.foreign, other = mine == null ? raw.twd ?? raw.foreign : null;
-      const a = mine ?? (other == null ? null : turn(raw, inTwd(cur), e.foreign_amount, e.twd_amount, decimalsFor(cur)) ?? other), amt = a == null ? '' : formatAmount(String(a), 2);
-      return { id: i.id, by: i.buyer_member_id, cash: i.cash, amt, ...(other == null ? {} : { was: { amt, ...raw } }),
+      /* 換得過來就換好固定下來，之後跟自己填的一樣 */
+      const a = mine ?? (other == null ? null : turn(raw, inTwd(cur), e.foreign_amount, e.twd_amount, decimalsFor(cur))), amt = a == null ? '' : formatAmount(String(a), 2);
+      return { id: i.id, by: i.buyer_member_id, cash: i.cash, amt, ...(other != null && a == null ? { was: raw } : {}),
         who: i.for_member_id ? { kind: 'member', id: i.for_member_id } : !i.outside ? null
           : n ? { kind: 'person', id: n.person_id, name: n.name, emoji: n.emoji } : { kind: 'hidden' } };
     }),
@@ -85,13 +85,13 @@ export const PX_OVER = '幫人買的加起來比這筆還多';
 export function proxyError(f: FormState, cur: string, twd: number | null): string {
   const L = f.px?.on ? f.px.items : [];
   if (!L.length) return '';
-  const typed = L.some(i => !noAmt(i)), name = currencyName(cur), total = inTwd(cur) ? twd : parseAmount(f.forAmt);
+  const typed = L.some(i => parseAmount(i.amt)), name = currencyName(cur), total = inTwd(cur) ? twd : parseAmount(f.forAmt);
   if (L.some(i => isUnknown(i, f.payer)) && L.some(i => noAmt(i) && buyerOf(i, f.payer) === f.payer))
     return '有一件是別人幫的、金額還不知道，你幫買的那幾件要先填金額。';
   if (typed && !total) return inTwd(cur) ? '先填這筆的金額。' : `代購要分給誰多少是用${name}算的，先填${name}。`;
   const now = proxyItems(f, cur), noTwd = now.some(i => i.amount_foreign != null) && now.some(i => i.amount_twd != null);
   if (noTwd) return '先把這筆的外幣和台幣都填上，才分得出代購各是多少。';
-  if (typed && splitForm(f, cur, twd)?.over) return `${PX_OVER}，改一下金額。`;
+  if (splitForm(f, cur, twd)?.over && (typed || L.some(i => i.was))) return `${PX_OVER}，改一下金額。`;
   return '';
 }
 

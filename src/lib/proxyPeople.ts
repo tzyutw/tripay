@@ -4,15 +4,16 @@ import { supabase } from '@/lib/supabaseClient';
 import { newId } from '@/lib/expenseDraft';
 import type { FormState } from '@/components/ExpenseFormSheet';
 import type { ProxyWho } from '@/lib/proxyForm';
+import type { ExpenseProxyItem } from '@/types/database';
 
 type Person = Extract<ProxyWho, { kind: 'person' }>;
 
-/** 件裡的人都對到自己通訊錄的人，沒有的就加進去。
- *  通訊錄還沒讀到時打的名字可能早就有了，照名字找；再送一次找到的是同一位，不會多一位。
- *  `known`：要重新確認時才給，資料庫裡還在的件。不在裡面的要重新建，選的那位可能在別人的通訊錄裡 */
-export async function settlePeople(f: FormState, qc: QueryClient, known?: Set<string>): Promise<FormState> {
+/** 件裡的人都對到自己通訊錄的人，沒有的就加進去。跟資料庫裡現在那一件（`there`）同一位的不動，那可能是別人的通訊錄。
+ *  通訊錄還沒讀到時打的名字可能早就有了，照名字找；再送一次找到的是同一位，不會多一位 */
+export async function settlePeople(f: FormState, qc: QueryClient, there: ExpenseProxyItem[]): Promise<FormState> {
   const px = f.px, ask = new Map<string, Person>();
-  for (const i of px?.on ? px.items : []) if (i.who?.kind === 'person' && (i.who.fresh || (known && !known.has(i.id)))) ask.set(i.who.id, i.who);
+  const same = (id: string, p: Person) => there.some(t => t.id === id && t.outside && t.expense_proxy_names?.person_id === p.id);
+  for (const i of px?.on ? px.items : []) if (i.who?.kind === 'person' && !same(i.id, i.who)) ask.set(i.who.id, i.who);
   if (!px || !ask.size) return f;
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('未登入');
@@ -30,5 +31,5 @@ export async function settlePeople(f: FormState, qc: QueryClient, known?: Set<st
     if (r.error) throw r.error;
     void qc.invalidateQueries({ queryKey: ['people'] });
   }
-  return { ...f, px: { ...px, items: px.items.map(i => i.who?.kind === 'person' && !known?.has(i.id) && to.has(i.who.id) ? { ...i, who: { ...i.who, id: to.get(i.who.id)! } } : i) } };
+  return { ...f, px: { ...px, items: px.items.map(i => i.who?.kind === 'person' && !same(i.id, i.who) && to.has(i.who.id) ? { ...i, who: { ...i.who, id: to.get(i.who.id)! } } : i) } };
 }

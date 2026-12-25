@@ -446,8 +446,8 @@ const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbErro
     for (const x of p_proxies ?? []) {
       const of = all('expenses').find(e => ((e.expense_proxy_items ?? []) as Row[]).some(i => i.id === x.id)), was = ((of?.expense_proxy_items ?? []) as Row[]).find(i => i.id === x.id);
       if (of && of.id !== p_id) return dbErr('22023', 'bad_proxies');
-      if (x.outside && !x.person_id && !was) return dbErr('22023', 'proxy_name');
-      if (x.person_id && !all('people').some(p => p.id === x.person_id) && !was) return dbErr('22023', 'proxy_person');
+      if (x.outside && !x.person_id && !was?.outside) return dbErr('22023', 'proxy_name');
+      if (x.person_id && !all('people').some(p => p.id === x.person_id) && (was?.expense_proxy_names as Row | null)?.person_id !== x.person_id) return dbErr('22023', 'proxy_person');
     }
     const px = p_proxies ? { expense_proxy_items: savedItems(p_id, p_proxies, all('people'), (cur?.expense_proxy_items ?? []) as Row[]) } : {};
     const list = all('expense_splits');
