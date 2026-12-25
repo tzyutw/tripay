@@ -94,3 +94,19 @@ supabase/tests/套用與退回.sh
 # ── 多人一起記第二批（2026-12-25，單 5～12）──
 supabase/migrations/04[0-9]_*.sql
 supabase/tests/040*
+src/App.tsx
+src/pages/together/*
+src/lib/together*
+src/lib/tripLog*
+src/lib/expenseFacts*
+src/lib/messages.ts
+src/lib/myCards.ts
+src/components/Icon.tsx
+src/components/shared/Dialog.tsx
+src/components/shared/MoreSheet.tsx
+src/components/shared/AccountLink.tsx
+src/pages/PrivacyPage.tsx
+src/map-theme.css
+src/test/harness/*
+常設檢查/*
+實作_一起記測試.cjs

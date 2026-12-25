@@ -8,11 +8,12 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useToast } from '@/contexts/ToastContext';
 import { isDeviceOffline, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import { supabase } from '@/lib/supabaseClient';
+import { isMate, useTogether } from '@/lib/together';
 import { deriveDisplayStatus, STATUS_LABEL } from '@/lib/deriveStatus';
 import type { TripWithMembers } from '@/types/database';
 import TripFormSheet from '@/components/TripFormSheet';
 import { Icon } from '@/components/Icon';
-import { dateRange } from '@/lib/format';
+import { dateRange, gap } from '@/lib/format';
 import HomeMap from '@/components/map/HomeMap';
 import RouteStrip from '@/components/map/RouteStrip';
 import HomeTabs from '@/components/shared/HomeTabs';
@@ -51,7 +52,7 @@ export default function TripListPage() {
         .retry(false)
         // Phase 2：帳單週期（kind='statement'）不得混進旅遊列表
         .eq('kind', 'trip')
-        .eq('owner_id', session.user.id)
+        /* 不篩是誰開的：自己開的和加入的都要。看得到哪幾趟由資料庫決定 */
         // S-01 排序規則：依出發日新→舊。準備旅遊的行程日期在未來，自然排最上，
         // 不需另做置頂邏輯。同日則以建立時間新→舊作次要排序（穩定順序）。
         .order('start_date', { ascending: false })
@@ -60,6 +61,10 @@ export default function TripListPage() {
       return (data ?? []) as TripWithMembers[];
     },
   });
+
+  /* 別人開的那幾趟要寫是誰開的 */
+  const { data: mates } = useTogether(trips.filter(isMate).map(t => t.id));
+  const openedBy = (id: string) => mates?.find(m => m.trip_id === id)?.owner;
 
   /* 🔴 實作-AF-7　下拉重新整理。離線時不要擋——Rozi 要求維持看得到上次的資料，
      只跳一次 toast 說明為什麼沒更新。 */
@@ -207,7 +212,7 @@ export default function TripListPage() {
                 <span className="nm block">{trip.name}</span>
                 {/* S-01-13　成員識別「僅首頁不顯示」，其他頁照常——
                     首頁這一列是「哪一趟」，不是「誰在裡面」。 */}
-                <span className="dt block">{dateRange(trip.start_date, trip.end_date)}</span>
+                <span className="dt block">{dateRange(trip.start_date, trip.end_date)}{openedBy(trip.id) && gap(` · ${openedBy(trip.id)}開的`)}</span>
                 <RouteStrip start={trip.start_date} end={trip.end_date} status={display} />
               </button>
             );

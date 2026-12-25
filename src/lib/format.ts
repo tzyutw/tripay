@@ -65,3 +65,7 @@ export function dayLabel(tripStart: string, d: string): string {
 export function memberLabel(m: { name: string; emoji?: string | null }): string {
   return `${m.emoji || firstGrapheme(m.name)} ${m.name}`;
 }
+
+/** 句子裡夾名字時，中文和英文數字之間空一格：「把 Mei 移出」「把小美移出」 */
+export const gap = (s: string): string =>
+  s.replace(/([\u3400-\u9fff])([A-Za-z0-9])/g, '$1 $2').replace(/([A-Za-z0-9])([\u3400-\u9fff])/g, '$1 $2');

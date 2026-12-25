@@ -50,7 +50,7 @@ export const acceptInvite = (code: string) => call<boolean>('accept_person_invit
 export const inviteUrl = (code: string, path = 'card-invite') => linkTo(`${path}/${code}`, 'openExternalBrowser=1');
 
 /* Google 登入完只會回到首頁，先把代碼記在這支手機，回來再接著走。
-   日常的邀請記成「daily-invite/代碼」，副卡的只有代碼 */
+   日常記成「daily-invite/代碼」、一起記一趟記成「join/代碼」，副卡的只有代碼 */
 const KEY = 'tripay.cardInvite';
 export const rememberInvite = (code: string) => { try { localStorage.setItem(KEY, code); } catch { /* 存不了就要再點一次連結 */ } };
 export const pendingInvite = () => { try { return localStorage.getItem(KEY); } catch { return null; } };

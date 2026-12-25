@@ -15,9 +15,11 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { emojiForTitle } from '@/lib/titleEmoji';
 import { getCurrencySymbol } from '@/lib/currencies';
-import { md, weekday, firstGrapheme } from '@/lib/format';
+import { gap, md, weekday, firstGrapheme } from '@/lib/format';
 import { localToday } from '@/lib/tripDays';
-import { writeExpense } from '@/lib/expenseWrite';
+import { writeExpense, ExpenseClash, type CurrentExpense } from '@/lib/expenseWrite';
+import { diffFacts, facts, type Diff } from '@/lib/expenseFacts';
+import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
 import {
   newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, isAnother,
 } from '@/lib/expenseDraft';
@@ -40,6 +42,8 @@ import {
   MSG_SAVE_FAIL,
   MSG_DELETE_FAIL,
   guardedWrite,
+  msgRateByOwner,
+  msgSettledMate,
 } from '@/lib/messages';
 import { useToast } from '@/contexts/ToastContext';
 import { Icon } from '@/components/Icon';
@@ -49,6 +53,7 @@ import { placeOf } from '@/lib/map/places';
 import Seg from '@/components/shared/Seg';
 import { useInlineEdit } from '@/components/shared/useInlineEdit';
 import Avatar from '@/components/shared/Avatar';
+import Dialog from '@/components/shared/Dialog';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
 import { fetchCards, fetchPeople, isClosed, primaryCards, refreshCards, subCardsOf, useStatements, ymOf } from '@/lib/cards';
 import { asPeople, billFor, everyone, fromCardExpense, membersFor, NO_BILL, noBill, pickCard, placeRows, toCardRows, type CardBook } from '@/lib/cardExpense';
@@ -447,6 +452,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const sym     = getCurrencySymbol(cur);
   const pays    = paymentsOf(trip);
   const { toast } = useToast();
+  const role = useRole(trip);
 
   const { data: existing, error: loadErr } = useQuery<ExpenseWithSplits | null>({
     queryKey: ['expense', expenseId],
@@ -458,6 +464,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       return data as ExpenseWithSplits;
     },
     enabled: isEdit,
+    ...freshWhen(role.shared),
   });
 
   /* 🔴 修-2　**讀不到這一筆時，不准畫成空白表單。**
@@ -531,13 +538,20 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   /* 每次因為 0 人被擋下就 +1；當作提示的 key，讓閃一下的動畫每次都重播 */
   const [nudge, setNudge] = useState(0);
 
-  useEffect(() => {
-    if (!loaded) return;
-    setF(book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members), loaded, trip, book) : fromExpense(loaded, base));
-  }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
-
   const latest = useRef(f);
   latest.current = f;
+  /* 打開時看到的那一份：第幾版、表單長怎樣。使用者已經動手改了，背景重讀到新的也不可以蓋掉他打的；
+     版本也停在打開的那一版，存檔時資料庫才認得出中間別人改過 */
+  const opened = useRef<{ version: number; snap: string; row: CurrentExpense } | null>(null);
+  useEffect(() => {
+    if (!loaded || (opened.current && snapshot(latest.current) !== opened.current.snap)) return;
+    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members), loaded, trip, book) : fromExpense(loaded, base);
+    opened.current = { version: loaded.version, snap: snapshot(next), row: loaded as CurrentExpense };
+    setF(next);
+  }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
+  /* 存的時候發現別人先改過（now 是現在那一份）或刪掉了（now 是 null） */
+  const [clash, setClash] = useState<{ now: CurrentExpense | null; diff: Diff[] } | null>(null);
+
   useEffect(() => isEdit ? undefined : onExpenseSaved((id, sent) => {
     /* 正在等的那次成功了會自己關掉表單；這裡只管說過「連不上」之後才存好的 */
     if (id !== idRef.current || busy.current) return;
@@ -602,6 +616,16 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const rate = tripRate(trip);
 
   // ── 存檔 ──────────────────────────────────────────────────────────────────────
+  /** 我改的跟資料庫現在的差在哪裡，用畫面上的說法比 */
+  const factsCtx = { currency: cur, members: base.map(m => m.id), name: (id: string) => base.find(m => m.id === id)?.name ?? '移除的成員' };
+  const factsOf = (e: CurrentExpense) => facts({ ...e }, e.expense_splits.map(s => ({ ...s })), factsCtx);
+  const against = (now: CurrentExpense): Diff[] => {
+    const mine = buildRows(f, trip, members, { tripId });
+    return diffFacts(facts(mine.row, mine.splitRows, factsCtx), factsOf(now));
+  };
+  /** 對方那次跟我打開時看到的一樣（只是重存一次），或改得跟我一樣：不用問 */
+  const sameToMe = (now: CurrentExpense) => !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
+
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
       const rows = async () => {
@@ -621,7 +645,13 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       }
       /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
       try {
-        const kept = await writeExpense(eid, { rows, sent }, { create: !isEdit });
+        let version = isEdit && role.shared ? opened.current?.version : undefined, kept;
+        for (let i = 0; ; i++) {
+          try { kept = await writeExpense(eid, { rows, sent, version }, { create: !isEdit }); break; } catch (e) {
+            if (i < 2 && e instanceof ExpenseClash && e.current && e.kind === 'conflict' && sameToMe(e.current)) { version = e.current.version; continue; }
+            throw e;
+          }
+        }
         if (!isEdit && kept !== 'deleted') draftSaved(tripId, eid, kept.sent);
       } finally {
         qc.invalidateQueries({ queryKey: ['expenses', tripId] });
@@ -654,7 +684,36 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     },
     /* 🔴 實作-文-1　不再把後端原文丟到畫面上（斷網時那句是 `Failed to fetch`）。
        原文留給 console；畫面講的是「發生什麼」＋「下一步能做什麼」。 */
-    onError: (e: Error) => { console.error(e); toast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
+    onError: (e: Error) => {
+      if (e instanceof ExpenseClash && !book) {
+        const now = e.kind === 'conflict' ? e.current : null;
+        /* 正在問要留哪一個：背景重讀不可以把「我的」換掉 */
+        if (opened.current) opened.current.snap = '';
+        setClash({ now, diff: now ? against(now) : [] });
+        return;
+      }
+      console.error(e);
+      if (isLocked(e)) {
+        toast(msgSettledMate(role.owner));
+        void qc.invalidateQueries({ queryKey: ['trip', tripId] });
+        return;
+      }
+      toast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL);
+    },
+  });
+  /* 留對方的／不用了：我改的不要了，清單換成現在的 */
+  const drop = () => { setClash(null); onClose(); };
+  /* 那筆已經刪掉，把我打的重新記成一筆 */
+  const again = useMutation({
+    mutationFn: guardedWrite(async () => {
+      const { row, splitRows } = buildRows(f, trip, members, { tripId });
+      await writeExpense(idRef.current, { rows: async () => ({ row, splitRows }), sent: snapshot(f) }, { create: true });
+    }),
+    onSuccess: () => {
+      for (const k of ['expenses', 'expense-dates', 'trip-member-usage']) void qc.invalidateQueries({ queryKey: [k, tripId] });
+      toast('記下來了'); onClose(true);
+    },
+    onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
   });
 
   const del = useMutation({
@@ -672,7 +731,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       /* 刪掉一筆與改掉一筆對結算的影響一樣——都會讓已結算的數字過期 */
       onClose(true);
     },
-    onError: (e: Error) => { console.error(e); toast(MSG_DELETE_FAIL); },
+    onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : MSG_DELETE_FAIL); },
   });
 
   function togglePart(id: string) {
@@ -822,7 +881,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
               教學句已經常駐在標題右側，這裡再寫一次就是同一句寫兩份。 */}
           {c.needRateLink ? (
             <div className="note warn">
-              <Icon name="warn" size={14} /> {MSG_NO_RATE}
+              <Icon name="warn" size={14} /> {role.mate ? `先記著了。${msgRateByOwner(role.owner)}。` : MSG_NO_RATE}
             </div>
           ) : c.twdPending ? (
             <div className="note warn"><Icon name="warn" size={14} /> {MSG_TWD_PENDING}</div>
@@ -1006,6 +1065,10 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
         {/* S-04-23　刪除。**這是軟刪**，所以不要寫「無法復原」——那不誠實。
             它跟著內容捲，不是常駐動作。 */}
+        {isEdit && role.shared && loaded && role.nameOf(loaded.created_by) && (
+          <p className="byline">{gap(`${role.nameOf(loaded.created_by)}記的`)}{loaded.updated_by && loaded.updated_by !== loaded.created_by && role.nameOf(loaded.updated_by)
+            ? gap(`，${role.nameOf(loaded.updated_by)}改過`) : ''}</p>
+        )}
         {isEdit && (
           <div className="delrow">
             {/* 常設 C6（2026-11-05）：文字鈕只有 60×23，用透明擴張區撐到 44 高，看得見的樣子不變 */}
@@ -1019,7 +1082,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         <div className="btnrow flex-shrink-0">
           <button className="btn gh" onClick={() => onClose()}>取消</button>
           <button className="btn" disabled={save.isPending}
-            onClick={() => { if (blockedByLoad()) return; if (validate()) save.mutate(); }}>
+            onClick={() => { if (blockedByLoad()) return; if (validate()) save.mutate(undefined); }}>
             {save.isPending ? '存檔中…' : '記下來'}
           </button>
         </div>
@@ -1030,8 +1093,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           <div className="scrim" onClick={() => setShowDelete(false)} />
           <div className="dlgwrap">
             <div className="dlg">
-              <p className="dlgt">刪掉這一筆？</p>
-              <p className="dlgs">這筆會從清單與結算裡拿掉。</p>
+              <p className="dlgt">{role.shared ? `刪掉「${loaded?.title || f.title || '這一筆'}」？` : '刪掉這一筆？'}</p>
+              <p className="dlgs">{role.shared ? '之後可以在「最近的變動」還原。' : '這筆會從清單與結算裡拿掉。'}</p>
               <div className="dlgrow">
                 <button className="btn qt" onClick={() => setShowDelete(false)}>算了</button>
                 <button className="btn dg" disabled={del.isPending}
@@ -1043,8 +1106,27 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           </div>
         </>
       )}
+      {clash && !clash.now && <Dialog title="這一筆已經被刪掉了" sub="要留著你改的內容，可以重新記成一筆。" actions={<>
+        <button className="btn gh" onClick={drop}>不用了</button>
+        <button className="btn" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? '存檔中…' : '重新記一筆'}</button></>} />}
+      {clash?.now && <ClashDialog diff={clash.diff} busy={save.isPending} onTheirs={drop} onMine={() => { opened.current = { version: clash.now!.version, snap: '', row: clash.now! }; setClash(null); save.mutate(); }}
+        who={clash.now.updated_by && clash.now.updated_by === myId() ? '另一支手機' : role.nameOf(clash.now.updated_by) ?? '有人'} />}
     </div>,
     document.body,
+  );
+}
+
+/** 兩個人改到同一筆：只列不一樣的，選一份留下來 */
+function ClashDialog({ who, diff, busy, onTheirs, onMine }: { who: string; diff: Diff[]; busy: boolean; onTheirs: () => void; onMine: () => void }) {
+  return (
+    <Dialog title={gap(`${who}剛剛也改了這一筆`)} sub="要留哪一個？" actions={<>
+      <button className="btn gh" disabled={busy} onClick={onTheirs}>{gap(`留${who}的`)}</button>
+      <button className="btn" disabled={busy} onClick={onMine}>留我的</button></>}>
+      <table className="cmpt">
+        <thead><tr><th></th><th>你改的</th><th>{gap(`${who}改的`)}</th></tr></thead>
+        <tbody>{diff.map(d => <tr key={d.field}><td>{d.field}</td><td>{d.a}</td><td>{d.b}</td></tr>)}</tbody>
+      </table>
+    </Dialog>
   );
 }
 

@@ -25,6 +25,10 @@ const BillsPage  = lazy(() => import('@/pages/cards/BillsPage'));
 const MyCardsPage = lazy(() => import('@/pages/cards/MyCardsPage'));
 const InvitePage = lazy(() => import('@/pages/cards/InvitePage'));
 const PersonAccountPage = lazy(() => import('@/pages/cards/PersonAccountPage'));
+/* 多人一起記 */
+const JoinPage = lazy(() => import('@/pages/together/JoinPage'));
+const TripInvitePage = lazy(() => import('@/pages/together/TripInvitePage'));
+const TripLogPage = lazy(() => import('@/pages/together/TripLogPage'));
 const ImportPage = lazy(() => import('@/pages/cards/ImportPage'));
 /* 日常（家用＋個人）：自己一包，只用旅遊的人不會下載 */
 const DailyPage = lazy(() => import('@/pages/daily/DailyPage'));
@@ -86,6 +90,7 @@ export default function App() {
                 而且必須在**未登入狀態**直接開得起來，否則發布不了正式版。 */}
             <Route path="/card-invite/:code" element={<Later><InvitePage /></Later>} />
             <Route path="/daily-invite/:code" element={<Later><InvitePage kind="daily" /></Later>} />
+            <Route path="/join/:code" element={<Later><JoinPage /></Later>} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms"   element={<TermsPage />} />
             <Route element={<ProtectedLayout />}>
@@ -105,6 +110,8 @@ export default function App() {
               <Route path="/trips/:id/share"      element={<ExpenseListPage />} />
               <Route path="/trips/:id/copy"       element={<ExpenseListPage />} />
               <Route path="/trips/:id/delete"     element={<ExpenseListPage />} />
+              <Route path="/trips/:id/invite" element={<Later><TripInvitePage /></Later>} />
+              <Route path="/trips/:id/log"    element={<Later><TripLogPage /></Later>} />
               <Route path="/trips/:id/settlement" element={<SettlementPage />} />
               <Route path="/settings"             element={<SettingsPage />} />
               <Route path="/people" element={<Later><PeoplePage /></Later>} />

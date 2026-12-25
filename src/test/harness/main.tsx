@@ -10,7 +10,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import '@/index.css';
 import '@/map-theme.css';
@@ -37,6 +37,9 @@ import BillsPage from '@/pages/cards/BillsPage';
 import MyCardsPage from '@/pages/cards/MyCardsPage';
 import InvitePage from '@/pages/cards/InvitePage';
 import PersonAccountPage from '@/pages/cards/PersonAccountPage';
+import JoinPage from '@/pages/together/JoinPage';
+import TripInvitePage from '@/pages/together/TripInvitePage';
+import TripLogPage from '@/pages/together/TripLogPage';
 import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
@@ -58,6 +61,8 @@ const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTim
 function RouteProbe() {
   const loc = useLocation();
   (window as unknown as { __ROUTE__: string }).__ROUTE__ = loc.pathname;
+  /* 換一個身分接著走同一趟時，不能重新載入（假資料會回到原樣） */
+  (window as unknown as { __GO__: (to: string) => void }).__GO__ = useNavigate();
   return null;
 }
 
@@ -79,6 +84,9 @@ const P2_ROUTES = [
   { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> }, { path: '/bills/import', el: <ImportPage /> },
   ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
 ];
+/* 多人一起記：從邀請、加入到結算都互相連得到 */
+const TG_ROUTES = [{ path: '/', el: <TripListPage /> }, { path: '/join/:code', el: <JoinPage /> }, { path: '/trips/:id/invite', el: <TripInvitePage /> },
+  { path: '/trips/:id/log', el: <TripLogPage /> }, { path: '/trips/:id/settlement', el: <SettlementPage /> }, ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> }))];
 const Q0 = new URLSearchParams(location.search);
 
 /* `?line=1`：假裝在 LINE 的內建瀏覽器裡 */
@@ -122,6 +130,13 @@ const SCREENS: Record<string, ScreenDef> = {
   account: { route: '/people/p-mei/account', routes: P2_ROUTES },
   invite:  { route: '/card-invite/demo', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? 'st-c-main-2026-09'}`, routes: P2_ROUTES },
+  tghome:   { route: '/', routes: TG_ROUTES },
+  tgtrip:   { route: T, routes: TG_ROUTES },
+  tgmore:   { route: `${T}/more`, routes: TG_ROUTES },
+  tginvite: { route: `${T}/invite`, routes: TG_ROUTES },
+  tglog:    { route: `${T}/log`, routes: TG_ROUTES },
+  tgsettle: { route: `${T}/settlement`, routes: TG_ROUTES },
+  join:     { route: '/join/demo-trip-code-1234567890', routes: TG_ROUTES },
   /* 實作-L-4　「⋯」改成獨立頁面之後要能單獨量它 */
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },
 };

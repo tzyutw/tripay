@@ -16,6 +16,8 @@ export interface TransferViewProps {
   money?: MoneyOpts;
   clearedIds?: string[];
   onClear?: (tx: Transfer) => void;
+  /** 這一筆我能不能標。旅伴只能標自己收的；不給＝都能標 */
+  canClear?: (tx: Transfer) => boolean;
   /** 'arrows'＝S-06 分享頁：那一頁不做結算動作，中心人不分段，一律平鋪。
    *  跟 S-05 是**同一份 tx、同一個 `Flow`**，只差分不分段。 */
   variant?: 'rows' | 'arrows';
@@ -24,7 +26,7 @@ export interface TransferViewProps {
 const key = (x: Transfer) => `${x.from}>${x.to}`;
 
 export default function TransferView({
-  t, tx, approx, withClear, money: mo, clearedIds = [], onClear, variant = 'rows',
+  t, tx, approx, withClear, money: mo, clearedIds = [], onClear, canClear, variant = 'rows',
 }: TransferViewProps) {
   if (!tx.length) {
     return <div className="txempty">{variant === 'arrows' ? (t.bill ? '這個月還沒結算。' : '這趟旅程還沒結算。') : MSG_EVEN}</div>;
@@ -35,6 +37,7 @@ export default function TransferView({
     t, approx, money: mo, isPaid,
     action: !withClear ? undefined : (x: Transfer) => (isPaid(x)
       ? <span className="cleared"><Icon name="check" size={13} /> 已付清</span>
+      : canClear && !canClear(x) ? null
       : <button className="clearbtn" onClick={() => onClear?.(x)}>標記付清</button>),
   };
 

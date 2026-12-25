@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
+import { isMate, myId } from '@/lib/together';
 import { supabase } from '@/lib/supabaseClient';
 import { searchCurrencies } from '@/lib/currencies';
 import { Icon } from '@/components/Icon';
@@ -253,7 +254,8 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
     if (isEdit || !prefill || !prefillTrip || hydrated) return;
     const ms = [...prefillTrip.trip_members].sort((a, b) => a.sort_order - b.sort_order);
     setMembers(ms.map(m => ({ key: newKey(), emoji: m.emoji, name: m.name })));   // 不帶 id＝一律新建
-    const oi = ms.findIndex(m => m.id === prefillTrip.owner_member_id);
+    /* 複製別人開的行程：「我」是我在那趟的那一位，不是開行程的人 */
+    const oi = ms.findIndex(m => (isMate(prefillTrip) ? m.user_id === myId() : m.id === prefillTrip.owner_member_id));
     if (oi >= 0) setMyMemberIdx(oi);
     if (prefill.mode === 'full') {
       setName(`${prefillTrip.name} 的複本`);
@@ -288,7 +290,9 @@ export default function TripFormSheet({ tripId, prefill, onClose, onCreated }: P
   const { data: tripCount = 0 } = useQuery<number>({
     queryKey: ['trip-count'],
     queryFn: async () => {
-      const { count } = await supabase.from('trips').select('id', { count: 'exact', head: true });
+      /* 只數自己開的：加入別人的行程不會讓下一趟的顏色跳號 */
+      const me = myId(), q = supabase.from('trips').select('id', { count: 'exact', head: true });
+      const { count } = await (me ? q.eq('owner_id', me) : q);
       return count ?? 0;
     },
     enabled: !isEdit,

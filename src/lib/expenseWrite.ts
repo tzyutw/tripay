@@ -9,12 +9,15 @@
  */
 import { supabase } from '@/lib/supabaseClient';
 import { newId, splitId } from '@/lib/expenseDraft';
+import type { Expense, ExpenseSplit } from '@/types/database';
 
 export interface ExpenseWrite {
   /** 輪到這一次才算；帳單會連網路找那個月的帳單，先找再排隊的話順序就亂了 */
   rows: () => Promise<{ row: Record<string, unknown>; splitRows: Record<string, unknown>[] }>;
   /** 送出當時的表單內容，用來判斷草稿能不能清 */
   sent: string;
+  /** 打開來改的時候是第幾版。有給的話，中間別人改過就不寫、丟 `ExpenseClash` */
+  version?: number;
 }
 type Content = ExpenseWrite | 'deleted';
 
@@ -48,7 +51,14 @@ function thisDevice(): string {
 }
 const nextSeq = () => (lastSeq = Math.max(Date.now(), lastSeq + 1));
 
-interface Reply { status: 'saved' | 'stale' | 'conflict' | 'deleted'; seq?: number }
+/** 資料庫裡現在的那一筆（連分帳） */
+export type CurrentExpense = Expense & { expense_splits: ExpenseSplit[] };
+interface Reply { status: 'saved' | 'stale' | 'conflict' | 'deleted'; seq?: number; current?: CurrentExpense }
+
+/** 沒有存：打開之後別人改過（current 是現在的樣子），或被刪掉了 */
+export class ExpenseClash extends Error {
+  constructor(readonly kind: 'conflict' | 'deleted', readonly current: CurrentExpense | null) { super(`存檔沒有生效：別人先動過這一筆（${kind}）`); }
+}
 
 async function apply(id: string, c: Content, create: boolean, signal: AbortSignal): Promise<void> {
   let send: (p_seq: number) => PromiseLike<{ data: unknown; error: unknown }>;
@@ -59,7 +69,7 @@ async function apply(id: string, c: Content, create: boolean, signal: AbortSigna
     const { row, splitRows } = await c.rows();
     if (signal.aborted) throw new Error('Failed to fetch（等太久）');
     const p_splits = splitRows.map(r => ({ ...r, id: splitId(id, r.member_id as string) }));
-    send = p_seq => supabase.rpc('save_expense', { ...who, p_seq, p_create: create, p_row: row, p_splits }).abortSignal(signal);
+    send = p_seq => supabase.rpc('save_expense', { ...who, p_seq, p_create: create, p_row: row, p_splits, ...(c.version == null ? {} : { p_version: c.version }) }).abortSignal(signal);
   }
   const ask = async (seq: number) => {
     const { data, error } = await send(seq);
@@ -72,6 +82,7 @@ async function apply(id: string, c: Content, create: boolean, signal: AbortSigna
     lastSeq = r.seq as number;
     r = await ask(nextSeq());
   }
+  if (c !== 'deleted' && (r?.status === 'conflict' || r?.status === 'deleted')) throw new ExpenseClash(r.status, r.current ?? null);
   if (r?.status !== 'saved') throw new Error(`${c === 'deleted' ? '刪除' : '存檔'}沒有生效（${r?.status ?? '沒有回應'}），請重試或回報`);
 }
 
@@ -111,4 +122,12 @@ export async function writeExpense(
   let kept = await t.last;
   while (!kept) kept = await t.last;
   return kept;
+}
+
+/** 把刪掉的那筆救回來。分帳的人已經不在這趟了，資料庫會丟 `splits_gone` */
+export async function restoreExpense(id: string): Promise<void> {
+  const { data, error } = await supabase.rpc('restore_expense', { p_id: id, p_writer: thisDevice(), p_seq: nextSeq() });
+  if (error) throw error;
+  const r = data as Reply | null;
+  if (r?.status !== 'saved') throw new Error(`還原沒有生效（${r?.status ?? '沒有回應'}）`);
 }
