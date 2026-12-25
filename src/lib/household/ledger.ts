@@ -40,7 +40,8 @@ export const homeUrl = (ym: string | null, today: string, view: View, path = '/d
   const p = new URLSearchParams();
   if (ym && ym !== ymOf(today)) p.set('m', ym);
   if (view !== 'all') p.set('f', view);
-  return p.size ? `${path}?${p}` : path;
+  const s = p.toString();   // 不用 p.size：舊一點的 iPhone 沒有
+  return s ? `${path}?${s}` : path;
 };
 export const isUneven = (e: HEntry) => e.split_mode === 'split' && e.household_shares.some(s => s.fixed);
 

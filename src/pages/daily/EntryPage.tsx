@@ -115,9 +115,9 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
         /* 拿掉的預設類別打同名就回來；新類別記住你加它時選的是家用還是個人 */
         if (!cats.some(c => c.name === name)) {
           const def = defaultOf(d.kind, name);
-          await saveCat.mutateAsync({ kind: d.kind, name, emoji: emoji || def?.emoji || '', scope: def?.scope ?? scope, hidden: false });
+          await saveCat.mutateAsync({ kind: d.kind, name, emoji: emoji || def?.emoji || '', scope: def?.scope ?? (d.scopeSet ? d.scope : cat.scope), hidden: false });
         }
-        next = { ...d, category: name, auto: false, emoji: emoji || defaultOf(d.kind, name)?.emoji || '', ...(d.scopeSet ? {} : { scope }) };
+        next = { ...d, category: name, auto: false, emoji: emoji || defaultOf(d.kind, name)?.emoji || '' };
       } else {
         const mid = H.members.find(m => m.name === name)?.id ?? await addMember.mutateAsync({ name, emoji });
         next = adding === 'payer' ? withPayer(d, H.me, mid) : mid === H.me || (d.mode === 'split' && d.who.includes(mid)) ? d : toggleWho(d, mid);
