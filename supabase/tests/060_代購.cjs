@@ -77,6 +77,14 @@ run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, buyer_m
 ok('甲把「誰幫的」改成自己：還是看不到名字，小美還看得到', [names(A), names(B), raw(A).length], ['0', '1', 0]);
 run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined }]));
 ok('改回來，名字還在', [names(B), dues(B)], ['1', [['阿姨👨‍👩‍👧', 630]]]);
+run(A, `update trips set owner_member_id='${m2}' where id='${T}' returning id`);
+ok('開行程的人把「我是誰」改成小美：還是看不到名字、也收不到小美的錢', [names(A), raw(A).length, dues(B)], ['0', 0, [['阿姨👨‍👩‍👧', 630]]]);
+run(A, `update trips set owner_member_id='${m1}' where id='${T}' returning id`);
+sql(`update trip_members set user_id='${D}' where id='${m2}'`);
+ok('小美那一位換成別的帳號：新帳號看不到名字', [names(D), raw(D).length], ['0', 0]);
+run(A, `update trips set owner_member_id='${m2}' where id='${T}' returning id`); sql(`update trip_members set user_id=null where id='${m2}'`);
+ok('小美移出、開行程的人頂上去：也看不到', [names(A), raw(A).length], ['0', 0]);
+sql(`update trip_members set user_id='${B}' where id='${m2}'`); run(A, `update trips set owner_member_id='${m1}' where id='${T}' returning id`);
 ok('別人的通訊錄不能挑', err(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: UNCLE }])), 'proxy_person');
 ok('衝突時回的那一包也不帶名字給甲', /阿姨/.test(run(A, save(A, E1, { f: 10000, t: 2100 }, [a]).replace(/\(select version[^)]*\)/, '1'))), false);
 ok('操作紀錄有代購件、沒有名字', [Number(sql(`select count(*) from audit_log where table_name='expense_proxy_items'`)) > 0, sql(`select count(*) from audit_log where old_row::text||new_row::text like '%阿姨%'`)], [true, '0']);
@@ -120,6 +128,9 @@ run(B, hh(315, [{ expense_id: E2, person_id: UNCLE, left: 315, repaid: 315 }]));
 ok('單獨改回還沒：擋下，要從日常那邊改', err(B, `select undo_proxy_settlement((select id from proxy_settlements where household_settlement_id='${H1}'))`), 'not yours');
 run(B, `select undo_household_settlement('${H1}')`); ok('日常改回還沒：代購也回來', raw(B).filter(d => d.name === '舅舅').map(d => d.left), [315]);
 
+const out = require('path').join(require('os').tmpdir(), `tz_proxy_${process.pid}.cjs`);
+require('esbuild').buildSync({ entryPoints: [require('path').join(__dirname, '../functions/_shared/proxy.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out });
+const { splitProxies, usesCarry, paidBefore } = require(out); require('fs').unlinkSync(out);
 console.log('— 付清後只轉差額（日常那邊看到的）');
 const st = (list, carries) => { const s = next(); sql(`insert into settlements(id,trip_id,created_by,created_at,carries) values ('${s}','${T}','${A}',clock_timestamp(),${carries});` + list.map(([f, g, v]) => `insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${s}','${f}','${g}',${v});`).join('')); run(A, `select confirm_settlement('${s}','${A}')`); return s; };
 const state = () => sql(`select times||'/'||coalesce(owed::text,'-') from household_trip_state('${T}','${m1}','${m2}')`), clear = s => sql(`update settlement_items set is_cleared=true, cleared_at=now() where settlement_id='${s}'`), again = () => sql(`update trips set status='active' where id='${T}'`);
@@ -148,9 +159,6 @@ run(A, viaHome(310, 310, next())); ok('一起付掉', state(), '2/0');
 }
 
 console.log('— 資料庫和前端算的一樣');
-const out = require('path').join(require('os').tmpdir(), `tz_proxy_${process.pid}.cjs`);
-require('esbuild').buildSync({ entryPoints: [require('path').join(__dirname, '../functions/_shared/proxy.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out });
-const { splitProxies } = require(out); require('fs').unlinkSync(out);
 {
   let z = 11; const R = k => (z = (z * 1103515245 + 12345) % 2147483648) % k, js = [], ins = [];
   for (let i = 0; i < 400; i++) {
@@ -167,5 +175,40 @@ const { splitProxies } = require(out); require('fs').unlinkSync(out);
   const J2 = new Map(js.map(x => [x[0], x])), diff = db.filter(x => { const y = J2.get(x[0]); return !y || y[1] !== x[1] || y[2] !== x[2] || Math.abs((y[3] ?? 0) - (x[3] ?? 0)) > 0.011; });
   ok(`隨機 ${js.length} 件逐件比：0 件不一樣`, [db.length, diff.slice(0, 3)], [js.length, []]);
 }
+
+console.log('— 混著來：行程標付清、日常付一部分、改回還沒、補代購');
+{ /* 每一步都拿「應付總額－實際付過的」對日常說的金額。結算的金額用真的 usesCarry／paidBefore 算 */
+  let z = 5; const R = k => (z = (z * 1103515245 + 12345) % 2147483648) % k; let wrong = [], steps = 0;
+  for (let g = 0; g < 14; g++) {
+    const t = id(80000 + g * 10), a = id(80001 + g * 10), b = id(80002 + g * 10), hist = [];
+    run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${t}','${A}','ZZ${g}','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
+    run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${a}','${t}','甲',0,'${id(11)}'),('${b}','${t}','小美',1,'${id(12)}') returning id`);
+    run(A, `update trips set owner_member_id='${a}' where id='${t}' returning id`);
+    let D0 = 0, paid = 0, cur = null, proxy = false, pays = [];
+    for (let k = 0; k < 9; k++) {
+      const past = JSON.parse(sql(`select coalesce(jsonb_agg(jsonb_build_object('created_at',s.created_at,'carries',s.carries,'settlement_items',(select coalesce(jsonb_agg(i),'[]') from settlement_items i where i.settlement_id=s.id))),'[]') from settlements s where s.trip_id='${t}' and s.status='confirmed'`));
+      const op = !cur ? 0 : R(4);
+      if (op === 0) {
+        if (R(2) || past.length > 1) proxy = true; D0 = R(12) * 100;
+        const carries = usesCarry(proxy, past), before = (carries ? paidBefore(past) : []).reduce((x, p) => x + (p.from === b ? p.amount : -p.amount), 0), v = D0 - before; cur = { id: next(), v, carries, full: D0 };
+        sql(`update trips set status='active' where id='${t}'; insert into settlements(id,trip_id,created_by,created_at,carries) values ('${cur.id}','${t}','${A}',clock_timestamp(),${carries});` + (v ? `insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${cur.id}','${v > 0 ? b : a}','${v > 0 ? a : b}',${Math.abs(v)});` : ''));
+        run(A, `select confirm_settlement('${cur.id}','${A}')`); hist.push(`算${D0}${carries ? '差' : ''}${v}`);
+      } else if (op === 1) {
+        if (sql(`select count(*) from settlement_items where settlement_id='${cur.id}' and not is_cleared`) === '0') continue;
+        clear(cur.id); paid = cur.carries ? paid + cur.v : cur.full; hist.push('標付清');
+      } else if (op === 2) {
+        const o = Number(sql(`select owed from household_trip_state('${t}','${a}','${b}')`)); if (!o) continue;
+        const r = R(2) ? o : Math.sign(o) * 100, h = next(); run(A, viaHome(o, r, h).replaceAll(T, t)); paid += r; pays.push([h, r]); hist.push(`日常付${r}`);
+      } else { if (!pays.length) continue; const [[h, r]] = pays.splice(R(pays.length), 1); run(A, `select undo_household_settlement('${h}')`); paid -= r; hist.push(`改回${r}`); }
+      steps++; const o = Number(sql(`select owed from household_trip_state('${t}','${a}','${b}')`));
+      if (proxy && cur.carries && o !== D0 - paid) { wrong.push(`${hist.join(' ')}　說${o} 應${D0 - paid}`); break; }
+    }
+  }
+  ok(`${steps} 步，每一步金額都對`, wrong.slice(0, 4), []);
+}
+
+console.log('— 刪整趟');
+run(A, `delete from settlements where trip_id='${T}' returning id`); run(A, `delete from trips where id='${T}' returning id`);
+ok('有代購件的行程刪得掉，件也跟著消失', [sql(`select count(*) from trips where id='${T}'`), sql(`select count(*) from expense_proxy_items i join expenses e on e.id=i.expense_id where e.trip_id='${T}'`)], ['0', '0']);
 
 console.log(`${n - bad}/${n} 通過`); process.exit(bad ? 1 : 0);
