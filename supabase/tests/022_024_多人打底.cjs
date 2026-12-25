@@ -8,6 +8,7 @@ const out = path.join(os.tmpdir(), `tz_rows_${process.pid}.cjs`);
 require('esbuild').buildSync({ stdin: { contents: `export { buildRows } from '@/components/ExpenseFormSheet'; export { backfillRows } from '@/components/TripFormSheet';`, resolveDir: root, loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', outfile: out, alias: { '@': path.join(root, 'src') }, jsx: 'automatic', logLevel: 'error',
   define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"http://stub","VITE_SUPABASE_ANON_KEY":"stub","BASE_URL":"/"}', __BUILD_SHA__: '"t"' } });
+globalThis.location ??= new URL('http://stub/'); globalThis.sessionStorage ??= globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };   // 登入後回到原頁那段一載入就會讀網址
 const { buildRows, backfillRows } = require(out); fs.unlinkSync(out);
 
 const DB = 'tz_base', PG = d => ['-h', '/tmp/pg', '-p', '5544', '-U', 'postgres', '-d', d, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'];
