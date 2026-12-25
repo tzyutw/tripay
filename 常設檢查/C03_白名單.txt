@@ -128,3 +128,4 @@ supabase/tests/全部順序演練.sh
 src/lib/settlementView.ts
 supabase/migrations/051_settle_together.sql
 supabase/tests/051_*
+supabase/manual/022_補連舊成員.sql
