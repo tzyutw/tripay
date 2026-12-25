@@ -1,20 +1,25 @@
 /* 後台畫面測試。
  *   - 守門：不是管理者、或資料庫還沒套 migration → 直接回行程列表
- *   - A～E 每一區都有東西
- *   - **唯讀**：整個後台走一圈，對資料表的 from()／insert／update／delete 次數都是 0
+ *   - 要處理的／行程／人／紀錄 每一區都有東西；副卡與家用不混進行程列表
+ *   - **不能改內容**：走一圈沒有任何寫入、不直接查資料表；
+ *     會寫入的只有「救回來」與「處理好了」，而且只送編號（Rozi 2026-12-24）
  *   - **結算與家人手機一致**：同一份資料，結算頁畫出來的轉帳金額＝後台畫出來的
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { Routes, Route } from 'react-router-dom';
 import { render, supabaseWrites } from '@/test/utils';
-import { baseTrip, demoExpenses, mk, M } from '@/test/fixtures/adminFixture';
+import { baseTrip, demoExpenses, mk, M, cardBook, homeBook, cardExpenses, homeExpenses, deletedExpense,
+  reportRow, guestRow } from '@/test/fixtures/adminFixture';
 
 const st = vi.hoisted(() => ({
   isAdmin: true as boolean | 'error',
   snapshot: null as unknown,
   audit: [] as unknown[],
   errors: [] as unknown[],
+  extras: {} as Record<string, unknown[]> | 'missing',
+  guests: [] as unknown[],
+  restore: 1 as number | 'error',
   rpcCalls: [] as { fn: string; args: unknown }[],
   rows: {} as Record<string, unknown[]>,
 }));
@@ -35,6 +40,13 @@ vi.mock('@/lib/supabaseClient', async () => {
     if (fn === 'admin_snapshot') return Promise.resolve({ data: st.snapshot, error: null });
     if (fn === 'admin_audit') return Promise.resolve({ data: st.audit, error: null });
     if (fn === 'admin_errors') return Promise.resolve({ data: st.errors, error: null });
+    if (fn === 'admin_extras') return Promise.resolve(st.extras === 'missing'
+      ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : { data: st.extras, error: null });
+    if (fn === 'admin_guest_errors') return Promise.resolve(st.extras === 'missing'
+      ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : { data: st.guests, error: null });
+    if (fn === 'admin_restore_expense') return Promise.resolve(st.restore === 'error'
+      ? { data: null, error: { message: 'boom' } } : { data: st.restore, error: null });
+    if (fn.startsWith('admin_set_')) return Promise.resolve({ data: 1, error: null });
     return Promise.resolve({ data: null, error: null });
   }) as never;
   return { supabase: sb };
@@ -75,6 +87,7 @@ let baseTripOverride: unknown = null;
 beforeEach(() => {
   baseTripOverride = null;
   st.isAdmin = true; st.snapshot = snapshot(); st.audit = []; st.errors = []; st.rpcCalls = [];
+  st.extras = {}; st.guests = []; st.restore = 1;
   st.rows = {};
   supabaseWrites.length = 0;
 });
@@ -93,24 +106,23 @@ describe('守門', () => {
   });
 });
 
-describe('A 行程總覽', () => {
-  it('有異常的排最上面，帶紅點與數字；其他欄位都在', async () => {
-    show('/admin');
-    await screen.findByText('全部行程 2 趟');
-    const rows = document.querySelectorAll('button.rowb');
+describe('行程', () => {
+  it('有異常的排最上面，寫出幾個問題；其他欄位都在', async () => {
+    show('/admin/trips');
+    await screen.findByText('全部 2 趟');
+    const rows = document.querySelectorAll('button.exprow');
     expect(rows[0].textContent).toContain('ZZ 濟州島四寶團');
     expect(rows[1].textContent).toContain('ZZ 沒問題的一趟');
-    /* 3 個資料問題＋1 筆近 7 天錯誤 */
-    expect(within(rows[0] as HTMLElement).getByLabelText('4 個異常')).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).queryByLabelText(/個異常/)).toBeNull();
+    expect(rows[0].textContent).toContain('3 個問題');
+    expect(rows[1].textContent).not.toContain('個問題');
     expect(rows[0].textContent).toContain('旅途中');
-    expect(rows[0].textContent).toContain('4 人');
     expect(rows[0].textContent).toContain('10 筆帳');
+    expect(rows[0].textContent).toContain('刪掉 2 筆');
     expect(rows[0].textContent).toContain('最後動作');
   });
 });
 
-describe('B 行程詳情', () => {
+describe('行程詳情', () => {
   it('成員：建立者／有帳號／沒有帳號（由建立者代記），沒帳號不算異常', async () => {
     show('/admin/trips/t1');
     await screen.findByText('成員 4 人');
@@ -135,17 +147,18 @@ describe('B 行程詳情', () => {
 
   it('帳目：時間、誰記的、品項、金額＋幣別、付款方式、誰付的、分給誰各多少；可依成員篩選', async () => {
     show('/admin/trips/t1');
-    await screen.findByText('10 筆');
-    const card = screen.getByText(/黑豬肉晚餐/).closest('div.bg-white') as HTMLElement;
+    await screen.findByText('帳 · 10 筆');
+    const card = screen.getByText(/黑豬肉晚餐/).closest('.exprow') as HTMLElement;
     const t = card.textContent!;
-    expect(t).toContain('KRW 108,000 ／ $2,480');
+    expect(t).toContain('KRW 108,000');
+    expect(card.querySelector('.money')!.textContent).toBe('$2,480');
     expect(t).toContain('阿明 付的');
     expect(t).toContain('信用卡');
     expect(t).toContain('Rozi 記於');
     expect(t).toContain('分給 4 人：Rozi $620、小美 $620、阿明 $620、小魚 $620');
 
     fireEvent.click(within(screen.getByRole('group', { name: '依成員篩選' })).getByText('小魚'));
-    await screen.findByText('7 筆');
+    await screen.findByText('帳 · 7 筆');
     expect(screen.queryByText(/紀念品/)).toBeNull();     // 只算小美的那筆不見了
   });
 
@@ -154,16 +167,16 @@ describe('B 行程詳情', () => {
       created_by: null }), mk({ id: 'x2', title: '記錄者不明的帳', twd_amount: 100, created_by: 'ghost' })]);
     show('/admin/trips/t1');
     for (const t of ['沒記錄者的帳', '記錄者不明的帳']) {
-      const card = (await screen.findByText(new RegExp(t))).closest('div.bg-white')!;
+      const card = (await screen.findByText(new RegExp(t))).closest('.exprow')!;
       expect(card.textContent).toContain('Rozi 記於');
     }
   });
 
   it('結算結果在、操作紀錄寫明從哪天開始', async () => {
     show('/admin/trips/t1');
-    await screen.findByText('結算結果（與家人手機上看到的相同）');
+    await screen.findByText('結算（跟家人手機上看到的相同）');
     expect(screen.getByText(/還沒結算，家人看到的是即時試算/)).toBeInTheDocument();
-    expect(screen.getAllByText(/操作紀錄從 11\/5 08:00 開始，之前的沒有紀錄。/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/紀錄從 11\/5 08:00 開始，之前的沒有。/).length).toBeGreaterThan(0);
   });
 });
 
@@ -179,10 +192,9 @@ describe('結算與家人手機上一模一樣', () => {
   };
   const amountsInAdmin = async () => {
     const r = show('/admin/trips/t1');
-    await screen.findByText('誰給誰');
-    const sec = screen.getByText('誰給誰').parentElement!;
-    const got = [...sec.querySelectorAll('div')].map(d => d.textContent ?? '')
-      .filter(s => s.includes('→')).map(s => Number(s.replace(/.*\$/, '').replace(/[^\d]/g, '')))
+    const sec = await screen.findByRole('region', { name: '結算' });
+    const got = [...sec.querySelectorAll('.exprow')].filter(d => (d.textContent ?? '').includes('→'))
+      .map(d => Number(d.querySelector('.money')!.textContent!.replace(/[^\d]/g, '')))
       .sort((a, b) => a - b);
     r.unmount();
     return got;
@@ -225,60 +237,194 @@ describe('結算與家人手機上一模一樣', () => {
   });
 });
 
-describe('C 操作紀錄 / D 錯誤紀錄 / E 用人查', () => {
-  it('操作紀錄：誰、什麼時間、改前改後、哪一趟', async () => {
+describe('紀錄與人', () => {
+  it('誰改了什麼：誰、什麼時間、改前改後、哪一趟', async () => {
     st.audit = [{ id: 1, at: '2026-11-05T03:00:00Z', actor: 'u2', table_name: 'expenses', op: 'UPDATE',
       row_id: 'e1', trip_id: 't1', expense_id: 'e1',
       old_row: { title: '拉麵', twd_amount: 1000 }, new_row: { title: '拉麵', twd_amount: 1200 } }];
     show('/admin/log');
-    await screen.findByText('修改帳目');
+    await screen.findByText('小美本人 修改「拉麵」');
     const t = document.body.textContent!;
-    expect(t).toContain('11/5 11:00 · 小美本人 · ZZ 濟州島四寶團');
-    expect(t).toContain('台幣金額：1,000 → 1,200');
-    expect(t).toContain('操作紀錄從 11/5 08:00 開始');
+    expect(t).toContain('11/5 11:00 · 旅遊「ZZ 濟州島四寶團」');
+    expect(t).toContain('台幣金額：1,000 改成 1,200');
+    expect(t).toContain('紀錄從 11/5 08:00 開始');
   });
 
-  it('錯誤紀錄：時間、誰、哪個行程、哪個畫面、錯誤訊息', async () => {
+  it('改行程、按結算、刪整趟：各一則，看得懂', async () => {
+    const at = (m: number) => `2026-11-05T03:${String(m).padStart(2, '0')}:00Z`;
+    const base = { op: 'UPDATE', row_id: 't1', trip_id: 't1', expense_id: null, actor: 'u2', table_name: 'trips' };
+    st.audit = [
+      { ...base, id: 1, at: at(1), old_row: { name: 'ZZ 濟州島四寶團', end_date: '2026-03-17' }, new_row: { name: 'ZZ 濟州島四寶團', end_date: '2026-03-18' } },
+      { ...base, id: 2, at: at(20), table_name: 'settlements', row_id: 's1', op: 'UPDATE', old_row: { status: 'draft' }, new_row: { status: 'confirmed', created_by: 'u2' } },
+      { ...base, id: 3, at: at(20), old_row: { name: 'ZZ 濟州島四寶團', status: 'active' }, new_row: { name: 'ZZ 濟州島四寶團', status: 'settled' } },
+      { ...base, id: 4, at: at(40), row_id: 'gone', trip_id: 'gone', op: 'DELETE', old_row: { name: 'ZZ 測試用的' }, new_row: null },
+    ];
+    show('/admin/log');
+    await screen.findByText('小美本人 刪掉整趟「ZZ 測試用的」');
+    expect(screen.getByText('小美本人 按了結算「ZZ 濟州島四寶團」')).toBeInTheDocument();
+    expect(screen.getByText('小美本人 改行程「ZZ 濟州島四寶團」')).toBeInTheDocument();
+    expect(document.body.textContent).toContain('回程日：2026-03-17 改成 2026-03-18');
+    expect(document.querySelectorAll('.exprow')).toHaveLength(3);
+  });
+
+  it('出錯的：時間、誰、哪個行程、哪個畫面、錯誤訊息；離線的寫明什麼時候才送到', async () => {
     st.errors = [{ id: 1, at: '2026-11-05T03:10:00Z', occurred_at: '2026-11-05T03:00:00Z', user_id: 'u2',
       trip_id: 't1', screen: '記帳頁', path: '/trips/t1', kind: 'save', message: 'Failed to fetch',
       user_agent: 'x', app_version: 'abc' }];
-    show('/admin/errors');
+    const r = show('/admin/log?k=err');
     await screen.findByText('存檔失敗');
-    const t = document.body.textContent!;
-    expect(t).toContain('11/5 11:00 · 小美本人 · ZZ 濟州島四寶團 · 記帳頁');
-    expect(t).toContain('Failed to fetch');
-    expect(t).toContain('當時離線，11/5 11:10 才補送上來');
+    expect(document.body.textContent).toContain('小美本人 · 11/5 11:00 · 記帳頁 · 旅遊「ZZ 濟州島四寶團」');
+    r.unmount();
+    show('/admin/case/error/1');
+    await screen.findByText('Failed to fetch');
+    expect(document.body.textContent).toContain('當時離線，11/5 11:10 才送到');
   });
 
-  it('用人查：列出登入帳號（建了幾趟、記了幾筆、最後使用）→ 選一個看建立的行程＋最近 20 筆動作', async () => {
+  it('人：開了幾趟、記了幾筆、最後使用 → 點進去看開的行程＋最近動作', async () => {
     show('/admin/people');
-    await screen.findByText('登入帳號 2 個');
-    const rozi = screen.getByText('owner@example.test').closest('button')!;
-    expect(rozi.textContent).toContain('建了 2 趟 · 記了 11 筆');
-    const mei = screen.getByText('mei@example.test').closest('button')!;
-    expect(mei.textContent).toContain('建了 0 趟 · 記了 0 筆');
+    await screen.findByText('2 個人');
+    expect(screen.getByText('Rozi').closest('button')!.textContent).toContain('開了 2 趟 · 記了 11 筆');
+    expect(screen.getByText('小美本人').closest('button')!.textContent).toContain('開了 0 趟 · 記了 0 筆');
     fireEvent.click(screen.getByText('小美本人'));
-    await screen.findByText('建立的行程 0 趟');
-    expect(screen.getByText('這個帳號沒有建立過行程。')).toBeInTheDocument();
-    expect(screen.getByText('被綁為成員的行程 2 趟')).toBeInTheDocument();
+    await screen.findByText('沒有開過行程');
+    expect(screen.getByText('mei@example.test')).toBeInTheDocument();
+    expect(screen.getByText('別人開的，有這個人 · 2 趟')).toBeInTheDocument();
     await waitFor(() => expect(st.rpcCalls).toContainEqual(
       { fn: 'admin_audit', args: { p_trip: null, p_actor: 'u2', p_limit: 20 } }));
-    expect(screen.getByText('最近 20 筆動作')).toBeInTheDocument();
   });
 });
 
-describe('唯讀', () => {
-  it('把後台每一頁都走過、每個篩選都按過：沒有任何一次寫入，也沒有直接查資料表', async () => {
-    for (const route of ['/admin', '/admin/trips/t1', '/admin/log', '/admin/errors', '/admin/people/u2']) {
+describe('副卡和家用分開列', () => {
+  beforeEach(() => {
+    const s = snapshot();
+    st.snapshot = { ...s, trips: [{ ...TRIP_OK, owner_id: 'u2' }, cardBook, homeBook],
+      expenses: [mk({ id: 'ok1', trip_id: 't2', title: '便當', twd_amount: 400 }), ...cardExpenses(), ...homeExpenses()] };
+    st.extras = { cards: [{ id: 'card1', nickname: '小美的副卡', last4: '0000' }] };
+  });
+
+  it('行程列表剛好 1 趟，帳單與家用不在裡面', async () => {
+    show('/admin/trips');
+    await screen.findByText('全部 1 趟');
+    expect(document.querySelectorAll('button.exprow')).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/12 月帳單|12 月家用/);
+  });
+
+  it('點一個人：旅遊、副卡、家用各一區，名稱與金額看得到每一筆', async () => {
+    show('/admin/people/u2');
+    await screen.findByText('ZZ 沒問題的一趟');
+    expect(document.body.textContent).not.toMatch(/12 月帳單|12 月家用/);
+    fireEvent.click(screen.getByRole('tab', { name: '副卡' }));
+    const card = await screen.findByRole('region', { name: '12 月帳單' });
+    expect(screen.queryByRole('region', { name: '12 月家用' })).toBeNull();
+    expect([...card.querySelectorAll('.exprow')].map(r => [r.querySelector('.t')!.textContent, r.querySelector('.a')!.textContent]))
+      .toEqual([['超市', '$1,350'], ['高鐵', '$1,490']]);
+    expect(card.querySelector('.tot')!.textContent).toBe('這期刷了$2,840');
+    expect(card.textContent).toContain('小美的副卡 0000');
+    fireEvent.click(screen.getByRole('tab', { name: '家用' }));
+    const home = await screen.findByRole('region', { name: '12 月家用' });
+    expect(home.querySelector('.tot')!.textContent).toBe('實際付了$865');
+    expect(home.querySelectorAll('.exprow')).toHaveLength(1);
+    expect(screen.queryByText('ZZ 沒問題的一趟')).toBeNull();
+  });
+});
+
+describe('要處理的', () => {
+  it('1 則回報＋1 趟有問題＋1 筆錯誤＝3 件', async () => {
+    st.extras = { reports: [reportRow(), reportRow({ id: 'r9', message: '處理過的', handled_at: '2026-12-24T01:00:00Z' })] };
+    st.errors = [{ id: 1, at: '2026-11-05T03:00:00Z', occurred_at: null, user_id: 'u2', trip_id: null, screen: '記帳頁',
+      kind: 'save', message: 'x', app_version: 'a' }];
+    show('/admin');
+    await screen.findByText('我昨天記的鰻魚飯不見了，是不是我按錯？');
+    expect(document.querySelectorAll('button.exprow')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: '要處理的3' })).toBeInTheDocument();
+    expect(screen.queryByText('處理過的')).toBeNull();
+    fireEvent.click(screen.getByText('看處理好的 1 件'));
+    await screen.findByText('處理過的');
+  });
+
+  it('沒登入的人遇到的錯誤也列出來，寫幾次、不寫是誰', async () => {
+    (st.snapshot as { trips: unknown[] }).trips = [TRIP_OK];
+    st.guests = [guestRow()];
+    show('/admin');
+    await screen.findByText('畫面出錯');
+    expect(document.body.textContent).toContain('還沒登入的人 · 12/23 10:00 · 登入 · 3 次');
+    expect(screen.getByRole('button', { name: '要處理的1' })).toBeInTheDocument();
+  });
+
+  it('按「處理好了」：只送種類與編號，回到清單', async () => {
+    st.extras = { reports: [reportRow()] };
+    show('/admin/case/report/r1');
+    fireEvent.click(await screen.findByRole('button', { name: '處理好了' }));
+    await waitFor(() => expect(st.rpcCalls).toContainEqual(
+      { fn: 'admin_set_handled', args: { p_kind: 'report', p_id: 'r1', p_handled: true } }));
+    await screen.findByText('家人回報');
+  });
+
+  it('都沒有：說目前沒有要處理的', async () => {
+    (st.snapshot as { trips: unknown[] }).trips = [TRIP_OK];
+    show('/admin');
+    await screen.findByText('目前沒有要處理的');
+  });
+
+  it('資料庫還沒套新的變更：後台照常打開，只是沒有回報和刪掉的帳', async () => {
+    st.extras = 'missing';
+    show('/admin/trips/t1');
+    await screen.findByText('帳 · 10 筆');
+    expect(screen.queryByText(/^刪掉的/)).toBeNull();
+  });
+});
+
+describe('救回刪掉的帳', () => {
+  it('看得到誰什麼時候刪的；確認後只送編號；別的都不送', async () => {
+    st.extras = { deleted_expenses: [deletedExpense()] };
+    show('/admin/trips/t1');
+    await screen.findByText('刪掉的 · 1 筆');
+    expect(document.body.textContent).toContain('$3,360 · 小美本人在 12/23 21:40 刪掉');
+    fireEvent.click(screen.getByRole('button', { name: '救回鰻魚飯三人份' }));
+    const dlg = screen.getByRole('dialog');
+    expect(dlg.textContent).toContain('$3,360 會回到Rozi的「ZZ 濟州島四寶團」。');
+    expect(dlg.textContent).not.toContain('已經結算過');
+    expect(st.rpcCalls.some(c => c.fn === 'admin_restore_expense')).toBe(false);   // 還沒確認就不能送
+    fireEvent.click(within(dlg).getByRole('button', { name: '救回來' }));
+    await screen.findByText('救回來了');
+    expect(st.rpcCalls.filter(c => c.fn === 'admin_restore_expense'))
+      .toEqual([{ fn: 'admin_restore_expense', args: { p_expense: 'd1' } }]);
+    expect(supabaseWrites).toEqual([]);
+  });
+
+  it('已結算的行程：先警告', async () => {
+    (st.snapshot as { trips: unknown[] }).trips = [{ ...TRIP_BAD, status: 'settled' }];
+    st.extras = { deleted_expenses: [deletedExpense()] };
+    show('/admin/trips/t1');
+    fireEvent.click(await screen.findByRole('button', { name: '救回鰻魚飯三人份' }));
+    expect(screen.getByRole('dialog').textContent).toContain('這趟已經結算過，救回來之後誰給誰多少會變，記得跟大家說一聲。');
+  });
+
+  it.each([['error', '沒有救回來，等一下再按一次'], [0, '這筆已經在帳裡了']] as const)('資料庫回 %s：照實說', async (v, msg) => {
+    st.restore = v;
+    st.extras = { deleted_expenses: [deletedExpense()] };
+    show('/admin/trips/t1');
+    fireEvent.click(await screen.findByRole('button', { name: '救回鰻魚飯三人份' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '救回來' }));
+    await screen.findByText(msg);
+    expect(screen.queryByText('救回來了')).toBeNull();
+  });
+});
+
+describe('不能改內容', () => {
+  it('把後台每一頁都走過、每個篩選與分頁都按過：沒有任何一次寫入，也沒有直接查資料表', async () => {
+    st.extras = { deleted_expenses: [deletedExpense()], reports: [reportRow()] };
+    for (const route of ['/admin', '/admin/done', '/admin/case/report/r1', '/admin/trips', '/admin/trips/t1',
+                         '/admin/log', '/admin/log?k=err', '/admin/errors', '/admin/people', '/admin/people/u2']) {
       const r = show(route);
       await waitFor(() => expect(document.querySelector('[data-admin]')).not.toBeNull());
       await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
-      for (const b of [...document.querySelectorAll('button.chip')]) fireEvent.click(b);
+      for (const b of [...document.querySelectorAll('button.chip, [role=tab]')]) fireEvent.click(b);
       r.unmount();
     }
     expect(supabaseWrites).toEqual([]);
     expect(supabase.from).not.toHaveBeenCalled();
     expect(new Set(st.rpcCalls.map(c => c.fn)))
-      .toEqual(new Set(['admin_check', 'admin_snapshot', 'admin_audit', 'admin_errors']));
+      .toEqual(new Set(['admin_check', 'admin_snapshot', 'admin_audit', 'admin_errors', 'admin_extras', 'admin_guest_errors']));
   });
 });

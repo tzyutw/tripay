@@ -1,9 +1,13 @@
-/* 後台的資料層。只有讀取，沒有任何寫入。
+/* 後台的資料層。
+ *
+ * 寫入只有兩種，都是資料庫函式（migration 025／026）：
+ *   救回刪掉的帳（只收帳目 id，改不了內容）、標記「處理好了」。
+ * Rozi 2026-12-24：「只能救回刪掉的，不能改內容」——不要在這裡加別的寫入。
  *
  * 所有跨行程的資料都走資料庫的 `admin_*` 函式（migration 018）。
  * 那些函式第一行就檢查呼叫者是不是管理者，不是就拋 42501——
  * **前端藏不藏入口不影響安全**，這裡的 gate 只是讓非管理者不要看到空白頁。 */
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 import type { ConfirmedSettlement } from '@/lib/admin/settlementView';
@@ -45,7 +49,49 @@ export interface ErrorRow {
   message: string | null;
   user_agent: string | null;
   app_version: string | null;
+  handled_at?: string | null;
 }
+
+export type DeletedExpense = ExpenseWithSplits & {
+  deleted_by: string | null;
+  /** 刪掉之後才被移出行程的人：他們的份已經不在了，救回來也不會有 */
+  lost_members?: string[] | null;
+};
+
+export interface ReportRow {
+  id: string;
+  at: string;
+  occurred_at: string | null;
+  user_id: string;
+  trip_id: string | null;
+  screen: string | null;
+  message: string;
+  app_version: string | null;
+  handled_at: string | null;
+}
+
+/** 還沒登入的人遇到的錯誤。沒有「是誰」，只有畫面、訊息、幾次 */
+export interface GuestErrorRow {
+  id: number;
+  first_at: string;
+  last_at: string;
+  hits: number;
+  screen: string;
+  kind: 'save' | 'sync' | 'other';
+  message: string;
+  app_version: string;
+  handled_at: string | null;
+}
+
+export interface Extras {
+  deleted_expenses: DeletedExpense[];
+  cards: { id: string; nickname: string; last4: string | null }[];
+  reports: ReportRow[];
+  guests: GuestErrorRow[];
+}
+
+/** 資料庫還沒套 025／026 時，函式不存在——那不是壞掉，當作還沒有資料 */
+const isMissingFn = (e: { code?: string } | null) => e?.code === 'PGRST202' || e?.code === '42883';
 
 /** 這個帳號是不是管理者。函式不存在（migration 還沒套）或任何錯誤一律當「不是」。 */
 export function useIsAdmin() {
@@ -101,5 +147,59 @@ export function useErrors(enabled: boolean, f: { trip?: string | null; user?: st
     },
     enabled,
     staleTime: 30_000,
+  });
+}
+
+export function useExtras(enabled: boolean) {
+  return useQuery<Extras>({
+    queryKey: ['admin', 'extras'],
+    queryFn: async () => {
+      const [x, g] = await Promise.all([supabase.rpc('admin_extras'), supabase.rpc('admin_guest_errors')]);
+      if (x.error && !isMissingFn(x.error)) throw x.error;
+      if (g.error && !isMissingFn(g.error)) throw g.error;
+      const d = (x.data ?? {}) as Partial<Extras>;
+      return {
+        deleted_expenses: d.deleted_expenses ?? [], cards: d.cards ?? [], reports: d.reports ?? [],
+        guests: (g.data ?? []) as GuestErrorRow[],
+      };
+    },
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+/** 救回一筆。回傳實際救回幾筆（0＝這筆已經在帳裡了） */
+export function useRestore() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (expenseId: string) => {
+      const { data, error } = await supabase.rpc('admin_restore_expense', { p_expense: expenseId });
+      if (error) throw error;
+      if (data !== 0 && data !== 1) throw new Error('救回沒有回傳筆數，無法確認是否生效');
+      return data as 0 | 1;
+    },
+    onSuccess: () => {
+      for (const k of ['snapshot', 'extras', 'audit']) void qc.invalidateQueries({ queryKey: ['admin', k] });
+      /* 管理者自己的行程也可能剛被救回一筆，前台的快取要重抓 */
+      for (const k of ['expenses', 'trips']) void qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
+}
+
+export type CaseKind = 'report' | 'error' | 'guest';
+
+export function useSetHandled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { kind: CaseKind; id: string; handled: boolean }) => {
+      const { data, error } = v.kind === 'guest'
+        ? await supabase.rpc('admin_set_guest_handled', { p_id: Number(v.id), p_handled: v.handled })
+        : await supabase.rpc('admin_set_handled', { p_kind: v.kind, p_id: v.id, p_handled: v.handled });
+      if (error) throw error;
+      if (data !== 1) throw new Error('沒有標記成功（影響 0 筆）');
+    },
+    onSuccess: () => {
+      for (const k of ['extras', 'errors']) void qc.invalidateQueries({ queryKey: ['admin', k] });
+    },
   });
 }
