@@ -79,7 +79,4 @@ end $$;
 
 commit;
 
--- 回滾：
---   drop trigger link_member_person_ins on trip_members; drop trigger link_member_person_upd on trip_members;
---   drop function link_member_person(); drop function match_person(uuid, text, text, uuid, uuid);
---   已經連上的 person_id 留著不影響任何畫面與計算。
+-- 退回：supabase/rollback/022_024.sql

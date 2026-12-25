@@ -246,8 +246,4 @@ grant  execute on function public.confirm_settlement(uuid, uuid) to authenticate
 
 commit;
 
--- 回滾（先把前端退回舊版，新版存檔只走這裡）：
---   drop function save_expense(uuid, jsonb, jsonb, boolean, uuid, bigint, integer), delete_expense(uuid, uuid, bigint, integer),
---     restore_expense(uuid, uuid, bigint), apply_trip_rate(uuid, jsonb), expense_gate(uuid, boolean, uuid, bigint, integer), expense_done(uuid, uuid, bigint);
---   drop table expense_saves;
---   confirm_settlement 重跑 017 的後半段。
+-- 退回：supabase/rollback/022_024.sql
