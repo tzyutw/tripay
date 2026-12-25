@@ -1,5 +1,5 @@
 /* 回報問題：一段話，其餘（哪一趟、哪個畫面、版本）自動附上。
- * 版面與文案照後台原型。用在讀不到資料的畫面、整頁壞掉的畫面；設定頁之後接同一顆。 */
+ * 版面與文案照後台原型。用在讀不到資料的畫面、整頁壞掉的畫面；設定頁也是同一顆。 */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';

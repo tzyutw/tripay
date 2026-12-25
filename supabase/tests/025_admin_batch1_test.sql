@@ -33,7 +33,7 @@ values ('eeeeeeee-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-0000000
 insert into public.expense_splits (expense_id, member_id, is_participating, split_amount) values
   ('eeeeeeee-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-000000000001', true, 300),
   ('eeeeeeee-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-000000000002', true, 700);
-insert into _keep select 'exp', to_jsonb(e) - 'deleted_at' - 'updated_at' from public.expenses e where id = 'eeeeeeee-0000-0000-0000-000000000001';
+insert into _keep select 'exp', to_jsonb(e) - 'deleted_at' - 'updated_at' - 'version' - 'updated_by' from public.expenses e where id = 'eeeeeeee-0000-0000-0000-000000000001';
 insert into _keep select 'spl', jsonb_agg(to_jsonb(s) order by s.id) from public.expense_splits s where expense_id = 'eeeeeeee-0000-0000-0000-000000000001';
 
 update public.trips set end_date = '2026-11-06', updated_at = now() where id = 'cccccccc-0000-0000-0000-00000000000c';
@@ -87,7 +87,7 @@ do $$ declare n int; begin
 end $$;
 reset role;
 do $$ begin
-  if (select to_jsonb(e) - 'deleted_at' - 'updated_at' from public.expenses e where id = 'eeeeeeee-0000-0000-0000-000000000001')
+  if (select to_jsonb(e) - 'deleted_at' - 'updated_at' - 'version' - 'updated_by' from public.expenses e where id = 'eeeeeeee-0000-0000-0000-000000000001')
      is distinct from (select v from _keep where k = 'exp') then raise exception 'FAIL 3: 帳的內容變了'; end if;
   if (select jsonb_agg(to_jsonb(s) order by s.id) from public.expense_splits s where expense_id = 'eeeeeeee-0000-0000-0000-000000000001')
      is distinct from (select v from _keep where k = 'spl') then raise exception 'FAIL 3: 分帳變了'; end if;

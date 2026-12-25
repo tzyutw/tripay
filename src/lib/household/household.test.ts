@@ -3,9 +3,9 @@ import { describe, it, expect } from 'vitest';
 import { evaluate, press, pretty } from './calc';
 import { categoriesOf } from './categories';
 import {
-  billText, canWaive, invitable, mayDeleteEntry, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, monthList, monthSum,
+  billText, canWaive, invitable, mayDeleteEntry, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, maybeSame, monthList, monthSum,
   needsWho, netWith, openWith, recentTitles, settlementsWith, settlePlan, spaced, splitAmounts, toggleWho, withMode, withPayer,
-  type Draft,
+  type Draft, type Payer,
   duesWith, netAll, oldDuesWith, settledText, waitingWith,
 } from './ledger';
 import { applySettle } from './api';
@@ -225,6 +225,16 @@ describe('月份、類別、可能記過了', () => {
     expect(findDuplicate(1001, '2026-12-20', c())).toBeFalsy();
     expect(findDuplicate(1050, '2026-12-20', c({ foreign: true }))).toBeTruthy();
     expect(findDuplicate(1100, '2026-12-20', c({ foreign: true }))).toBeFalsy();
+  });
+  it('付的人確定不同就不拿來問；認不出來的照樣問；前面那筆不是，後面那筆還是問得到', () => {
+    const c = (what: string, payer?: Payer) => ({ date: '2026-12-20', twd: 1000, foreign: false, what, where: 'y', by: '', payer });
+    const me = { person: 'p-me', name: 'Rozi', me: true }, mei = { person: 'p-mei', name: '小美', me: false };
+    const names = (by: Payer, ...L: ReturnType<typeof c>[]) => maybeSame(by, L).map(x => x.what);
+    expect(names(me, c('我付的', me), c('小美付的', mei), c('不知道誰付的'))).toEqual(['我付的', '不知道誰付的']);
+    expect(names(mei, c('我付的', me), c('小美付的', mei), c('阿明付的', { person: 'p-ming', name: '阿明', me: false }))).toEqual(['小美付的']);
+    expect(names({ ...mei, person: null }, c('沒連通訊錄', { person: null, name: '美美', me: false })), '兩邊名字不同但對不出是誰').toEqual(['沒連通訊錄']);
+    expect(names(me, c('行程沒標哪位是自己', { person: null, name: '老婆' })), '不知道是不是我').toEqual(['行程沒標哪位是自己']);
+    expect(findDuplicate(1000, '2026-12-20', maybeSame(me, [c('小美付的', mei), c('我付的', me)]))?.what).toBe('我付的');
   });
 });
 

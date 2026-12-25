@@ -104,9 +104,16 @@ const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000)
 
 /** 前後 3 天的旅遊和副卡消費，開表單時先讀好；讀不到就不提醒，不擋存檔 */
 export const useNearby = (date: string, enabled: boolean) =>
-  useQuery<Candidate[]>({ queryKey: ['household-nearby', date], enabled, queryFn: () => nearbyExpenses(date) });
-async function nearbyExpenses(date: string): Promise<Candidate[]> {
-  return (await tripExpenses(shift(date, -3), shift(date, 3))).filter(e => e.twd_amount != null && !e.is_sponsor).map(toCandidate);
+  useQuery<Nearby>({ queryKey: ['household-nearby', date], enabled, queryFn: async () => {
+    /* 對不出誰是誰就照樣問，不能因此整個不提醒 */
+    const [rows, persons] = await Promise.all([tripExpenses(shift(date, -3), shift(date, 3)), householdPersons().catch(() => ({}))]);
+    return { list: rows.filter(e => e.twd_amount != null && !e.is_sponsor).map(toCandidate), persons };
+  } });
+/** persons：日常的家人（編號）是我通訊錄的誰 */
+interface Nearby { list: Candidate[]; persons: Record<string, string | null> }
+async function householdPersons(): Promise<Nearby['persons']> {
+  const [members, personOf] = await Promise.all([memberRows(), userId().then(personFinder)]);
+  return Object.fromEntries(members.map(m => [m.id, personOf(m)]));
 }
 const toCandidate = (e: ExpenseRow): Candidate => {
   const p = e.trips.trip_members.find(m => m.id === e.payer_member_id);
@@ -117,9 +124,11 @@ const toCandidate = (e: ExpenseRow): Candidate => {
 /* ── 旅遊、帳單那邊要比對日常是不是記過同一筆 ──
    不呼叫 ensure_household：只是比對，不能順手幫人開一本日常的帳 */
 type DailyRow = Pick<HEntry, 'id' | 'entry_date' | 'title' | 'amount' | 'payer_member_id'> & { household_shares: { member_id: string; amount: number }[] };
+const memberRows = () => readAll<HMember & { person_id: string | null }>((a, b) =>
+  supabase.from('household_members').select('id, name, emoji, user_id, sort_order, person_id').order('id').range(a, b));
 async function dailyRows(from?: string, to?: string): Promise<{ members: (HMember & { person_id: string | null })[]; entries: DailyRow[] }> {
   const [members, entries] = await Promise.all([
-    readAll<HMember & { person_id: string | null }>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order, person_id').order('id').range(a, b)),
+    memberRows(),
     readAll<DailyRow>((a, b) => {
       let q = supabase.from('household_entries').select('id, entry_date, title, amount, payer_member_id, household_shares(member_id, amount)').eq('kind', 'out');
       if (from && to) q = q.gte('entry_date', from).lte('entry_date', to);

@@ -9,7 +9,7 @@ import { localToday } from '@/lib/tripDays';
 import type { HEntry, Household, Kind } from '@/lib/household/types';
 import { categoriesOf, defaultOf, OTHER, type Category } from '@/lib/household/categories';
 import { evaluate, press, pretty, tokens } from '@/lib/household/calc';
-import { draftOf, draftScope, findDuplicate, hasFix, homeUrl, isOver, isSolo, mayDeleteEntry, needsWho, recentTitles, spaced, toggleWho, viewOf, withPayer, ymOf, type Candidate, type Draft, type View } from '@/lib/household/ledger';
+import { draftOf, draftScope, findDuplicate, hasFix, homeUrl, isOver, isSolo, mayDeleteEntry, maybeSame, needsWho, recentTitles, spaced, toggleWho, viewOf, withPayer, ymOf, type Candidate, type Draft, type View } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import { keepDraft, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
 import { codeOf, DUP_APART, DUP_SAME, DUP_T, dupText, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
@@ -144,8 +144,10 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     if (x.kind === 'out' && (needsWho(x, H.me) || isOver(x, H.me, amount))) { setSheetErr(true); setSheet(true); return; }
     const c = catOf(x), title = x.title.trim() || x.category || OTHER;
     if (!entry && !force && x.kind === 'out') {
-      const mine = H.entries.filter(e => e.kind === 'out' && e.id !== x.newId).map(e => ({ date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: memberOf(H, e.payer_member_id).name }));
-      const hit = findDuplicate(amount, x.date, [...(nearby.data ?? []), ...mine]);
+      const mine = H.entries.filter(e => e.kind === 'out' && e.id !== x.newId).map(e => ({ date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: memberOf(H, e.payer_member_id).name, payerId: e.payer_member_id }))
+        .filter(e => e.payerId === x.payer);   // 都在日常，誰付的一定分得出來
+      const by = { person: nearby.data?.persons[x.payer] ?? null, name: memberOf(H, x.payer).name, me: x.payer === H.me };
+      const hit = findDuplicate(amount, x.date, [...maybeSame(by, nearby.data?.list ?? []), ...mine]);
       if (hit) { setDup(hit); return; }
     }
     setDup(null); sent.current = true;

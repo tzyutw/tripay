@@ -11,7 +11,9 @@ import { supabase } from '@/lib/supabaseClient';
 import { readStoredSession } from '@/lib/storedSession';
 import { firstGrapheme } from '@/lib/format';
 import { Icon } from '@/components/Icon';
+import { ReportButton } from '@/components/ReportSheet';
 import { useIsAdmin } from '@/pages/admin/data';
+import { useTodoCount } from '@/pages/admin/todo';
 import type { User } from '@supabase/supabase-js';
 
 export default function SettingsPage() {
@@ -19,9 +21,9 @@ export default function SettingsPage() {
   const [showDialog, setShowDialog] = useState(false);
   const [loading, setLoading] = useState(false);
   /* 後台入口**只有管理者看得到**（資料庫 `admin_check()` 回 true 才渲染）。
-     其他人這裡什麼都不多——畫面與改動前逐字相同。
      安全不靠這裡：就算有人自己打 /admin，資料庫也不給資料。 */
-  const { data: isAdmin } = useIsAdmin();
+  const { data: isAdmin, isLoading: checking } = useIsAdmin();
+  const todo = useTodoCount();
 
   const { data: user } = useQuery<User | null>({
     queryKey: ['auth-user'],
@@ -80,7 +82,10 @@ export default function SettingsPage() {
 
       {/* S-07-6　登出是描邊、文字用中性色 --md——**不是 --dg**。
           登出可復原（再登入就好），不該跟「刪除行程」共用同一組危險語彙。 */}
-      <div style={{ margin: '16px 14px 0' }}>
+      <div style={{ margin: '16px 14px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* S-07-12　回報問題（照後台原型）：管理者自己不用回報，看到的是下面的後台入口。
+            還在確認是不是管理者就先不畫，免得閃一下；離線確認不了的照樣給按（送出會先記在手機） */}
+        {!checking && !isAdmin && <ReportButton className="btn gh" />}
         <button className="btn qt" style={{ color: 'var(--md)' }}
           onClick={() => setShowDialog(true)}>登出</button>
       </div>
@@ -88,7 +93,8 @@ export default function SettingsPage() {
       {isAdmin && (
         <div style={{ margin: '10px 14px 0' }}>
           <button className="btn qt" style={{ color: 'var(--md)' }}
-            onClick={() => navigate('/admin')}>後台（只有你看得到）</button>
+            onClick={() => navigate('/admin')}>後台（只有你看得到）
+            {todo > 0 && <span className="tododot" role="img" aria-label={`有 ${todo} 件要處理`} />}</button>
         </div>
       )}
 

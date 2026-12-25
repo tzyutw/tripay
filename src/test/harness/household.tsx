@@ -6,6 +6,7 @@
  *   ?who=ask               推不出哪一位是自己：開日常之前先問
  *   ?as=mei                換成小美的角度　　?joined=0　小美還沒加入
  *   ?route=/daily-invite/demo&inv=ok|move|joined|self|busy|bad|late|anon   點開邀請連結
+ *   ?paidby=mei  旅遊那幾筆是小美付的
  *   ?fail=read|write|slow|changed|nearby   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到
  * 樁照 030_household.sql 的規則擋，規則本身由 supabase/tests/030_household_test.sql 驗。 */
 import { createRoot } from 'react-dom/client';
@@ -76,7 +77,7 @@ const paidBy: Record<string, { d: TripDue; repaid: number; waived: number }[]> =
 const trip = { id: 't1', owner_id: 'u-me', name: '宜蘭兩天一夜', kind: 'trip', currency: 'TWD', start_date: ago(10), end_date: ago(9), owner_member_id: 'tm1', cash_rate_twd: null, cash_rate_foreign: null,
   settlement_mode: 'direct', hub_member_id: null, trip_members: [{ id: 'tm1', name: 'Rozi', emoji: '🐵', sort_order: 0 }, { id: 'tm2', name: '小美', emoji: '🐱', sort_order: 1 }] };
 const tripExpense = (id: string, date: string, title: string, twd: number, foreign: number | null = null) => ({ id, trip_id: 't1', trips: trip, title, expense_date: date, twd_amount: twd, foreign_amount: foreign,
-  payer_member_id: 'tm1', expense_type: 'shared', individual_member_id: null, is_sponsor: false, settled_on_spot: false, split_fill_currency: 'TWD', category_emoji: '🍜', created_at: `${date}T00:00:00Z`, deleted_at: null,
+  payer_member_id: Q.get('paidby') === 'mei' ? 'tm2' : 'tm1', expense_type: 'shared', individual_member_id: null, is_sponsor: false, settled_on_spot: false, split_fill_currency: 'TWD', category_emoji: '🍜', created_at: `${date}T00:00:00Z`, deleted_at: null,
   expense_splits: ['tm1', 'tm2'].map(m => ({ member_id: m, is_participating: true, split_amount: null, split_amount_foreign: null })) });
 const trips = Q.get('data') === 'empty' || as === 'mei' ? [] : [tripExpense('x1', ago(10), '礁溪溫泉', 2300), tripExpense('x2', ago(9), '蔥油餅', 200), tripExpense('x3', ago(1), '拉麵', 1000, 4600)];
 

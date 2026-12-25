@@ -346,6 +346,8 @@ export interface Payer { person: string | null; name: string; me?: boolean }
 export const surelyDifferent = (a: Payer, b: Payer) =>
   a.me && b.me ? false : a.me !== undefined && b.me !== undefined && a.me !== b.me ? true : Boolean(a.person && b.person && a.person !== b.person);
 export interface Candidate { id?: string; payer?: Payer; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
+/** 確定是別人付的就不是同一筆，不拿來問：兩邊各算各的才對，選了「不用再記」反而少算 */
+export const maybeSame = (by: Payer, L: Candidate[]) => L.filter(c => !(c.payer && surelyDifferent(by, c.payer)));
 const DAY = 86_400_000;
 /** 前後 3 天內、金額相同就問一次。國外的台幣各家匯率不同，差 8% 以內也問。 */
 export function findDuplicate(amount: number, date: string, L: Candidate[]): Candidate | undefined {

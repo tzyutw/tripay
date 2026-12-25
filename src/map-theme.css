@@ -342,6 +342,8 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 /* S-12 從 Gmail 找：小標籤跟箭頭不被長地址擠掉 */
 .gmailrows .rowb > .pill, .gmailrows .rowb > .ic { flex: none }
 /* ── 回報問題的輸入框 ── */
+/* 設定頁「後台」旁的紅點：有要處理的 */
+.tododot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--out); margin-left: 6px; vertical-align: middle }
 .reporttext { display: block; width: 100%; min-height: 104px; padding: 10px 14px; border: 1.5px solid var(--fl); border-radius: var(--r-base);
   background: #fff; color: var(--ink); font-size: var(--fs-input); line-height: 1.5; resize: none; outline: none }
 .reporttext:focus { border-color: var(--w) }
