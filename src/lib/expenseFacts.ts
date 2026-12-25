@@ -15,6 +15,16 @@ export interface FactsCtx {
 }
 export type Facts = Map<string, string>;
 
+/** 成員編號 → 名字。同名的後面加表情，表情也一樣就加第幾位：不然付款人換成同名的另一位會看起來沒有變 */
+export function nameOfMember(members: { id: string; name: string; emoji?: string | null }[]): (id: string) => string {
+  const out = new Map(members.map((m, i) => {
+    const twins = members.filter(x => x.name === m.name);
+    if (twins.length < 2) return [m.id, m.name] as const;
+    return [m.id, `${m.name}（${m.emoji && twins.filter(x => x.emoji === m.emoji).length === 1 ? m.emoji : `第 ${i + 1} 位`}）`] as const;
+  }));
+  return id => out.get(id) ?? '移除的成員';
+}
+
 const NONE = '還沒填';
 const n = (v: unknown): number | null => (v == null || v === '' ? null : Number(v));
 const day = (v: unknown) => { const [, m, d] = String(v ?? '').split('-'); return d ? `${+m}/${+d.slice(0, 2)}` : NONE; };

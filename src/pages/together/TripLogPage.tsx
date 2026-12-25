@@ -11,6 +11,7 @@ import { guardedWrite, isOffline, MSG_READ_FAIL_EXP_T, MSG_RESTORE_FAIL, MSG_SAV
 import { supabase } from '@/lib/supabaseClient';
 import { fetchChanges, isLocked, useRole } from '@/lib/together';
 import { describeChanges, whenText, type LogEntry } from '@/lib/tripLog';
+import { nameOfMember } from '@/lib/expenseFacts';
 import Bar from '@/pages/cards/Bar';
 import type { TripWithMembers } from '@/types/database';
 
@@ -43,7 +44,7 @@ export default function TripLogPage() {
   const entries = useMemo(() => {
     const pages = log.data?.pages ?? [], rows = pages.flatMap(p => p?.rows ?? []);
     return describeChanges(rows, pages[0]?.gone ?? [], {
-      members: members.map(m => m.id), currency: trip.data?.currency ?? 'TWD', name: x => members.find(m => m.id === x)?.name ?? '移除的成員',
+      members: members.map(m => m.id), currency: trip.data?.currency ?? 'TWD', name: nameOfMember(members),
     }, x => (qc.getQueryData<{ id: string; title: string }[]>(['expenses', id]) ?? []).find(e => e.id === x)?.title ?? null);
   }, [log.data, members, trip.data, qc, id]);
 

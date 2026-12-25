@@ -1,7 +1,7 @@
 /* 最近的變動、改到同一筆：把資料庫的列翻成人話 */
 import { describe, expect, it } from 'vitest';
 import { describeChanges, whenText } from './tripLog';
-import { amountOf, diffFacts, facts, type FactsCtx, type Row } from './expenseFacts';
+import { amountOf, diffFacts, facts, nameOfMember, type FactsCtx, type Row } from './expenseFacts';
 import type { AuditRow } from './admin/audit';
 
 const NAMES: Record<string, string> = { a: 'Rozi', b: '小美', c: '丁丁' };
@@ -23,6 +23,14 @@ describe('比兩份差在哪裡', () => {
   it('排的順序不同不算改', () => expect(d({}, {}, sp(['a', 'b']), sp(['b', 'a']))).toEqual([]));
   it('各付各的只列金額不同的人', () => expect(d({ expense_type: 'individual' }, { expense_type: 'individual' }, sp(['a', 'b'], [100, 200]), sp(['a', 'b'], [100, 250]))).toEqual([{ field: '小美', a: '$ 200', b: '$ 250' }]));
   it('舊帳的付款代號跟名稱是同一件事', () => expect(d({ payment_method: 'credit_card' }, { payment_method: 'credit_card', payment_label: 'credit_card' })).toEqual([]));
+  it('同名的兩個人：付款人、各付各的金額換了都要看得出來', () => {
+    const name = nameOfMember([{ id: 'a', name: '小美', emoji: '🐱' }, { id: 'b', name: '小美', emoji: '🐶' }, { id: 'c', name: '丁丁' }]);
+    expect([name('a'), name('b'), name('c'), name('x')]).toEqual(['小美（🐱）', '小美（🐶）', '丁丁', '移除的成員']);
+    const f = (r: Row, amt: number[]) => facts({ ...base, expense_type: 'individual', ...r }, sp(['a', 'b'], amt), { ...ctx, name });
+    expect(diffFacts(f({}, [200, 300]), f({ payer_member_id: 'b' }, [50, 300])).map(d => d.field)).toEqual(['付錢', '小美（🐱）']);
+    const same = nameOfMember([{ id: 'a', name: '小美' }, { id: 'b', name: '小美' }]);
+    expect(same('a')).not.toBe(same('b'));
+  });
   it('沒填跟 0 不一樣', () => expect(d({ twd_amount: null }, { twd_amount: 0 })).toEqual([{ field: '台幣', a: '還沒填', b: '$ 0' }]));
   it('只有外幣就寫外幣', () => expect(amountOf({ ...base, twd_amount: null, foreign_amount: 12000 }, 'KRW')).toBe('₩ 12,000'));
 });
