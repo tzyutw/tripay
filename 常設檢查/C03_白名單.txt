@@ -91,3 +91,6 @@ src/lib/deepLink.ts
 src/lib/deepLink.test.ts
 supabase/rollback/020_032.sql
 supabase/tests/套用與退回.sh
+# ── 多人一起記第二批（2026-12-25，單 5～12）──
+supabase/migrations/04[0-9]_*.sql
+supabase/tests/040*
