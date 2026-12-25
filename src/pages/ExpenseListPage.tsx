@@ -10,7 +10,9 @@ import TripCover from '@/components/map/TripCover';
 import { gap, money } from '@/lib/format';
 import { tripSummary, tripRate } from '@/lib/summary';
 import { settleText } from '@/lib/settleText';
-import type { FrozenItem } from '@/lib/settlementView';
+import { settlementsOf } from '@/lib/settlements';
+import { buysOf, viewerOf } from '@/lib/proxyView';
+import { ProxyDues, ProxyTodos } from '@/components/ProxyNotes';
 import { useToast } from '@/contexts/ToastContext';
 import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_ARCHIVED_TAP_BILL, MSG_DELETE_FAIL,
          MSG_READ_FAIL_EXP_T, guardedWrite,
@@ -48,22 +50,7 @@ function ShareSheet({
   onClose: () => void;
   onToast: (msg: string) => void;
 }) {
-  const { data: settlement } = useQuery({
-    queryKey: ['settlement', trip.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('settlements')
-        .select('*, settlement_items(*)')
-        .eq('trip_id', trip.id)
-        .eq('status', 'confirmed')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw error;
-      return data as { settlement_items: FrozenItem[] } | null;
-    },
-    staleTime: 30_000,
-  });
+  const { data: settlements } = useQuery({ ...settlementsOf(trip.id), staleTime: 30_000 });
 
   // linkTo 會帶上 BASE_URL（production 是 '/tripay/'、dev 是 '/'）。
   // 原本漏掉它，複製出去的連結變成 tzyutw.github.io/share/… 少了 /tripay，開起來是空白頁。
@@ -71,11 +58,11 @@ function ShareSheet({
 
   function copySummary() {
     /* 已結算卻拿不到那次結算，跟還沒讀到一樣：寧可不給，也不給錯的金額 */
-    if (!expenses || settlement === undefined || (trip.status === 'settled' && !settlement)) {
+    if (!expenses || settlements === undefined || (trip.status === 'settled' && !settlements.length)) {
       onToast(MSG_READ_FAIL_EXP_T);
       return;
     }
-    const text = settleText({ ...trip, trip_members: members }, expenses, settlement?.settlement_items);
+    const text = settleText({ ...trip, trip_members: members }, expenses, settlements);
     navigator.clipboard.writeText(text).then(() => {
       onToast('已複製 ✓');
       onClose();
@@ -300,6 +287,9 @@ export default function ExpenseListPage() {
     () => trip ? tripSummary(trip, expenses, display, { onlyShared }) : null,
     [trip, expenses, display, onlyShared],
   );
+  const me = trip ? (role.mate ? role.me : trip.owner_member_id) : null;
+  const buys = useMemo(() => trip ? Object.fromEntries(expenses.map(e => [e.id, buysOf(e, trip, viewerOf(trip, me))])) : {}, [trip, expenses, me]);
+  if (S) S.buys = buys;
 
   // ── Loading ───────────────────────────────────────────────────────────────────
   if (tripLoading) {
@@ -603,6 +593,9 @@ export default function ExpenseListPage() {
               </p>
             </div>
           )}
+
+          {!bill && !isArchived && <ProxyTodos trip={trip} expenses={expenses} me={me} onEdit={openEdit} />}
+          {!bill && <ProxyDues tripId={trip.id} />}
 
           {/* 🔴 實作-Z-3　「只看共同的帳」搬進清單標頭那一行的右邊
               （Rozi：「按鈕有點太大了，長得太明顯」）。字級與左邊的標頭同一級、

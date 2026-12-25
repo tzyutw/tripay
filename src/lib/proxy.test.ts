@@ -15,7 +15,7 @@ const exp = (items: ExpenseProxyItem[] | undefined, o: Partial<ExpenseWithSplits
   expense_splits: on.map(m => ({ member_id: m, is_participating: true, split_amount: null, split_amount_foreign: null, split_pending: false })), expense_proxy_items: items, ...o }) as unknown as ExpenseWithSplits;
 /** 兩邊各算一次，比過一樣才回傳 */
 function both(list: ExpenseWithSplits[], past: PastSettlement[] = []) {
-  const S = tripSummary(trip, list, 'active'), F = settleTrip(S, list, trip, past);
+  const S = tripSummary(trip, list, 'active'), F = settleTrip(S, list, trip, { past });
   const B = runSettlement(trip.trip_members, list.filter(e => e.twd_amount != null).map(e => ({ ...e, twd_amount: e.twd_amount!, proxies: e.expense_proxy_items })) as never,
     list.flatMap(e => e.expense_splits.map(s => ({ ...s, expense_id: e.id }))) as never, F.paid);
   const fmt = (t: { from: string; to: string; amount: number }) => `${t.from}→${t.to} ${t.amount}`;

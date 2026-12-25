@@ -368,3 +368,18 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .pxadd { display: flex; gap: 10px; align-items: center; margin-top: 12px }
 .pxadd input { flex: 1; min-width: 0; height: 44px }
 .pxadd .btn { flex: none; width: auto }
+
+/* 行程頁、結算上的代購 */
+.totnote { padding: 2px 14px 0; text-align: right; font-size: var(--fs-sub); color: var(--gr) }
+.pxtodo .unsettled { min-height: 44px; text-align: left }
+.pxtodo .unsettled .say { display: inline; min-width: 0; overflow-wrap: anywhere }
+.pxtodo .clearbtn { margin: 0 14px 6px; min-height: 44px; max-width: calc(100% - 28px); overflow-wrap: anywhere }
+.owerow { display: flex; align-items: center; gap: 8px; width: calc(100% - 28px); margin: 10px 14px 0; padding: 8px 0; min-height: 48px; border-top: 1px solid var(--ln); text-align: left; color: var(--md) }
+.owerow .mid { flex: 1; min-width: 0; font-size: var(--fs-sub); line-height: 20px }
+.owerow b { display: block; font-size: var(--fs-body); font-weight: 500; color: var(--ink2) }
+.owerow .mid > span { color: var(--gr) }
+.billtx { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.7; user-select: text; -webkit-user-select: text; max-height: 50vh; overflow-y: auto; text-align: left }
+.pxline { margin: 8px 14px 0; font-size: var(--fs-sub); line-height: 20px; color: var(--gr); display: flex; flex-wrap: wrap; gap: 0 10px }
+.pxline b { font-weight: 500; color: var(--md) }
+p.pxline { display: block }
+.paidline { justify-content: space-between; font-size: var(--fs-body); color: var(--md) }

@@ -2,17 +2,18 @@
  * 誰給誰多少走 `settlementView()`，與分享頁、結算頁同一套；這裡只負責寫成文字。
  * 貼出去就會有人照著轉帳，所以不是最後數字的時候一定要寫明。 */
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
-import { settlementView } from './settlementView';
-import type { FrozenItem } from './settlementView';
+import { pastFor, settlementView } from './settlementView';
+import type { SettlementWithItems } from './settlements';
 import { calc, settleTrip, tripSummary } from './summary';
 import { deriveDisplayStatus } from './deriveStatus';
 import { money } from './format';
 import { MSG_EVEN, MSG_SETTLE_CHANGED } from './messages';
 
 export function settleText(
-  trip: TripWithMembers, expenses: ExpenseWithSplits[], items: FrozenItem[] | null | undefined,
+  trip: TripWithMembers, expenses: ExpenseWithSplits[], done: Pick<SettlementWithItems, 'created_at' | 'carries' | 'settlement_items'>[] | null | undefined,
 ): string {
-  const live = settleTrip(tripSummary(trip, expenses, deriveDisplayStatus(trip)), expenses, trip);
+  const items = done?.[0]?.settlement_items;
+  const live = settleTrip(tripSummary(trip, expenses, deriveDisplayStatus(trip)), expenses, trip, pastFor(trip.status, done ?? []));
   const v = settlementView(trip.status, items, live, trip.trip_members.map(m => m.id));
   const who = (id: string) => {
     const m = trip.trip_members.find(x => x.id === id);

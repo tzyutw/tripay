@@ -9,7 +9,7 @@
  * 兩者本來就分開：這裡要畫出「還沒填完」的樣子，引擎只認填完的。
  */
 import type { Trip, TripMember, ExpenseWithSplits } from '@/types/database';
-import { splitProxies, carriedPaid, type PastSettlement, type Paid, type ProxySplit } from '@/lib/proxy';
+import { splitProxies, carriedPaid, paidBefore, type PastSettlement, type Paid, type ProxySplit } from '@/lib/proxy';
 import type { ExpenseProxyItem } from '@/types/database';
 import type { SharedExpense, SharedCalc, SharedSummary, SharedTrip, SelfPaidBucket } from '@/components/shared/types';
 
@@ -369,7 +369,7 @@ export function settleTrip(
   expenses: ExpenseWithSplits[],
   trip: Trip & { trip_members: TripMember[] },
   /** 之前確認過的結算。有代購的行程，已經付清的這次不再要一次（跟結算引擎同一支 `carriedPaid`） */
-  past: PastSettlement[] = [],
+  { past, carry }: { past: PastSettlement[]; /** 不給就照有沒有代購決定 */ carry?: boolean } = { past: [] },
 ): { net: Record<string, number>; tx: Tx[]; paid: Paid[] } {
   const members = [...trip.trip_members].sort((a, b) => a.sort_order - b.sort_order);
   const net: Record<string, number> = {};
@@ -382,7 +382,7 @@ export function settleTrip(
     for (const d of c.debts) { net[d.from] -= d.amount; net[d.to] += d.amount; }
   }
 
-  const paid = carriedPaid(expenses.some(e => e.expense_proxy_items?.length), past);
+  const paid = carry === false ? [] : carry ? paidBefore(past) : carriedPaid(expenses.some(e => e.expense_proxy_items?.length), past);
   for (const p of paid) if (p.from in net && p.to in net) { net[p.from] += p.amount; net[p.to] -= p.amount; }
 
   const tx: Tx[] = [];
