@@ -346,7 +346,7 @@ describe('日常', () => {
     expect(nov.querySelector('.tot')!.textContent).toBe('實際付了$1,570');
     expect(nov.textContent).toContain('先幫忙付：外婆 $640');
     expect(nov.textContent).toContain('Rozi $930（還了 $930）');
-    expect(nov.textContent, '結清不是有人改內容').not.toContain('改過');
+    expect(nov.textContent, '結清不是有人改內容').not.toContain('最後動過');
   });
   it('只列跟這個人有關的：別人自己的帳要點那個人才看得到', async () => {
     await open(); expect(document.body.textContent).not.toContain('Rozi 自己的書');

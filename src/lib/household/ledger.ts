@@ -342,10 +342,13 @@ export function recentTitles(entries: HEntry[], d: Draft): HEntry[] {
 
 /** 誰付的：我的通訊錄編號（連得到才有）、名字、是不是登入的人（不知道就不填） */
 export interface Payer { person: string | null; name: string; me?: boolean }
-/** 確定是兩個不同的人。只有名字不一樣不算：同一個人在兩邊的名字可能不同 */
-export const surelyDifferent = (a: Payer, b: Payer) =>
-  a.me && b.me ? false : a.me !== undefined && b.me !== undefined && a.me !== b.me ? true : Boolean(a.person && b.person && a.person !== b.person);
-export interface Candidate { id?: string; payer?: Payer; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
+/** 確定是兩個不同的人。只有名字不一樣不算：同一個人在兩邊的名字可能不同。
+    同一個通訊錄編號、或名字一樣，就不敢說是不同人：通訊錄可能有兩個小美，舊帳單的「哪位是你」也可能標錯。漏問會要兩次錢，多問只是多按一下 */
+export const surelyDifferent = (a: Payer, b: Payer) => {
+  if (a.person && a.person === b.person || a.name.trim() === b.name.trim()) return false;
+  if (a.me && b.me) return false;
+  return a.me !== undefined && b.me !== undefined && a.me !== b.me || Boolean(a.person && b.person);
+};
 /** 確定是別人付的就不是同一筆，不拿來問：兩邊各算各的才對，選了「不用再記」反而少算 */
 export const maybeSame = (by: Payer, L: Candidate[]) => L.filter(c => !(c.payer && surelyDifferent(by, c.payer)));
 const DAY = 86_400_000;
