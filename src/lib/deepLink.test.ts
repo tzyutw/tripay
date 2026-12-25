@@ -10,7 +10,7 @@ it('正式版的連結長相不變', () => {
   expect(linkTo('card-invite/abc', 'openExternalBrowser=1', PROD)).toBe(`${window.location.origin}/tripay/card-invite/abc?openExternalBrowser=1`);
 });
 
-it.each(['share/8f2c-11', 'card-invite/abc123', 'daily-invite/abc123'])('測試版的連結開的是首頁，打開後到得了 %s', path => {
+it.each(['share/8f2c-11', 'card-invite/abc123', 'daily-invite/abc123', 'join/abc-123_x'])('測試版的連結開的是首頁，打開後到得了 %s', path => {
   const u = new URL(linkTo(path, 'openExternalBrowser=1', BETA));
   expect(u.pathname).toBe(BETA);
   expect(u.searchParams.get('openExternalBrowser')).toBe('1');   // LINE 要在最外層看到
