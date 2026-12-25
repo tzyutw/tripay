@@ -63,3 +63,40 @@ export function demoExpenses(): ExpenseWithSplits[] {
     mk({ title: '爸爸贊助', twd_amount: 50000, payer_member_id: M[0], is_sponsor: true }),
   ];
 }
+
+/* ── 副卡帳單與家用：確認它們不會混進行程列表 ──
+   家用的種類名稱還沒定（資料庫還沒有），這裡用一個「不認得的種類」代表。 */
+const solo = (tripId: string) => [{ ...members[1], id: `${tripId}-m`, trip_id: tripId }];
+const book = (id: string, name: string, kind: string, o: Record<string, unknown> = {}) => ({
+  ...baseTrip, id, name, kind, owner_id: 'u2', currency: 'TWD', owner_member_id: `${id}-m`,
+  start_date: '2026-12-01', end_date: '2026-12-31', trip_members: solo(id),
+  last_activity_at: '2026-12-20T00:00:00Z', deleted_expense_count: 0, recent_error_count: 0, ...o,
+});
+export const cardBook = book('c1', '12 月帳單', 'statement', { card_id: 'card1' });
+export const homeBook = book('h1', '12 月家用', 'household');
+export const cardExpenses = () => [
+  mk({ id: 'ce1', trip_id: 'c1', title: '超市', twd_amount: 1350, expense_date: '2026-12-18', payer_member_id: 'c1-m',
+       parts: ['c1-m'], created_by: 'u2', payment_method: 'credit_card', card_id: 'card1' }),
+  mk({ id: 'ce2', trip_id: 'c1', title: '高鐵', twd_amount: 1490, expense_date: '2026-12-15', payer_member_id: 'c1-m',
+       parts: ['c1-m'], created_by: 'u2', payment_method: 'credit_card', card_id: 'card1' }),
+];
+export const homeExpenses = () => [
+  mk({ id: 'he1', trip_id: 'h1', title: '買菜', twd_amount: 865, expense_date: '2026-12-20', payer_member_id: 'h1-m',
+       parts: ['h1-m'], created_by: 'u2' }),
+];
+
+/** 刪掉的一筆：u2 刪的，三個人分 */
+export const deletedExpense = (o: Record<string, unknown> = {}) => ({
+  ...mk({ id: 'd1', title: '鰻魚飯三人份', category_emoji: '🍣', twd_amount: 3360, expense_date: '2026-03-15',
+          payer_member_id: M[1], parts: [M[0], M[1], M[2]], deleted_at: '2026-12-23T13:40:00Z', ...o }),
+  deleted_by: 'u2' as string | null,
+});
+
+export const reportRow = (o: Record<string, unknown> = {}) => ({
+  id: 'r1', at: '2026-12-24T00:55:00Z', occurred_at: '2026-12-24T00:55:00Z', user_id: 'u2', trip_id: 't1',
+  screen: '記帳頁', message: '我昨天記的鰻魚飯不見了，是不是我按錯？', app_version: 'abc1234', handled_at: null, ...o,
+});
+export const guestRow = (o: Record<string, unknown> = {}) => ({
+  id: 1, first_at: '2026-12-23T01:00:00Z', last_at: '2026-12-23T02:00:00Z', hits: 3, screen: '登入',
+  kind: 'other', message: '登不進去：access_denied', app_version: 'abc1234', handled_at: null, ...o,
+});

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { bootAuthError } from '@/lib/authError';
+import { logClientError } from '@/lib/errorLog';
 import type { AuthError } from '@/lib/authError';
 import HomeMap from '@/components/map/HomeMap';
 import { inLine, externalLoginUrl } from '@/lib/inAppBrowser';
@@ -37,6 +38,11 @@ export default function LoginPage({ tag, external }: { /** 在 LINE 裡要改用
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  /* 登不進去的人還沒有身分，後台原本完全看不到。只記原因，不記是誰。 */
+  useEffect(() => {
+    if (authErr) logClientError('other', `登不進去：${authErr.code} ${authErr.description ?? ''}`.trim());
+  }, [authErr]);
 
   async function handleGoogleLogin() {
     const { error } = await supabase.auth.signInWithOAuth({

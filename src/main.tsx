@@ -5,6 +5,7 @@ import App from './App';
 import { installUpdater, installChunkRecovery } from '@/lib/swUpdate';
 import { installErrorLogFlush } from '@/lib/errorLog';
 import { openLinkedPage } from '@/lib/deepLink';
+import { installReportFlush } from '@/lib/report';
 import './index.css';
 import './map-theme.css';
 
@@ -15,6 +16,8 @@ installUpdater(registerSW);
 installChunkRecovery(window as never);
 /* 後台-D　補送上次離線時沒送出的錯誤紀錄。永不拋錯。 */
 installErrorLogFlush();
+/* 後台第一批　補送上次離線時沒送出的回報。永不拋錯。 */
+installReportFlush();
 
 /* 測試版的分享與邀請連結：換到要去的那一頁，要在路由讀網址之前 */
 openLinkedPage();
