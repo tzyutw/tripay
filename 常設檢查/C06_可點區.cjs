@@ -3,7 +3,7 @@
  * Rozi：「按『換個方向』沒有反應」——功能正常，但按鈕只有 52×19，手指按不到。
  *
  * 掃哪些畫面：SCAN 全部狀態，寬 390（`C6_WIDTH` 可覆寫）
- *   ＊ 有 sheet／遮罩蓋在上面時（`body > .fixed.inset-0`），只量最上層那一片裡的元素——
+ *   ＊ 有 sheet／遮罩蓋在上面時（`body > .fixed.inset-0`，或日常那套的 `.veil` 外層），只量最上層那一片裡的元素——
  *     底下被蓋住的本來就不該點得到，會另外列出「被蓋住 N 個」
  * 掃哪些元素：button、a、input、select、textarea、[role=button]
  *   （排除 display:none／visibility:hidden／opacity 0／寬高 0／type=hidden，排除的數量會印出來）
@@ -25,7 +25,8 @@ const H = require('./lib/harness.cjs');
 const MEASURE = () => {
   const SEL = 'button,a,input,select,textarea,[role=button]';
   /* 確認框開著時（有的畫在 sheet 裡面），底下那片本來就該被蓋住，只量確認框裡的 */
-  const top = [...document.querySelectorAll('.dlgwrap')].filter(e => e.getClientRects().length).pop() ?? [...document.querySelectorAll('body > .fixed.inset-0')].pop();
+  const top = [...document.querySelectorAll('.dlgwrap')].filter(e => e.getClientRects().length).pop() ?? [...document.querySelectorAll('body > .fixed.inset-0')].pop()
+    ?? [...document.querySelectorAll('.veil')].filter(e => e.getClientRects().length).pop()?.parentElement;  // 日常、還沒結的帳那套彈窗
   const root = top || document.body;
   const all = [...document.querySelectorAll(SEL)];
   const covered = top ? all.filter(e => !top.contains(e)).length : 0;
