@@ -77,6 +77,7 @@ run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, buyer_m
 ok('甲把「誰幫的」改成自己：還是看不到名字，小美還看得到', [names(A), names(B), raw(A).length], ['0', '1', 0]);
 run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined }]));
 ok('改回來，名字還在', [names(B), dues(B)], ['1', [['阿姨👨‍👩‍👧', 630]]]);
+ok('拿名單一個一個猜：猜中、猜錯回的都一樣', [AUNT, UNCLE].map(g => err(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: g }]))), ['proxy_person', 'proxy_person']);
 run(A, `update trips set owner_member_id='${m2}' where id='${T}' returning id`);
 ok('開行程的人把「我是誰」改成小美：還是看不到名字、也收不到小美的錢', [names(A), raw(A).length, dues(B)], ['0', 0, [['阿姨👨‍👩‍👧', 630]]]);
 run(A, `update trips set owner_member_id='${m1}' where id='${T}' returning id`);
@@ -86,7 +87,8 @@ run(A, `update trips set owner_member_id='${m2}' where id='${T}' returning id`);
 ok('小美移出、開行程的人頂上去：也看不到', [names(A), raw(A).length], ['0', 0]);
 sql(`update trip_members set user_id='${B}' where id='${m2}'`); run(A, `update trips set owner_member_id='${m1}' where id='${T}' returning id`);
 ok('別人的通訊錄不能挑', err(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: UNCLE }])), 'proxy_person');
-ok('衝突時回的那一包也不帶名字給甲', /阿姨/.test(run(A, save(A, E1, { f: 10000, t: 2100 }, [a]).replace(/\(select version[^)]*\)/, '1'))), false);
+{ const old = sql(`select version from expenses where id='${E1}'`); run(B, save(B, E1, { f: 10000, t: 2100, title: 'ZZ小美改的' }));
+  const c = run(A, save(A, E1, { f: 10000, t: 2100 }).replace(/\(select version[^)]*\)/, old)); ok('衝突時回的那一包有代購件、沒有名字', [JSON.parse(c).status, JSON.parse(c).current?.expense_proxy_items?.length, /阿姨/.test(c)], ['conflict', 1, false]); }
 ok('操作紀錄有代購件、沒有名字', [Number(sql(`select count(*) from audit_log where table_name='expense_proxy_items'`)) > 0, sql(`select count(*) from audit_log where old_row::text||new_row::text like '%阿姨%'`)], [true, '0']);
 sql(`update trips set share_token='zzshare' where id='${T}'`);
 const sh = run(null, `select get_shared_trip('zzshare')`); ok('分享頁有件、沒有名字、沒有通訊錄的人', [JSON.parse(sh).proxies.length, /阿姨/.test(sh), sh.includes(AUNT)], [1, false, false]);
@@ -155,6 +157,13 @@ run(A, viaHome(310, 310, next())); ok('一起付掉', state(), '2/0');
   const go = (v, carries) => { const x = next(); sql(`update trips set status='active' where id='${T3}'; insert into settlements(id,trip_id,created_by,created_at,carries) values ('${x}','${T3}','${A}',clock_timestamp(),${carries}); insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${x}','${n2}','${n1}',${v});`); run(A, `select confirm_settlement('${x}','${A}')`); return x; };
   const owed = () => Number(sql(`select owed from household_trip_state('${T3}','${n1}','${n2}')`)), home = v => run(A, viaHome(v, v, next()).replaceAll(T, T3)), got = [];
   clear(go(1000, false)); got.push(owed()); go(1210, false); got.push(owed()); home(210); got.push(owed()); go(210, true); got.push(owed()); home(210); got.push(owed()); go(90, true); got.push(owed());
+  const T4 = id(310), [k1, k2] = [id(311), id(312)], H9 = next(), c9 = next();
+  run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${T4}','${A}','ZZ首爾','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
+  run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${k1}','${T4}','甲',0,'${id(11)}'),('${k2}','${T4}','小美',1,'${id(12)}') returning id`);
+  run(A, `update trips set owner_member_id='${k1}' where id='${T4}' returning id`);
+  sql(`insert into settlements(id,trip_id,created_by,created_at,carries) values ('${c9}','${T4}','${A}',clock_timestamp(),true); insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${c9}','${k2}','${k1}',500);`); run(A, `select confirm_settlement('${c9}','${A}')`);
+  run(A, viaHome(500, 500, H9).replaceAll(T, T4)); run(A, `select undo_household_settlement('${H9}')`);
+  ok('一開始就有代購、日常付了又改回還沒：行程那邊也變回還沒付', sql(`select is_cleared||'/'||via_household||'/'||(select owed from household_trip_state('${T4}','${k1}','${k2}')) from settlement_items where settlement_id='${c9}'`), 'false/false/500');
   ok('行程付 1,000、日常付 210、補代購 210、再補 90：每次都只剩新的那一段', got, [0, 210, 0, 210, 0, 90]);
 }
 

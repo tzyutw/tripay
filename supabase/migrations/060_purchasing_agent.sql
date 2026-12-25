@@ -173,7 +173,9 @@ returns boolean language sql stable security definer set search_path = public, p
   a as (select id, buyer_member_id, for_member_id, coalesce(outside, false) as outside, amount_foreign, amount_twd, coalesce(cash, false) as cash, pos from n),
   b as (select id, buyer_member_id, for_member_id, outside, amount_foreign, amount_twd, cash, sort_order from expense_proxy_items where expense_id = p_expense)
   select not exists ((select * from a except all select * from b) union all (select * from b except all select * from a))
-     and not exists (select 1 from n left join expense_proxy_names x on x.item_id = n.id where n.person is not null and x.person_id is distinct from n.person::uuid);
+     and not exists (select 1 from n left join expense_proxy_names x on x.item_id = n.id where n.person is not null
+                       -- 看不到名字的人送了誰都當成有改，不然可以一個一個猜，猜中的才存得進去
+                       and (x.person_id is distinct from n.person::uuid or not can_see_proxy_name(x.item_id, x.typed_by, x.buyer_member_id, x.buyer_user_id)));
 $$;
 
 create function public.write_proxy_items(p_expense uuid, p_proxies jsonb)
@@ -641,12 +643,12 @@ begin
      and my_household_member_id() in (from_member_id, to_member_id) for update;
   if not found then raise exception 'not yours' using errcode = '42501'; end if;
   -- 旅遊和副卡（051）：拿掉這次付的。兩個人在這一趟都沒有別次了，行程那邊就變回還沒付清
-  -- 060：後面又補過代購（只算差額）的那一趟不變回還沒：差額已經把它扣掉了，整段留在日常這邊算
+  -- 060：最近一次只算差額（補過代購）的那一趟，只有最近那次變回還沒：更早的已經從差額裡扣掉了，留在日常這邊算
   with gone as (delete from household_settlement_trips where settlement_id = p_settlement returning *)
   update settlement_items i set is_cleared = false, cleared_at = null, via_household = false
     from gone g, settlements s
    where s.trip_id = g.trip_id and i.settlement_id = s.id and i.via_household
-     and not coalesce((select x.carries from settlements x where x.trip_id = g.trip_id and x.status = 'confirmed' order by x.created_at desc, x.id desc limit 1), false)
+     and coalesce((select not x.carries or x.id = s.id from settlements x where x.trip_id = g.trip_id and x.status = 'confirmed' order by x.created_at desc, x.id desc limit 1), true)
      and i.from_member_id in (g.from_member_id, g.to_member_id) and i.to_member_id in (g.from_member_id, g.to_member_id)
      and not exists (select 1 from household_settlement_trips h where h.trip_id = g.trip_id and h.settlement_id <> p_settlement
                       and h.from_member_id in (g.from_member_id, g.to_member_id) and h.to_member_id in (g.from_member_id, g.to_member_id));
@@ -662,6 +664,27 @@ begin
   update household_entries e set updated_at = clock_timestamp(), updated_by = auth.uid()
     from household_settlement_items i where i.settlement_id = p_settlement and e.id = i.entry_id;
   delete from household_settlements where id = p_settlement;
+end $$;
+create or replace function public.remove_household_member(p_member uuid)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from household_members where id = p_member and household_id = my_household_id()) then
+    raise exception 'not yours' using errcode = '42501'; end if;
+  if exists (select 1 from household_members where id = p_member and user_id is not null)
+     or exists (select 1 from household_shares where member_id = p_member)
+     or exists (select 1 from household_settlements where p_member in (from_member_id, to_member_id)) then     -- 051：只結過旅遊的也算有帳
+    raise exception 'member in use' using errcode = 'HH002'; end if;
+  -- 051：在日常付過、還有差額的旅遊，拿掉這個人就沒地方結了
+  if exists (select 1 from jsonb_array_elements(household_trip_dues()) d join trips t on t.id = (d->>'trip_id')::uuid
+              join household_members m on m.id = p_member
+              where (d->>'member_id')::uuid = p_member
+                and (exists (select 1 from household_settlement_trips g where g.trip_id = t.id and household_trip_member(m, t) in (g.from_member_id, g.to_member_id))
+                  -- 060：改回還沒、但行程那邊已經從差額裡扣掉的那一段，也只剩日常這裡看得到
+                  or exists (select 1 from settlement_items i join settlements s on s.id = i.settlement_id
+                              where s.trip_id = t.id and i.via_household and household_trip_member(m, t) in (i.from_member_id, i.to_member_id)))) then
+    raise exception 'member in use' using errcode = 'HH002'; end if;
+  delete from household_members where id = p_member;
+  if not found then raise exception 'nothing deleted' using errcode = 'HH003'; end if;
 end $$;
 
 create or replace function public.household_trip_state(p_trip uuid, p_a uuid, p_b uuid)
