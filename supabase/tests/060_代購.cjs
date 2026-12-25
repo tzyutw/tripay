@@ -1,0 +1,131 @@
+/* 060 的實跑測試：代購件存得進去、名字只有該看的人看得到、沒同行的人欠多少、收過的要退、付清後只轉差額。
+ * 用法：先開 /tmp/pg（埠 5544）跑過 過夜/工具/mkdb.sh，再 node supabase/tests/060_代購.cjs
+ * 從資料庫 t 複製一份 tz_proxy 來用，不連任何正式或測試資料庫。
+ * 甲開行程；乙＝小美，有帳號、在同一趟；丙＝小明，沒有帳號；丁是外人。阿姨是小美通訊錄裡沒同行的人。 */
+const { spawnSync } = require('child_process');
+const DB = 'tz_proxy', PG = d => ['-h', '/tmp/pg', '-p', '5544', '-U', 'postgres', '-d', d, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'];
+const sql = (q, d = DB) => { const r = spawnSync('psql', PG(d), { input: q, encoding: 'utf8', maxBuffer: 1 << 26 }); if (r.status) throw new Error(r.stderr.trim().slice(0, 600)); return r.stdout.trim(); };
+const as = (u, q) => `begin; set local role ${u ? 'authenticated' : 'anon'}; set local request.jwt.claims='${JSON.stringify(u ? { sub: u, role: 'authenticated' } : { role: 'anon' })}'; ${q}; commit;`;
+const run = (u, q) => sql(as(u, q)).split('\n').pop();
+const err = (u, q) => { try { run(u, q); return ''; } catch (e) { return (e.message.match(/ERROR:\s+(.*)/) || [, e.message])[1]; } };
+let bad = 0, n = 0;
+const ok = (m, got, want = true) => { n++; const g = JSON.stringify(got), w = JSON.stringify(want); if (g !== w) { bad++; console.log(`✗ ${m}　得到 ${g}　應為 ${w}`); } else console.log(`✓ ${m}`); };
+const id = k => `00000000-0000-4000-8000-${String(k).padStart(12, '0')}`, J = x => `'${JSON.stringify(x)}'::jsonb`;
+const [A, B, D] = [1, 2, 4].map(id); let seq = 7000; const next = () => id(++seq);
+const T = id(100), [m1, m2, m3] = [101, 102, 103].map(id), AUNT = id(21), UNCLE = id(22), PAL = id(23);
+
+sql(`drop database if exists ${DB}`, 'postgres'); sql(`create database ${DB} template t`, 'postgres');
+sql(`truncate auth.users, profiles, audit_log cascade; insert into auth.users(id,email) values ('${A}','a@x.test'),('${B}','b@x.test'),('${D}','d@x.test') on conflict do nothing;
+     insert into profiles(id,display_name) values ('${A}','甲'),('${B}','小美'),('${D}','丁') on conflict (id) do update set display_name=excluded.display_name;
+     insert into people(id,owner_id,name,emoji) values ('${id(11)}','${A}','甲','🐵'),('${id(12)}','${A}','小美','🐱'),('${id(13)}','${A}','小明',''),
+       ('${AUNT}','${B}','阿姨👨‍👩‍👧',''),('${UNCLE}','${B}','舅舅','🐻'),('${PAL}','${A}','甲的朋友','');`);
+run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${T}','${A}','ZZ東京','JPY','2026-12-01','2026-12-05','active','trip') returning id`);
+run(A, `insert into trip_members(id,trip_id,name,emoji,sort_order,person_id) values ('${m1}','${T}','甲','🐵',0,'${id(11)}'),('${m2}','${T}','小美','🐱',1,'${id(12)}'),('${m3}','${T}','小明','',2,'${id(13)}') returning id`);
+run(A, `update trips set owner_member_id='${m1}' where id='${T}' returning id`);
+sql(`update trip_members set user_id='${B}' where id='${m2}'`);
+
+/* 存一筆。f：foreign、twd、payer、type、ind、splits；px 不給＝舊版 App 的呼叫法 */
+const T2 = id(200), other = id(201);
+run(B, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${T2}','${B}','ZZ別趟','JPY','2026-12-01','2026-12-05','active','trip') returning id`);
+run(B, `insert into trip_members(id,trip_id,name,sort_order) values ('${other}','${T2}','小美',0) returning id`);
+const SEQ = {};
+function save(u, e, f, px, create = false) {
+  const row = { trip_id: T, payer_member_id: f.payer || m1, title: f.title || 'ZZ藥妝', category_emoji: '💊', category_emoji_manual: false, foreign_pending: f.f == null, expense_date: '2026-12-02', foreign_amount: f.f ?? null, twd_amount: f.t ?? null, twd_pending: f.t == null,
+    split_fill_currency: 'TWD', twd_from_rate: false, payment_method: 'cash', expense_type: f.type || 'shared', individual_member_id: f.ind || null, settled_on_spot: !!f.spot, is_sponsor: false };
+  const sp = [m1, m2, m3].map(m => ({ member_id: m, is_participating: true, split_pending: false }));
+  SEQ[e] = (SEQ[e] || 0) + 1;
+  const v = create ? 'null' : `(select version from expenses where id='${e}')`;
+  return `select save_expense('${e}',${J(row)},${J(sp)},${create},'${id(9000 + (u === A ? 1 : 2))}',${SEQ[e]},${v}${px ? ',p_proxies=>' + J(px) : ''})`;
+}
+const it = (o = {}) => ({ id: next(), buyer_member_id: null, for_member_id: null, outside: false, amount_foreign: null, amount_twd: null, cash: false, ...o });
+const px = e => sql(`select coalesce(string_agg(id||'|'||coalesce(buyer_member_id::text,'-')||'|'||coalesce(for_member_id::text,'-')||'|'||outside||'|'||coalesce(amount_foreign::text,'-')||'|'||cash,';' order by sort_order),'') from expense_proxy_items where expense_id='${e}'`);
+const shares = e => sql(`select string_agg(coalesce(s.twd::text,'?'),',' order by i.sort_order) from proxy_shares('${e}') s join expense_proxy_items i on i.id=s.item_id`);
+const dues = u => JSON.parse(run(u, 'select my_proxy_dues()')).map(d => [d.name, d.left]);
+const raw = u => JSON.parse(run(u, 'select my_proxy_dues()'));
+const names = u => run(u, `select count(*) from expense_proxy_names`);
+const pay = (u, person, amount, items, nid = next()) => `select settle_proxy('${person}',${amount},'2026-12-20',${J(items)},'${nid}')`;
+
+console.log('— 存');
+const E1 = next(), a = it({ buyer_member_id: m2, outside: true, person_id: AUNT, amount_foreign: 3000 });
+ok('空著也存得進去', JSON.parse(run(A, save(A, E1, { f: 10000, t: 2100 }, [it()], true))).status, 'saved');
+ok('小美把那一件改成幫阿姨買的 ¥3,000', JSON.parse(run(B, save(B, E1, { f: 10000, t: 2100 }, [a]))).status, 'saved');
+ok('那一件 = 630', shares(E1), '630');
+const before = px(E1);
+ok('舊版 App 改標題：代購件一件都沒動', [JSON.parse(run(A, save(A, E1, { f: 10000, t: 2100, title: 'ZZ改名' }))).status, px(E1) === before], ['saved', true]);
+ok('舊版 App 把總額改得比代購還小：擋下', err(A, save(A, E1, { f: 2000, t: 400 })), 'proxy_over');
+ok('加起來超過整筆：擋下', err(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, amount_foreign: 6000 }, it({ amount_foreign: 4001 })])), 'proxy_over');
+ok('剛好等於整筆：可以', err(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, amount_foreign: 6000 }, it({ amount_foreign: 4000 })])), '');
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined }]));
+ok('沒有外幣總額卻填了外幣件：擋下', err(A, save(A, next(), { t: 2100 }, [it({ amount_foreign: 100 })], true)), 'proxy_no_total');
+ok('當場結清、個人消費不能有代購', [err(A, save(A, next(), { t: 100, spot: true }, [it()], true)), err(A, save(A, next(), { t: 100, type: 'personal' }, [it()], true))], ['proxy_conflict', 'proxy_conflict']);
+ok('不是這趟的成員：擋下', err(A, save(A, next(), { t: 100 }, [it({ buyer_member_id: other })], true)), 'member_not_in_trip');
+ok('拿別筆的件來改：擋下', err(A, save(A, next(), { t: 100 }, [{ ...it(), id: a.id }], true)), 'bad_proxies');
+ok('失敗的那幾次什麼都沒留下', sql(`select count(*) from expenses`), '1');
+const ver = () => sql(`select version from expenses where id='${E1}'`), v0 = ver();
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined }])); ok('一模一樣再存一次：版本不變', ver(), v0);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, amount_foreign: 2999 }])); ok('只改代購：版本會變', ver() !== v0);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined }]));
+
+console.log('— 名字');
+ok('小美看得到，甲看得到 0 筆，外人 0 筆', [names(B), names(A), names(D)], ['1', '0', '0']);
+ok('甲讀得到那一件、知道是幫別人買的', run(A, `select outside from expense_proxy_items where expense_id='${E1}'`), 't');
+ok('外人連件都讀不到', run(D, 'select count(*) from expense_proxy_items'), '0');
+ok('沒登入的人讀不到', [err(null, 'select count(*) from expense_proxy_names') !== '', err(null, 'select my_proxy_dues()') !== ''], [true, true]);
+ok('不能繞過函式自己寫', [err(B, `insert into expense_proxy_items(id,expense_id) values ('${next()}','${E1}')`), err(B, `update expense_proxy_names set name='x'`), err(B, `delete from proxy_payments`)].map(x => /permission denied/.test(x)), [true, true, true]);
+ok('內部函式叫不到', ['proxy_dues()', `proxy_shares('${E1}')`, `expense_proxy_json('${E1}')`].map(f => /permission denied/.test(err(B, `select * from ${f}`))), [true, true, true]);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, buyer_member_id: m1 }]));
+ok('甲把「誰幫的」改成自己：還是看不到名字，小美還看得到', [names(A), names(B), raw(A).length], ['0', '1', 0]);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined }]));
+ok('改回來，名字還在', [names(B), dues(B)], ['1', [['阿姨👨‍👩‍👧', 630]]]);
+ok('別人的通訊錄不能挑', err(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: UNCLE }])), 'proxy_person');
+ok('衝突時回的那一包也不帶名字給甲', /阿姨/.test(run(A, save(A, E1, { f: 10000, t: 2100 }, [a]).replace(/\(select version[^)]*\)/, '1'))), false);
+ok('操作紀錄有代購件、沒有名字', [Number(sql(`select count(*) from audit_log where table_name='expense_proxy_items'`)) > 0, sql(`select count(*) from audit_log where old_row::text||new_row::text like '%阿姨%'`)], [true, '0']);
+sql(`update trips set share_token='zzshare' where id='${T}'`);
+const sh = run(null, `select get_shared_trip('zzshare')`); ok('分享頁有件、沒有名字、沒有通訊錄的人', [JSON.parse(sh).proxies.length, /阿姨/.test(sh), sh.includes(AUNT)], [1, false, false]);
+
+console.log('— 收錢、退錢');
+const S1 = next();
+ok('畫面上的金額過期了：擋下', err(B, pay(B, AUNT, 600, [{ expense_id: E1, left: 600, repaid: 600 }])), 'changed');
+ok('加總跟轉帳不一樣：擋下', err(B, pay(B, AUNT, 600, [{ expense_id: E1, left: 630, repaid: 630 }])), 'sum mismatch');
+ok('甲不能替小美收', err(A, pay(A, AUNT, 630, [{ expense_id: E1, left: 630, repaid: 630 }])), 'changed');
+run(B, pay(B, AUNT, 200, [{ expense_id: E1, left: 630, repaid: 200 }], S1)); ok('先收 200：剩 430', dues(B), [['阿姨👨‍👩‍👧', 430]]);
+run(B, pay(B, AUNT, 200, [{ expense_id: E1, left: 630, repaid: 200 }], S1)); ok('同一次送兩遍：只算一次', dues(B), [['阿姨👨‍👩‍👧', 430]]);
+run(B, pay(B, AUNT, 420, [{ expense_id: E1, left: 430, repaid: 420, waived: 10 }])); ok('收 420、10 元不用補：結清', dues(B), []);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, amount_foreign: 4000 }])); ok('改成 ¥4,000（840）：只補 210', dues(B), [['阿姨👨‍👩‍👧', 210]]);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [{ ...a, person_id: undefined, buyer_member_id: m1 }])); ok('改成甲幫的：小美收過的 620 要退', dues(B), [['阿姨👨‍👩‍👧', -620]]);
+run(A, save(A, E1, { f: 10000, t: 2100 }, [])); ok('取消代購：620 要退', dues(B), [['阿姨👨‍👩‍👧', -620]]);
+run(A, `update expenses set deleted_at=now() where id='${E1}' returning id`); ok('整筆刪掉：620 還是要退', dues(B), [['阿姨👨‍👩‍👧', -620]]);
+sql(`delete from people where id='${AUNT}'`); ok('通訊錄刪掉這個人，錢還在', dues(B), [['阿姨👨‍👩‍👧', -620]]);
+const S3 = next(); run(B, pay(B, AUNT, -620, [{ expense_id: E1, left: -620, repaid: -620 }], S3)); ok('退了 620：清掉', dues(B), []);
+ok('別人不能改回還沒', err(A, `select undo_proxy_settlement('${S3}')`), 'not yours');
+run(B, `select undo_proxy_settlement('${S3}')`); ok('改回還沒：又回來', dues(B), [['阿姨👨‍👩‍👧', -620]]);
+ok('別人看不到收款紀錄', run(A, 'select count(*) from proxy_payments'), '0');
+
+console.log('— 台幣未定、同一筆買兩件、當場收現金');
+const E2 = next();
+run(B, save(B, E2, { f: 10000, payer: m2 }, [it({ outside: true, person_id: UNCLE, amount_foreign: 1000 }), it({ outside: true, person_id: UNCLE, amount_foreign: 500 }), it({ outside: true, person_id: UNCLE, cash: true, amount_foreign: 800 })], true));
+let u = raw(B).filter(d => d.name === '舅舅'); ok('台幣還沒有：一列、沒有金額、外幣 1,500', u.map(d => [d.left, d.foreign]), [[null, 1500]]);
+ok('台幣沒有就不能收', err(B, pay(B, UNCLE, 0, [{ expense_id: E2, left: 0, repaid: 0 }])), 'changed');
+run(B, save(B, E2, { f: 10000, t: 2100, payer: m2 })); ok('補上台幣：210＋105，現金那件不算', raw(B).filter(d => d.name === '舅舅').map(d => d.left), [315]);
+const E3 = next(); run(A, save(A, E3, { t: 100 }, [it({ outside: true, person_id: PAL }), it({ for_member_id: m3 }), it()], true)); ok('都沒填金額：平分剩下的', shares(E3), '33,33,33');
+run(A, save(A, E3, { t: 100 }, [it({ buyer_member_id: m2 })])); ok('別人幫的沒填：還不知道', shares(E3), '?');
+
+console.log('— 跟日常合在一起');
+run(B, 'select ensure_household()');
+const H = sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${B}' and m.person_id='${UNCLE}'`);
+ok('代購認得出日常的同一位', raw(B).filter(d => d.name === '舅舅').map(d => d.member_id), [H]);
+const H1 = next(), hh = (amount, items) => `select settle_household('${H}',${amount},'2026-12-21','[]'::jsonb,'${H1}','[]'::jsonb,${J(items)})`;
+ok('少帶 p_proxies 的舊呼叫還認得', err(B, `select settle_household('${H}',1,'2026-12-21','[]'::jsonb)`), 'no items');
+run(B, hh(315, [{ expense_id: E2, person_id: UNCLE, left: 315, repaid: 315 }])); ok('一起結：清掉', raw(B).filter(d => d.name === '舅舅'), []);
+ok('單獨改回還沒：擋下，要從日常那邊改', err(B, `select undo_proxy_settlement((select id from proxy_settlements where household_settlement_id='${H1}'))`), 'not yours');
+run(B, `select undo_household_settlement('${H1}')`); ok('日常改回還沒：代購也回來', raw(B).filter(d => d.name === '舅舅').map(d => d.left), [315]);
+
+console.log('— 付清後只轉差額（日常那邊看到的）');
+const st = (list, carries) => { const s = next(); sql(`insert into settlements(id,trip_id,created_by,created_at,carries) values ('${s}','${T}','${A}',clock_timestamp(),${carries});` + list.map(([f, g, v]) => `insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${s}','${f}','${g}',${v});`).join('')); run(A, `select confirm_settlement('${s}','${A}')`); return s; };
+const state = () => sql(`select times||'/'||coalesce(owed::text,'-') from household_trip_state('${T}','${m1}','${m2}')`), clear = s => sql(`update settlement_items set is_cleared=true, cleared_at=now() where settlement_id='${s}'`), again = () => sql(`update trips set status='active' where id='${T}'`);
+const s1 = st([[m2, m1, 1000]], false); ok('第一次：小美要還 1,000', state(), '0/1000'); clear(s1); ok('付清', state(), '0/0');
+again(); const s2 = st([[m2, m1, 210]], true); ok('只算差額的那一次：只要 210', state(), '0/210'); clear(s2); ok('差額也付清', state(), '0/0');
+again(); st([[m1, m2, 50]], true); ok('又改，這次甲要還 50', state(), '0/-50');
+again(); st([], true); ok('改回來：沒有差額', state(), '0/0');
+
+console.log(`${n - bad}/${n} 通過`); process.exit(bad ? 1 : 0);
