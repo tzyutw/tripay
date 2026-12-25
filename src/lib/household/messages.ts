@@ -22,7 +22,7 @@ export const MSG_SETTLED_EDIT = '這筆結清過，改了之後的差額會放�
 export const DUP_T = '這筆好像記過了', DUP_APART = '是另一筆', DUP_SAME = '不用再記';
 const twd = (n: number) => `$ ${Math.round(n).toLocaleString('en-US')}`;
 export const dupText = (c: Candidate) =>
-  `${c.where}裡有一筆 ${md(c.date)} 的「${c.what}」，${c.foreign ? `台幣是 ${twd(c.twd)}` : `也是 ${twd(c.twd)}`}${c.by && `，${spaced(c.by)}付的`}。`;
+  `${c.where}裡有一筆 ${md(c.date)} 的「${c.what}」，${c.foreign ? `台幣是 ${twd(c.twd)}` : `也是 ${twd(c.twd)}`}${c.by && `，${spaced(c.by).trimStart()}付的`}。`;
 
 export type ErrorCode = 'changed' | 'settled' | 'gone' | 'payer' | 'other';
 /** 資料庫的錯誤代碼，對照 030_household.sql */
