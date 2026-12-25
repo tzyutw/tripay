@@ -94,7 +94,8 @@ const consent = q => `<meta charset=utf-8><meta name=viewport content="width=dev
   ok('還沒按「是」，附件下載 0 次', got(), []);
   await tap('是我的銀行'); await see('這份 PDF 有密碼'); await slow(); await p.locator('input.secret').fill(PW); await slow(); await shot('6_打密碼');
   await tap('打開'); await see('這張附卡是誰在用？'); await slow(1500); ok('只下載選到的那一封', got(), ['att-m1']);
-  await tap('小明'); await see('家人要還你'); await slow(2200); await shot('7_核對');
+  await tap('小明'); await see('要還小安');   // 假資料沒有行程，還不知道哪一位是你，所以寫名字
+  await slow(2200); await shot('7_核對');
   ok('核對頁的金額', (await p.locator('.statcard .money').innerText()).replace(/\s/g, ''), '$10,713');
   await tap('沒錯，記進'); await see('記好了'); await slow(2200); await shot('8_記好了');
   ok('資料庫多了附卡 19 筆，加總 10,713', [db.expenses.length, db.expenses.reduce((a, e) => a + e.twd_amount, 0)], [19, 10713]);
