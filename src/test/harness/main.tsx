@@ -21,6 +21,7 @@ import { trip, expenses, members, settlementItems, allSettlementItems, settlemen
    所以它住在獨立的模組裡，並且排在所有畫面 import 之前。 */
 import './installStub';
 import './gmailStart';
+import { pxPeople } from './proxyStub';
 
 import LoginPage from '@/pages/LoginPage';
 import TripListPage from '@/pages/TripListPage';
@@ -180,6 +181,7 @@ const served = (window as unknown as { __SERVED__: { trip: unknown; expenses: un
   screen: id,
   /* 掛**真正被端出去的那一份**（樁已套用各種 `?` 開關），不是 fixtures 的原始清單 */
   trip: served.trip, members: served.members, expenses: served.expenses,
+  people: pxPeople,
   settlements, settlement_items: allSettlementItems,
   confirmed_id: CONFIRMED_ID,
   confirmed_items: settlementItems,
