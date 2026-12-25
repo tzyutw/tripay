@@ -1,5 +1,5 @@
 /* 日常首頁：這個月實際付了多少（家用／個人），再來是跟家人還沒結的帳，下面一筆一筆。 */
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
@@ -40,6 +40,9 @@ export default function DailyHome({ H }: { H: Household }) {
   const view = H.entries.length ? viewOf(q.get('f')) : 'all', all = view === 'all', side = view === 'all' ? '' : SCOPE[view], shown = inView(H.entries, H.me, view);
   const M = monthSum(shown, H.me, ym), oweText = view === 'personal' ? null : owe(H), other = useElsewhere(ym);
   const months = H.entries.length ? monthList(H.entries, today, ym).map(k => ({ ym: k, paid: monthSum(shown, H.me, k).paid })) : [];
+  /* 網址還留著個人或家用的話拿掉，不然記了第一筆會跳到看不到它的那一邊 */
+  const stale = !H.entries.length && q.has('f');
+  useEffect(() => { if (stale) navigate(homeUrl(ym, today, 'all'), { replace: true }); }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (m: string, v: View) => navigate(homeUrl(m, today, v), { replace: true });
   const days = [...new Set(M.all.map(e => e.entry_date))];
   const back = Object.entries(M.back);
