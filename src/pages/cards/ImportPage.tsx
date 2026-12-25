@@ -98,7 +98,7 @@ export default function ImportPage() {
     if (!ev.some(e => e.t === 'row')) { setErr('這裡面找不到消費明細。要看得到日期、店名和金額才讀得出來。'); setView(from); return; }
     const primaryId = old?.primaryId || guessPrimary(ev, cards, sp.get('card'));
     setData({ ev, shots, primaryId, ym: old?.ym ?? ymText(billMonth(ev, name, today())), secs: toImport(ev, cards, primaryId, old?.secs) });
-    setSame({}); setSaid(new Map()); setAt(null); setEd(null); setErr(''); setView('check');
+    setSame({}); setSaid(new Map()); save.reset(); setAt(null); setEd(null); setErr(''); setView('check');
   };
   const start = async (files: File[], add: boolean, from = home) => {
     if (!files.length) return;
@@ -258,7 +258,7 @@ export default function ImportPage() {
   }
 
   // 3. 旅遊或日常是不是已經算過
-  const twins = findTwins(secs, ym, me, people, trips, marks, qDaily.data, self, said), found = secs.flatMap(s => s.on ? s.rows.filter(r => twins.ask.has(r.id)).map(r => ({ s, r })) : []);
+  const twins = findTwins(secs, ym, me, people, trips, marks, qDaily.data, qSelf.data.person, said), found = secs.flatMap(s => s.on ? s.rows.filter(r => twins.ask.has(r.id)).map(r => ({ s, r })) : []);
   /* 說「不是」的會換下一筆來問，所以按過「選好了」還可能有新的 */
   const keyOf = (r: ImportRow) => pairKey(r.id, twins.ask.get(r.id)!.id), asks = found.filter(a => !said.has(keyOf(a.r))), isSame = found.filter(a => said.get(keyOf(a.r)));
   const placesOf = (L: typeof found) => [...new Set(L.map(a => twins.ask.get(a.r.id)!.place))].join('和'), places = placesOf(asks);
@@ -273,8 +273,10 @@ export default function ImportPage() {
   // 4. 確認
   const on = secs.map((s, k) => ({ s, k })).filter(x => x.s.on), off = secs.map((s, k) => ({ s, k })).filter(x => !x.s.on && x.s.rows.length);
   const all = on.flatMap(x => x.s.rows), dup = all.filter(r => marks.get(r.id)?.kind === 'dup').length, move = all.filter(r => marks.get(r.id)?.kind === 'move').length;
-  const counted = new Map(isSame.map(a => [a.r.id, countedNote(twins.ask.get(a.r.id)!)]));
-  const free = isSame.reduce((a, x) => a + (x.r.amt ?? 0), 0);
+  /* 上次寫到一半斷線、已經寫進去的那幾筆，現在算「記過了」，認過的要接著算 */
+  const wrote = [...save.variables?.counted ?? []].filter(([id]) => marks.get(id)?.kind === 'dup');
+  const counted = new Map([...wrote, ...isSame.map(a => [a.r.id, countedNote(twins.ask.get(a.r.id)!)] as const)]);
+  const free = all.reduce((a, r) => a + (counted.has(r.id) ? r.amt ?? 0 : 0), 0);
   const owe = on.filter(x => x.s.who !== me).reduce((a, x) => a + sumOf(x.s), 0) - free;
   const shut = all.filter(r => { const m = marks.get(r.id); return m?.kind === 'dup' && m.ym !== ym; }).length, twice = importedElsewhere(secs, ym, cards, primaryId, sts);
   const others = all.filter(r => twins.other.has(r.id));
@@ -293,7 +295,7 @@ export default function ImportPage() {
       {shut > 0 && <p className="hint">有 {shut} 筆你記在別的月份，那個月已經結算過，不會再記一次。</p>}
       {twice && <p className="hint">有 {twice.n} 筆跟{billName(twice.ym)}的日期和金額一樣。如果是同一份帳單，就不用再記。</p>}
       {move > 0 && <p className="hint">有 {move} 筆你記在別的月份，會搬到{billName(ym)}。</p>}
-      {free > 0 && <p className="hint">{placesOf(isSame)}算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
+      {free > 0 && <p className="hint">{placesOf(isSame) || '旅遊或日常'}算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
       {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>{t.where}記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下{t.place}那筆。</p>; })}
       {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}
     {closed ? <p className="err pad" role="alert">{closedText}</p> : errLine}</>,

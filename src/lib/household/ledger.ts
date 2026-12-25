@@ -340,9 +340,11 @@ export function recentTitles(entries: HEntry[], d: Draft): HEntry[] {
 
 /* ── 可能記過了 ── */
 
-/** 誰付的：通訊錄的編號（連得到才有）、名字、確定是登入的人 */
+/** 誰付的：我的通訊錄編號（連得到才有）、名字、是不是登入的人（不知道就不填） */
 export interface Payer { person: string | null; name: string; me?: boolean }
-export const samePayer = (a: Payer, b: Payer) => Boolean(a.me && b.me) || (a.person && b.person ? a.person === b.person : a.name.trim() === b.name.trim());
+/** 確定是兩個不同的人。只有名字不一樣不算：同一個人在兩邊的名字可能不同 */
+export const surelyDifferent = (a: Payer, b: Payer) =>
+  a.me && b.me ? false : a.me !== undefined && b.me !== undefined && a.me !== b.me ? true : Boolean(a.person && b.person && a.person !== b.person);
 export interface Candidate { id?: string; payer?: Payer; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
 const DAY = 86_400_000;
 /** 前後 3 天內、金額相同就問一次。國外的台幣各家匯率不同，差 8% 以內也問。 */

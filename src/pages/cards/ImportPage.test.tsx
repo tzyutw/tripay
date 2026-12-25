@@ -302,6 +302,18 @@ describe('日常已經記過的', () => {
     const inDaily = (rows().household_entries[0].household_shares as { member_id: string; amount: number }[]).find(s => s.member_id === 'h-mei')!.amount;
     expect(inDaily + billRow(st).owes.reduce((a, o) => a + o.amount, 0)).toBe(600);
   });
+  it('記到一半斷線、再按一次：確認頁和完成頁都還記得哪一筆算過了', async () => {
+    await paste('11/20 11/22 晴天超市 1,200 5521\n11/25 11/27 星巴克 180 5521\n附卡本期消費 1,380', () => daily());
+    press('是同一筆'); press('選好了'); expect(text()).toContain('家人要還你$ 180');
+    const db = stub() as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }, from = db.from;
+    let cut = false;   // 最後一步寫進去了，但沒收到回應
+    db.from = t => { const c = from(t), f = c.update.bind(c); c.update = (...a) => { const q = f(...a) as Promise<unknown>;
+      if (t === 'expenses' && (a[0] as { deleted_at?: unknown }).deleted_at === null) { const th = q.then.bind(q); q.then = ((ok: never, no: never) => th(() => { cut = true; throw new Error('Failed to fetch'); }).then(ok, no)) as never; }
+      return q; }; return c; };
+    press(/^沒錯，記進/); await screen.findByText(/沒有全部記進去/); expect(cut).toBe(true);
+    db.from = from;
+    await waitFor(() => expect(text()).toContain('其中 2 筆你之前記過')); expect(text()).toContain('家人要還你$ 180');
+  });
   it('說不是同一筆：兩筆都要還', async () => {
     await paste(VEG, () => daily());
     press('不是'); press('選好了'); const ym = (screen.getByRole('combobox') as HTMLSelectElement).value; await go();
@@ -374,6 +386,11 @@ describe('家人的主卡', () => {
     const st = await month('2026-12'), me = st.trip_members.find(m => m.id === st.owner_member_id);
     expect(me?.person_id ?? null).toBe(null);
     expect(st.trip_members.map(m => m.person_id).sort()).toEqual(['p-mei', 'p-ming']);
+  });
+  it('以前的帳單標著小明、日常的你沒連通訊錄：不把你付的當成小明付的（走整頁）', async () => {
+    await paste(VEG, () => { mingCard(); rows().household_entries[0].entry_date = '2026-11-20'; Object.assign(rows().household_members[0], { name: '阿玲', person_id: null });
+      for (const t of rows().trips.filter(x => x.card_id === 'c-main')) { const m = rows().trip_members.find(x => x.trip_id === t.id && x.person_id === 'p-ming'); if (m) t.owner_member_id = m.id; } });
+    expect(text()).not.toContain('是同一筆'); expect(text()).toContain('是阿玲付的'); expect(text()).toContain('$ 1,200');
   });
   it('日常記的是你付的（不是小明）：不當成已經還過，只提醒', async () => {
     await bootStub('p2=1'); mingCard(); rows().household_entries[0].entry_date = '2026-11-20';
