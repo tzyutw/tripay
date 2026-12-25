@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
-import { allClear, monthList, monthSum, duesWith, netAll, openWith, spaced, ymOf } from '@/lib/household/ledger';
+import { allClear, monthList, monthSum, duesWith, netAll, openWith, restText, spaced, ymOf } from '@/lib/household/ledger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
 import { useToday } from '@/lib/household/hooks';
@@ -15,7 +15,7 @@ import HomeTop from './HomeTop';
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** 跟家人的帳那一行：有沒有、要說什麼 */
-function owe(H: Household): string | null {
+function owe(H: Household): { text: string; open: boolean } | null {
   const others = H.members.filter(m => m.id !== H.me);
   let get = 0, pay = 0, open = false;
   others.forEach(m => {
@@ -23,8 +23,12 @@ function owe(H: Household): string | null {
     if (L.length || T.length) open = true;
     if (v > 0) get += v; else pay -= v;
   });
-  if (!open) return H.settlements.length ? allClear(H) : null;
-  return [get && `家人要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || '互相抵掉了，按一下結清';
+  if (!open) {
+    const text = H.settlements.length ? allClear(H) : restText(H, others.map(m => m.id));
+    return text ? { text, open } : null;
+  }
+  const text = [get && `家人要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || '互相抵掉了，按一下結清';
+  return { text, open };
 }
 
 export default function DailyHome({ H }: { H: Household }) {
@@ -57,7 +61,7 @@ export default function DailyHome({ H }: { H: Household }) {
       </div>
       {oweText && (
         <button className="owerow" onClick={() => navigate('/daily/family')}>
-          <span className="mid"><b>{oweText === allClear(H) ? '跟家人的帳' : '還沒結的帳'}</b><span>{oweText}</span></span><Icon name="next" size={16} />
+          <span className="mid"><b>{oweText.open ? '還沒結的帳' : '跟家人的帳'}</b><span>{oweText.text}</span></span><Icon name="next" size={16} />
         </button>
       )}
       <div className="listhd"><span>{n} 月 · {M.all.length} 筆</span>

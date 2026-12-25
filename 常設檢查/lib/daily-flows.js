@@ -198,6 +198,14 @@
       await until(() => $('.exprow .money'), '家人帳'); ok(has('3 筆還沒結'), '家人列表算進旅遊'); await click('.exprow'); await until(() => $('.exprow.bill'), '明細'); eq(total(), 9758, '只有旅遊和副卡'); ok(!$('.which'), '只有一邊就不用選');
       await click('結清'); await type('實際轉帳金額', '5000'); ok(has('還差 $ 4,758'), '面板說那一趟還差多少'); await audit('只結旅遊的面板'); await click('結清', $('.hhsheet')); await until(() => total() === 4758, '剩下的留著'); ok(has('已經付過'), '看得到付過多少'); await audit('還一部分的旅遊');
     } },
+    '只有以前的旅遊': { q: 'data=empty&dues=old', async run() {
+      await until(() => $('.owerow'), '首頁有入口'); ok(has('開始記日常之前還有 1 筆') && !$('.owerow').textContent.includes('$'), '首頁說還有，不說成欠錢'); await audit('只有以前的旅遊首頁');
+      await click('.owerow'); await until(() => $('.exprow'), '家人帳'); ok(!has('還沒有跟家人分的帳') && !has('都結清了'), '列得出小美'); await audit('只有以前的旅遊家人帳'); await click('.exprow');
+      await until(() => has('看 1 筆'), '明細'); ok(has('現在沒有要結的'), '不說成結清了'); await click('看 1 筆'); await click('加進來'); eq(total(), 32000, '加得進來'); await audit('只有以前的旅遊明細');
+    } },
+    '只有還沒結算的': { q: 'data=empty&dues=wait', async run() {
+      await until(() => $('.owerow'), '首頁有入口'); ok(has('1 筆旅遊或副卡還沒結算'), '首頁說還沒結算'); await click('.owerow'); await until(() => $('.exprow'), '家人帳'); await click('.exprow'); await until(() => has('12 月帳單'), '明細'); ok(!$('.btnrow'), '沒有要結的就沒有結清鈕'); await audit('只有還沒結算的');
+    } },
     '旅遊讀不到': { q: 'dues=down&route=/daily/family/mei', async run() {
       await until(() => $('.exprow.bill'), '明細'); ok(has('旅遊和副卡帳單現在讀不到'), '說讀不到，不當作沒有'); await audit('旅遊讀不到'); await click('結清'); await click('結清', $('.hhsheet')); await until(() => has('日常都結清了'), '日常照樣能結'); ok(true, '旅遊讀不到時只說日常結清了');
     } },

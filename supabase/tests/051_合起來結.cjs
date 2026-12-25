@@ -162,5 +162,40 @@ const entry = (u, amount, payer, other) => JSON.parse(run(u, `select save_househ
     ok('另一張只剩日常 100', sql(`select amount from household_settlements s where exists (select 1 from household_settlement_items i where i.settlement_id=s.id)`), '100');
     const nm = sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${B}' and m.name='小明'`); ok('那一趟不會因為解除又冒出來要一次', left(B, nm, P), 0); }
 
+  console.log('— 審查找到的：手動付清後改成沒有、解除後的差額、名單上兩列同一人、同時按');
+  fresh(); run(A, 'select ensure_household()'); { const a = who('甲'), mei = who('小美'), ming = who('小明');
+    run(B, `select accept_household_invite('${run(A, `select create_household_invite('${mei}')`)}')`);
+    const tick = s => run(A, `update settlement_items set is_cleared=true, cleared_at=now() where settlement_id='${s}' returning id`);
+    const Y = trip(100); tick(settleTrip(Y, [[1, 0, 1000]])); reopen(Y); settleTrip(Y, []); ok('行程裡付清過、重算後沒有這筆：甲要還 1000', left(A, mei, Y), -1000);
+    reopen(Y); settleTrip(Y, [[1, 2, 1000]]); ok('改成付給小明：付給甲的 1000 要還', left(A, mei, Y), -1000);
+    const Z = trip(200); tick(settleTrip(Z, [[1, 0, 1000]])); ok('付清之後沒改帳：不差', left(A, mei, Z), 0);
+
+    // 三個人看到的都是同一趟：甲開的，小美用帳號加入
+    const P = trip(300); sql(`update trip_members set user_id='${B}' where id='${P.m[1]}'`); settleTrip(P, [[1, 0, 1000]]);
+    run(A, settle(A, mei, 600, [], [T(P, 1000, 600)]));
+    // 別人（D）開的，甲和小美都加入
+    const O = trip(400); settleTrip(O, [[1, 0, 700]]); sql(`update people set account_id=null where id in ('${id(11)}','${id(12)}')`);
+    sql(`update trip_members set user_id='${B}', person_id=null where id='${O.m[1]}'; update trip_members set user_id='${A}', person_id=null where id='${O.m[0]}'; update trips set owner_id='${D}', owner_member_id='${O.m[2]}' where id='${O.t}'`);
+    run(A, settle(A, mei, 300, [], [T(O, 700, 300)]));
+    run(A, `select unlink_household_member('${mei}')`);
+    ok('解除後，還差的 400 兩邊的日常都看得到', [left(A, mei, P), dues(B, sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${B}' and m.name='甲'`)).filter(d => d.trip_id === P.t).map(d => [d.left, d.old])], [400, [[-400, false]]]);
+    const ja = sql(`select m.id from household_members m join households h on h.id=m.household_id where h.owner_id='${B}' and m.name='甲'`);
+    ok('別人開的那趟也認得出來', [left(A, mei, O), left(B, ja, O)], [400, -400]);
+    ok('還有差額的人拿不掉', /member in use/.test(err(B, `select remove_household_member('${ja}')`)));
+    reopen(P); settleTrip(P, [[1, 0, 1500]]); ok('解除後重新結算：兩邊都只差 900', [left(A, mei, P), left(B, ja, P)], [900, -900]);
+    run(B, settle(B, ja, -900, [], [T(P, -900)])); ok('小美那邊結得掉，甲那邊也跟著沒了', [left(A, mei, P), left(B, ja, P)], [0, 0]);
+    ok('留的那一列沒有權限：小美看不到甲的家', +run(B, `select count(*) from household_members where id='${a}'`), 0);
+
+    // 用新的一列再加入：同一趟不可以算兩次
+    sql(`insert into household_members(household_id,name) select household_id,'小美二' from household_members where id='${a}'`);
+    const m2 = who('小美二'); run(B, `select accept_household_invite('${run(A, `select create_household_invite('${m2}')`)}')`);
+    ok('名單上兩列都是小美：只算在有帳號的那一列', [dues(A, mei).map(d => d.trip_id).filter(t => dues(A, m2).some(d => d.trip_id === t)), left(A, mei, O), left(A, m2, O)], [[], 0, 400]);
+    ok('小美那邊也只有一筆', dues(B, a).filter(d => d.trip_id === O.t).length, 1);
+
+    let bad40 = 0; for (let k = 0; k < 12; k++) { const g = trip(1000 + k * 10); sql(`update trip_members set user_id='${B}' where id='${g.m[1]}'`); settleTrip(g, [[1, 0, 500]]); run(A, settle(A, m2, 200, [], [T(g, 500, 200)]));
+      const s = sql(`select settlement_id from household_settlement_trips where trip_id='${g.t}'`);
+      const r = await Promise.all([later(A, `delete from trips where id='${g.t}'`), later(B, `select undo_household_settlement('${s}')`)]); if (r.some(x => !x.ok)) bad40++; }
+    ok('刪行程和改回還沒同時按 12 次：不會互卡', bad40, 0); }
+
   console.log(bad ? `${bad}／${n} 項沒過` : `全部通過（${n} 項）`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error('✗ 走到一半：' + e.message); process.exit(2); });
