@@ -5,7 +5,7 @@ import { Icon } from '@/components/Icon';
 import Seg from '@/components/shared/Seg';
 import { localToday } from '@/lib/tripDays';
 import type { HEntry, Household, Kind, Scope } from '@/lib/household/types';
-import { categorySums, monthSum, repaidWith, scopeOf, ymOf } from '@/lib/household/ledger';
+import { categorySums, inView, monthSum, repaidWith, scopeOf, viewOf, ymOf } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
 import EntryRow, { SCOPE } from '@/components/household/EntryRow';
 import { CatIcon, TitleBar, twd } from '@/components/household/bits';
@@ -45,16 +45,17 @@ export default function CategoryPage({ H }: { H: Household }) {
   const goBack = useBack('/daily'), [q, setQ] = useSearchParams();
   const ym = q.get('m') || ymOf(localToday()), kind: Kind = q.get('k') === 'in' ? 'in' : 'out', n = +ym.slice(5);
   const [open, setOpen] = useState('');
-  const M = monthSum(H.entries, H.me, ym), of = (s: Scope) => M.out.filter(e => scopeOf(e, H.me) === s);
+  const view = viewOf(q.get('f')), side = view === 'all' ? '' : SCOPE[view];
+  const M = monthSum(inView(H.entries, H.me, view), H.me, ym), of = (s: Scope) => M.out.filter(e => scopeOf(e, H.me) === s);
   const inc = M.all.filter(e => e.kind === 'in'), empty = kind === 'in' ? !inc.length : !M.out.length;
   return (
     <div className="hh hhpage">
-      <TitleBar title={`${n} 月各類花多少`} onBack={goBack} />
-      <div className="fld hometabs"><Seg options={KINDS} value={kind} onChange={k => { setOpen(''); setQ({ m: ym, k }, { replace: true }); }} /></div>
+      <TitleBar title={`${n} 月${side}各類花多少`} onBack={goBack} />
+      {view === 'all' && <div className="fld hometabs"><Seg options={KINDS} value={kind} onChange={k => { setOpen(''); setQ({ m: ym, k }, { replace: true }); }} /></div>}
       <div className="statcard"><div className="tot"><span>{kind === 'in' ? '收入' : '實際付了'}</span>
         <span className="totright"><b className="money">{twd(kind === 'in' ? M.income : M.paid)}</b></span></div></div>
       {kind === 'in' ? <Group H={H} L={inc} open={open} setOpen={setOpen} />
-        : (['home', 'personal'] as const).map(s => <Group key={s} H={H} L={of(s)} title={SCOPE[s]} open={open} setOpen={setOpen} />)}
+        : (['home', 'personal'] as const).filter(s => view === 'all' || s === view).map(s => <Group key={s} H={H} L={of(s)} title={SCOPE[s]} open={open} setOpen={setOpen} />)}
       {empty && <div className="empty"><p>{n} 月沒有記{kind === 'in' ? '收入' : '支出'}</p></div>}
     </div>
   );

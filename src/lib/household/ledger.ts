@@ -29,6 +29,19 @@ export function splitAmounts(amount: number, payer: string, ids: string[], fix: 
 
 export const myShare = (e: HEntry, me: string) => shareOf(e, me)?.amount ?? 0;
 export const scopeOf = (e: HEntry, me: string): Scope => shareOf(e, me)?.scope ?? 'personal';
+
+/** 日常首頁的第二層切換。收入不分家用、個人，只在「全部」看得到 */
+export type View = 'all' | Scope;
+export const viewOf = (v: string | null): View => (v === 'home' || v === 'personal' ? v : 'all');
+export const inView = (entries: HEntry[], me: string, view: View) =>
+  view === 'all' ? entries : entries.filter(e => e.kind !== 'in' && scopeOf(e, me) === view);
+/** 首頁網址：這個月、看全部的時候不用寫 */
+export const homeUrl = (ym: string | null, today: string, view: View, path = '/daily') => {
+  const p = new URLSearchParams();
+  if (ym && ym !== ymOf(today)) p.set('m', ym);
+  if (view !== 'all') p.set('f', view);
+  return p.size ? `${path}?${p}` : path;
+};
 export const isUneven = (e: HEntry) => e.split_mode === 'split' && e.household_shares.some(s => s.fixed);
 
 /** 我跟這位家人在這一筆的帳，哪一列是欠錢的人、對我是正是負；沒有關係回 null */
@@ -261,6 +274,12 @@ export interface Draft {
   /** 自己點過家用或個人之後，再換類別就不蓋掉 */
   scopeSet: boolean;
 }
+
+/** 自己付、自己出 */
+export const isSolo = (d: Pick<Draft, 'payer' | 'mode'>, me: string) => d.payer === me && d.mode === 'self';
+/** 表單上現在算哪一邊：自己點過的優先；沒點過，跟家人有關就是家用，不然照類別 */
+export const draftScope = (d: Draft, me: string, catScope: Scope): Scope =>
+  d.scopeSet ? d.scope : d.kind === 'out' && !isSolo(d, me) ? 'home' : catScope;
 
 /** 要分這筆的所有人 */
 export const partIds = (d: Pick<Draft, 'who'>, me: string) => [me, ...d.who.filter(i => i !== me)];

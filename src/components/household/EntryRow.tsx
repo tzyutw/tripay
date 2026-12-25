@@ -1,6 +1,6 @@
 /* 日常的一列帳。版面沿用旅遊的 .exprow。 */
 import type { HEntry, Household } from '@/lib/household/types';
-import { myShare, scopeOf, spaced } from '@/lib/household/ledger';
+import { myShare, scopeOf, spaced, type View } from '@/lib/household/ledger';
 import { CatIcon, FaceName, memberOf, twd } from './bits';
 
 export const SCOPE = { home: '家用', personal: '個人' } as const;
@@ -11,7 +11,8 @@ function howPaid(e: HEntry, H: Household): string {
   return e.split_mode === 'self' ? '' : e.split_mode === 'split' ? `跟${spaced(names)}一起分` : `幫${spaced(names)}先付`;
 }
 
-export default function EntryRow({ e, H, onOpen, sub }: { e: HEntry; H: Household; onOpen: (id: string) => void; sub?: boolean }) {
+/* view＝首頁現在看哪一種：看個人時，自己付自己出的不用再寫是誰；已經分成兩邊就不用每筆標 */
+export default function EntryRow({ e, H, onOpen, sub, view = 'all' }: { e: HEntry; H: Household; onOpen: (id: string) => void; sub?: boolean; view?: View }) {
   const inc = e.kind === 'in', v = inc || e.payer_member_id === H.me ? e.amount : 0;
   const by = e.created_by ? H.members.find(m => m.user_id === e.created_by) : undefined;
   const how = inc ? '' : howPaid(e, H);
@@ -21,7 +22,7 @@ export default function EntryRow({ e, H, onOpen, sub }: { e: HEntry; H: Househol
       <span className="mid">
         <span className="t">{e.title}</span>
         <span className="s">
-          {inc ? <span className="pill gr">收入</span> : <><FaceName H={H} id={e.payer_member_id} /><span className="pill gr">{SCOPE[scopeOf(e, H.me)]}</span></>}
+          {inc ? <span className="pill gr">收入</span> : !(view === 'personal' && e.payer_member_id === H.me && e.split_mode === 'self') && <><FaceName H={H} id={e.payer_member_id} />{view === 'all' && <span className="pill gr">{SCOPE[scopeOf(e, H.me)]}</span>}</>}
           {by && by.id !== H.me && <span className="pill gr">{spaced(by.name)}記的</span>}
           {how && <span className="pill gr">{how}</span>}
         </span>

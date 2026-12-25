@@ -19,9 +19,17 @@
 .hh .months .dprow button b { font-weight: inherit; font-size: 12px; line-height: 17px }
 .hh div.tot > span:first-child { margin-right: auto; min-width: 0; overflow-wrap: anywhere }
 .hh .nmclip { display: inline-block; max-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom }
-.hh .splitby { padding: 0 14px }
-.hh .splitby > div { display: flex; justify-content: space-between; align-items: baseline; line-height: 24px; font-size: var(--fs-body); color: var(--md) }
+.hh .splitby { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 16px; padding: 0 14px }
+.hh .splitby > div { display: flex; gap: 6px; align-items: baseline; line-height: 24px; font-size: var(--fs-body); color: var(--md) }
 .hh .splitby b { font-weight: 600; font-size: var(--fs-money); color: var(--ink) }
+/* 第二層切換；下面的月份路線收矮一點，第一屏才看得到一樣多筆 */
+.hh .subseg { padding: 6px 14px 0; flex: none }
+.hh .subseg .chip { display: inline-flex; align-items: center; justify-content: center; min-width: 64px }
+.hh .subseg + .months .dprow button { height: 62px }
+.hh .subseg + .months .dprow i { margin-top: 6px }
+.hh .subseg + .months .dprow button.on i { margin-top: 3px }
+.hh .subseg + .months .dprow button::before { top: 11px }
+.hh .splitby + .incline { padding-top: 2px }
 .hh .incline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 14px 0; font-size: var(--fs-sub); color: var(--gr) }
 .hh .incline b { color: var(--ink); font-weight: 600; font-size: inherit }
 .hh .owerow { display: flex; align-items: center; gap: 8px; width: calc(100% - 28px); min-height: 48px; margin: 10px 14px 0; padding: 8px 0; border-top: 1px solid var(--ln); text-align: left; color: var(--md) }
@@ -87,6 +95,8 @@
 .hh .meta { display: flex; gap: 8px; margin-bottom: 8px }
 .hh .meta > * { height: 46px; min-width: 0; border: 1px solid var(--fl); border-radius: var(--r-chip) }
 .hh .meta .dt { display: flex; flex: none }
+.hh .meta .dt:only-child { flex: 1 }
+.hh .meta .dt:only-child label { flex: 1; justify-content: center }
 .hh .meta .dt > button { width: 44px; display: flex; align-items: center; justify-content: center; color: var(--wi) }
 .hh .meta .dt label { position: relative; display: flex; align-items: center; white-space: nowrap; font-size: var(--fs-body) }
 .hh .meta .dt input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; padding: 0; border: 0 }
