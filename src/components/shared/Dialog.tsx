@@ -14,7 +14,7 @@ export default function Dialog({ title, sub, children, actions, onClose }: {
     return () => { document.body.style.overflow = old; };
   }, []);
   return createPortal(
-    <>
+    <div className="fixed inset-0 z-50">
       <div className="scrim" />
       <div className="dlgwrap" onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}>
         <div className="dlg dlgfit" role="dialog" aria-modal="true" aria-label={title}>
@@ -24,5 +24,5 @@ export default function Dialog({ title, sub, children, actions, onClose }: {
           <div className="dlgrow">{actions}</div>
         </div>
       </div>
-    </>, document.body);
+    </div>, document.body);
 }

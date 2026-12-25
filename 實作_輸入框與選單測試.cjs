@@ -190,7 +190,8 @@ function serve(dir) {
   }));
   console.log(`   ⋯ 頁：遮罩 ${more.scrim}｜.sheet ${more.sheet}｜返回鍵 ${more.back}｜` +
               `標題「${more.title}」｜項目 ${JSON.stringify(more.items)}`);
-  ok(more.items.length === 4, `項目應為 4 個，實際 ${more.items.length}——這條等於沒驗`);
+  /* 2026-12-25 多人一起記加了「找旅伴一起記」「最近的變動」：4 → 6 */
+  ok(more.items.length === 6 && ["找旅伴一起記", "最近的變動"].every(x => more.items.includes(x)), `項目應為 6 個，實際 ${more.items.length}——這條等於沒驗`);
   ok(!more.scrim, '還有遮罩，仍是彈層');
   ok(!more.sheet, '還有 .sheet，仍是彈層');
   ok(more.back, '缺返回鍵');
