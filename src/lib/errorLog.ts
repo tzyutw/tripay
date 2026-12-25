@@ -31,6 +31,9 @@ const QUEUE_MAX = 20;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 分享連結的代碼等於鑰匙：網址要記下來之前一律先過這裡。錯誤紀錄與家人回報共用。 */
+export const maskPath = (path: string) => path.replace(/(\/share\/)[^/]+/, '$1…').slice(0, 300);
+
 /** 從網址判斷畫面名稱與行程。純函式，單元測試直接打。 */
 export function screenOf(pathname: string): { screen: string; tripId: string | null } {
   /* 正式站掛在 /tripay/ 底下，先把 base 拿掉 */
@@ -81,6 +84,38 @@ function writeQueue(q: ClientErrorRow[]): void {
   } catch { /* 無痕模式：放棄 */ }
 }
 
+/** 有沒有登入。問不出來就當作有——照原本的路送，送不進去會留在佇列。 */
+async function signedIn(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session != null;
+  } catch { return true; }
+}
+
+/** 沒登入的人的錯誤：先把可能認得出人的東西拿掉再送（資料庫會再清一次）。 */
+export function scrub(s: string): string {
+  return s
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '…')
+    .replace(/[^\s@<>"']+@[^\s@<>"']+/g, '…')
+    .replace(/[A-Za-z0-9_-]{20,}/g, '…')
+    .replace(/\+?\d[\d\s-]{6,}\d/g, '…')   // 分段寫的電話、卡號
+    .replace(/\d{4,}/g, '…')
+    .slice(0, 200);
+}
+
+/** 走 migration 026 的函式：只送畫面、種類、清過的訊息、版本。回傳送成功幾筆。 */
+async function sendAsGuest(q: ClientErrorRow[]): Promise<number> {
+  let sent = 0;
+  for (const r of q) {
+    const { error } = await supabase.rpc('guest_log_error', {
+      p_screen: r.screen, p_kind: r.kind, p_message: scrub(r.message), p_version: r.app_version,
+    });
+    if (error) break;
+    sent += 1;
+  }
+  return sent;
+}
+
 let flushing = false;
 
 /** 把佇列裡的送出去。送成功的才移除；任何一步失敗就整批留著，下次再送。 */
@@ -91,13 +126,38 @@ export async function flushErrorQueue(): Promise<void> {
     const q = readQueue();
     if (!q.length) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    const { error } = await supabase.from('client_error_log').insert(q);
+    if (!(await signedIn())) {
+      const sent = await sendAsGuest(q);
+      if (sent) writeQueue(readQueue().slice(sent));
+      return;
+    }
+    const { error } = await supabase.from('client_error_log').insert(
+      /* 舊版存在手機裡的那幾筆還沒遮過 */
+      q.map(r => ({ ...r, path: maskPath(r.path ?? '') })));
     if (!error) {
       /* 送出期間可能又進來新的，只移除送出去的那幾筆 */
       writeQueue(readQueue().slice(q.length));
     }
   } catch { /* 吞掉 */ }
   finally { flushing = false; }
+}
+
+let lastSeen = { text: '', at: 0 };
+let crashes = 0;
+const CRASH_MAX = 10;
+
+/** 沒有人接住的錯誤（整頁壞掉、程式中途出錯）。同一個錯誤可能從好幾個地方冒出來，
+ *  10 秒內只記一次；開著一次 app 最多記 10 筆，壞在迴圈裡也不會灌爆。 */
+export function logCrash(what: string, err: unknown): void {
+  try {
+    const text = messageOf(err);
+    /* 瀏覽器自己的雜訊，畫面沒有壞 */
+    if (/ResizeObserver loop/.test(text)) return;
+    if (crashes >= CRASH_MAX) return;
+    if (Date.now() - lastSeen.at < 10_000 && lastSeen.text.endsWith(text.slice(0, 1900))) return;
+    crashes += 1;
+    logClientError('other', `${what}：${text}`);
+  } catch { /* 吞掉 */ }
 }
 
 /** 記一筆。**同步回傳、永不拋錯**。 */
@@ -110,12 +170,13 @@ export function logClientError(kind: ErrorKind, err: unknown, pathname?: string)
       occurred_at: new Date().toISOString(),
       trip_id: tripId,
       screen: screen.slice(0, 60),
-      path: path.slice(0, 300),
+      path: maskPath(path),
       kind,
       message: messageOf(err),
       user_agent: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 400),
       app_version: (typeof __BUILD_SHA__ !== 'undefined' ? __BUILD_SHA__ : 'dev').slice(0, 40),
     };
+    lastSeen = { text: row.message, at: Date.now() };
     writeQueue([...readQueue(), row]);
     void flushErrorQueue();
   } catch { /* 吞掉 */ }
@@ -125,6 +186,8 @@ export function logClientError(kind: ErrorKind, err: unknown, pathname?: string)
 export function installErrorLogFlush(): void {
   try {
     window.addEventListener('online', () => { void flushErrorQueue(); });
+    window.addEventListener('error', e => { if (e.error) logCrash('程式中途出錯', e.error); });
+    window.addEventListener('unhandledrejection', e => logCrash('程式中途出錯', e.reason));
     void flushErrorQueue();
   } catch { /* 吞掉 */ }
 }

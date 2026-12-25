@@ -180,9 +180,11 @@ do $$ begin
     insert into _ok values ('3i STABLE 函式不能寫入（後台函式全部是 STABLE）');
   end;
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-             where n.nspname = 'public' and p.proname like 'admin\_%' and p.provolatile <> 's')
+             where n.nspname = 'public' and p.proname like 'admin\_%' and p.provolatile <> 's'
+               -- 025／026：Rozi 2026-12-24 同意「救回刪掉的」。會寫入的只准有這三支，多一支就紅
+               and p.proname not in ('admin_restore_expense', 'admin_set_handled', 'admin_set_guest_handled'))
     then raise exception 'FAIL 3i: 有 admin_ 函式不是 STABLE'; end if;
-  insert into _ok values ('3i 所有 admin_ 函式都是 STABLE');
+  insert into _ok values ('3i 除了救回與標記處理好，所有 admin_ 函式都是 STABLE');
 end $$;
 
 -- ── 4. 紀錄寫不進去時，記帳照常完成 ─────────────────────────────────────────

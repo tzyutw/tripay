@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import { installUpdater, installChunkRecovery } from '@/lib/swUpdate';
 import { installErrorLogFlush } from '@/lib/errorLog';
+import { installReportFlush } from '@/lib/report';
 import './index.css';
 import './map-theme.css';
 
@@ -14,6 +15,8 @@ installUpdater(registerSW);
 installChunkRecovery(window as never);
 /* 後台-D　補送上次離線時沒送出的錯誤紀錄。永不拋錯。 */
 installErrorLogFlush();
+/* 後台第一批　補送上次離線時沒送出的回報。永不拋錯。 */
+installReportFlush();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
