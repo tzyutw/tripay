@@ -52,6 +52,7 @@ src/components/shared/TransferView.tsx
 src/lib/deriveStatus*
 src/lib/expenseDraft*
 src/lib/expenseWrite*
+src/components/save-rows.test.ts
 src/lib/inAppBrowser.ts
 src/lib/settleText*
 src/lib/storedSession*
@@ -81,5 +82,7 @@ supabase/tests/032_household_invite_test.sql
 supabase/tests/032_同時按.cjs
 # ── 多人一起記第一批（2026-12-25，單 1～4）。結算檔一樣刻意不放 ──
 src/lib/expenseWrite*
+src/components/save-rows.test.ts
 supabase/tests/022*
+supabase/rollback/*
 實作_斷網與重送測試.cjs

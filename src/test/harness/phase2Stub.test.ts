@@ -1,5 +1,6 @@
 /* 第 1 張單　量測靶端出來的副卡資料對不對，以及樁的新增／修改／刪除是不是真的動到資料。
    樁錯了，後面每一張單的「畫面全對」都是假的。 */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fx from './phase2-fixtures.json';
 
@@ -133,5 +134,14 @@ describe('沒帶 ?p2= 的旅遊畫面', () => {
     expect((await get(sb.from('trips').select('*'))).map(t => t.id)).toEqual(['t1']);
     for (const t of ['people', 'cards', 'expense_splits']) expect(await get(sb.from(t).select('*'))).toEqual([]);
     expect((await get(sb.from('expenses').select('*'))).every(e => e.trip_id === 't1')).toBe(true);
+  });
+});
+
+describe('存一筆的函式', () => {
+  it('樁收的欄位跟資料庫的 save_expense 同一份', async () => {
+    await boot('screen=s01');
+    const cols = readFileSync('supabase/migrations/024_save_expense.sql', 'utf8').match(/c_cols constant text\[\] := array\[([\s\S]*?)\]/)![1].match(/\w+/g)!;
+    expect(cols.length).toBeGreaterThan(15);
+    expect((window as unknown as { __SAVE_COLS__: string[] }).__SAVE_COLS__).toEqual(cols);
   });
 });

@@ -399,12 +399,17 @@ function billFunction(name: string, body: Row) {
 /* 存、刪、補算匯率的資料庫函式（024）。跟資料庫一樣：全部成功或全部不做、人要屬於這一趟、沒有人分的不收 */
 type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[] };
 const dbErr = (code: string, message: string) => ({ data: null, error: { code, message } });
+/** save_expense 收的欄位，跟 024 的 c_cols 同一份（phase2Stub.test.ts 會比對）；多送一欄資料庫會整次拒絕 */
+const SAVE_COLS = ['trip_id', 'payer_member_id', 'title', 'category_emoji', 'category_emoji_manual', 'expense_date',
+  'foreign_amount', 'twd_amount', 'foreign_pending', 'twd_pending', 'twd_from_rate', 'exchange_rate', 'payment_method', 'payment_label',
+  'expense_type', 'individual_member_id', 'split_fill_currency', 'settled_on_spot', 'is_sponsor', 'note', 'card_id'];
+(window as unknown as { __SAVE_COLS__: string[] }).__SAVE_COLS__ = SAVE_COLS;
 const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbError | null }> = {
   save_expense: ({ p_id, p_row, p_splits, p_create }) => {
     const cur = all('expenses').find(e => e.id === p_id);
     if (!cur && !p_create) return dbErr('P0002', 'expense_not_found');
     if (cur?.deleted_at && !p_create) return { data: { status: 'deleted' }, error: null };
-    const bad = Object.keys(p_row).find(k => ['id', 'created_by', 'updated_by', 'version', 'deleted_at', 'expense_splits'].includes(k));
+    const bad = Object.keys(p_row).find(k => !SAVE_COLS.includes(k));
     if (bad) return dbErr('22023', `unknown_field ${bad}`);
     const next: Row = { ...cur, ...p_row };
     if (next.expense_type !== 'personal' && !p_splits.some(x => x.is_participating)) return dbErr('22023', 'no_splits');

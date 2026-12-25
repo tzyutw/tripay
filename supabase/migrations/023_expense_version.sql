@@ -37,5 +37,4 @@ create trigger expense_version before insert or update on public.expenses
 
 commit;
 
--- 回滾：drop trigger expense_version on expenses; drop function expense_version(); alter table expenses drop column version;
--- （024 用到 version，要先回滾 024）
+-- 退回：supabase/rollback/022_024.sql
