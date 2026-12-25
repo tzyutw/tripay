@@ -157,6 +157,7 @@ const SCAN = [
   { q: 'screen=s05',                       name: 'S-05 結算（未結算）', expand: ['查看計算依據'] },
   { q: 'screen=s05&state=settled',         name: 'S-05 結算（已結算、部分付清）', expand: ['查看計算依據'] },
   { q: 'screen=s05&state=done',            name: 'S-05 帳算清楚了', expand: ['查看計算依據'] },
+  { q: 'screen=s05&state=done&stale=1',    name: 'S-05 帳算清楚了，之後又改帳', expand: ['查看計算依據'] },
   { q: 'screen=s05&state=stale',           name: 'S-05 已結算後又改帳', expand: ['查看計算依據'] },
   { q: 'screen=s05&daily=1',               name: 'S-05 重新打開，之前在日常結過', expand: ['查看計算依據'] },
   { q: 'screen=s05&state=settled&daily=1&members=long', name: 'S-05 重新結算後，差額在日常（長名字）' },

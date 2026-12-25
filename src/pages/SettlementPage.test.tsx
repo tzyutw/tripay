@@ -2,7 +2,7 @@
  * 資料沿用原型的 demoExpenses()；fixture s05 是原型在 partial 狀態抓的。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent, render as rtlRender } from '@testing-library/react';
+import { cleanup, screen, waitFor, fireEvent, render as rtlRender } from '@testing-library/react';
 import { Routes, Route } from 'react-router-dom';
 import screens from '@/test/fixtures/screens.json';
 import { render, makeSupabaseMock, Providers } from '@/test/utils';
@@ -286,6 +286,20 @@ describe('B-5　S-05 全員付清', () => {
     expect(svg!.querySelector('.trail'), '殘影要在 .plane 之外').not.toBeNull();
     /* 舊的 popIn 慶祝已經不在 */
     expect(flat()).not.toContain('✨');
+  });
+
+  it('全部付清之後又改了帳：照付過的金額顯示、說有變動、按得到「重新計算」', async () => {
+    allCleared();
+    const paid = (state.settlements[0] as { settlement_items: { amount: number }[] }).settlement_items;
+    await show();
+    expect(screen.queryByText('重新計算'), '帳沒變就不出現').toBeNull();
+    cleanup();
+    paid[0].amount += 300;
+    await show();
+    const amounts = [...document.querySelectorAll('[data-tx]')].map(x => x.textContent!.replace(/\s+/g, '')).join('|');
+    for (const i of paid) expect(amounts).toContain(i.amount.toLocaleString());
+    expect(flat()).toContain('數字跟現在的帳不一樣了');
+    expect(screen.getByText('重新計算')).toBeInTheDocument();
   });
 
   it('S-05-17　回顧卡：數字帶符號，標籤純文字', async () => {
