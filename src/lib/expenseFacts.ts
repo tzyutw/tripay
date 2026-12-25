@@ -59,7 +59,7 @@ export function facts(row: Row, splits: Row[] | null, ctx: FactsCtx, proxies?: E
     const f = row.split_fill_currency === 'FOR';
     out.set(ctx.name(String(s.member_id)), f ? forc(s.split_amount_foreign) : twd(s.split_amount));
   }
-  if (proxies) out.set('代購', proxies.map(i => {
+  if (proxies) out.set('代購', [...proxies].sort((a, b) => a.sort_order - b.sort_order).map(i => {
     const by = i.buyer_member_id && i.buyer_member_id !== row.payer_member_id ? ctx.name(i.buyer_member_id) : '';
     const to = i.for_member_id ? ctx.name(i.for_member_id) : i.outside ? i.expense_proxy_names?.name ?? '別人' : '';
     const a = i.amount_foreign != null ? forc(i.amount_foreign) : i.amount_twd != null ? twd(i.amount_twd) : '';

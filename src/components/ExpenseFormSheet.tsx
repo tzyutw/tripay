@@ -31,8 +31,8 @@ import { parseAmount, formatAmount, caretAfterFormat, roundWholeAmount } from '@
 import { decimalsFor } from '@/lib/currencyTable';
 import { calc, tripRate } from '@/lib/summary';
 import ProxyBlock from '@/components/ProxyBlock';
-import { freshPeople, fromProxies, NO_PROXY, proxyError, proxyItems, proxyRows, withProxy, type ProxyForm } from '@/lib/proxyForm';
-import { addProxyPeople } from '@/lib/proxyPeople';
+import { dropHidden, fromProxies, NO_PROXY, proxyError, proxyItems, proxyRows, renewIds, withProxy, withSpare, type ProxyForm } from '@/lib/proxyForm';
+import { settlePeople } from '@/lib/proxyPeople';
 import type { ExpenseCalc } from '@/lib/summary';
 import {
   MSG_NO_RATE,
@@ -400,8 +400,9 @@ function blank(
   };
 }
 
-function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_members']): FormState {
+function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_members'], cur: string): FormState {
   const on = e.expense_splits.filter(s => s.is_participating).map(s => s.member_id);
+  const px = fromProxies(e, cur);
   const indiv: Record<string, string> = {};
   for (const s of e.expense_splits) {
     const v = e.split_fill_currency === 'FOR' ? s.split_amount_foreign : s.split_amount;
@@ -417,7 +418,8 @@ function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_member
     kind: e.individual_member_id ? 'single' : (e.expense_type === 'individual' ? 'individual' : 'shared'),
     /* 🔴 R-10　0 人的舊帳**照實顯示 0 人**，不准自動變成全部勾選——
        那等於使用者沒動手、帳就被改掉了。`personal`（自己的）本來就沒有參與列，維持原樣。 */
-    parts: on.length || e.expense_type !== 'personal' ? on : members.map(m => m.id),
+    /* 代購「剩下的算我自己的」只存了付款人一位，切回「一起分」要是大家 */
+    parts: !px.on || px.rest === 'all' ? (on.length || e.expense_type !== 'personal' ? on : members.map(m => m.id)) : members.map(m => m.id),
     single: e.individual_member_id,
     /* 載入既有紀錄：存的那一邊是**使用者的**（不准被切幣別覆蓋），另一邊是空的 */
     indiv, fillCur: e.split_fill_currency,
@@ -425,7 +427,7 @@ function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_member
     /* 0 人時直接展開名單，提示與可以重新勾的人一起出現 */
     partsOpen: on.length === 0 && e.expense_type !== 'personal' && !e.individual_member_id,
     onSpot: e.settled_on_spot, sponsor: e.is_sponsor,
-    note: e.note ?? '', px: fromProxies(e),
+    note: e.note ?? '', px,
   };
 }
 
@@ -531,6 +533,9 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   };
   const keepDraft = () => saveDraft(tripId, { id: idRef.current, sent: sentRef.current, mixed: mixedRef.current, apart: [...apart.current], f });
 
+  /* 這張表單送過代購件：之後關掉代購再存，要說清楚是清空 */
+  const pxSent = useRef(false);
+
   const [f, setF] = useState<FormState>(() => draft?.f ?? fresh());
   const members = book ? membersFor(trip, book, f.cardId) : base;
   useEffect(() => {
@@ -562,7 +567,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const opened = useRef<{ version: number; snap: string; row: CurrentExpense } | null>(null);
   useEffect(() => {
     if (!loaded || (opened.current && snapshot(latest.current) !== opened.current.snap)) return;
-    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members), loaded, trip, book) : fromExpense(loaded, base);
+    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members, cur), loaded, trip, book) : fromExpense(loaded, base, cur);
     opened.current = { version: loaded.version, snap: snapshot(next), row: loaded as CurrentExpense };
     setF(next);
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -655,7 +660,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const factsOf = (e: CurrentExpense) => facts({ ...e }, e.expense_splits.map(s => ({ ...s })), factsCtx, e.expense_proxy_items);
   const against = (now: CurrentExpense): Diff[] => {
     const mine = buildRows(f, trip, members, { tripId });
-    return diffFacts(facts(mine.row, mine.splitRows, factsCtx, book ? undefined : proxyItems(f, cur)), factsOf(now));
+    return diffFacts(facts(mine.row, mine.splitRows, factsCtx, book ? undefined : proxyItems(withSpare(f), cur)), factsOf(now));
   };
   /** 對方那次跟我打開時看到的一樣（只是重存一次），或改得跟我一樣：不用問 */
   const sameToMe = (now: CurrentExpense) =>
@@ -704,20 +709,23 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
       const rows = async () => {
-        const r = buildRows(f, trip, members, { tripId });
+        const r = buildRows(g, trip, members, { tripId });
         if (book) return placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null);
-        await addProxyPeople(freshPeople(f), qc);
+        const there = opened.current?.row.expense_proxy_items ?? [], known = new Set(there.map(i => i.id));
+        const proxies = proxyRows(await settlePeople(dropHidden(g, known), qc, clash ? known : undefined), cur);
         /* 沒有代購、以前也沒有過，就不送：這一筆跟代購無關 */
-        const proxies = proxyRows(f, cur);
-        return { ...r, ...(proxies.length || loaded?.expense_proxy_items?.length || mayExist.current || clash ? { proxies } : {}) };
+        const send = proxies.length || there.length || loaded?.expense_proxy_items?.length || mayExist.current || pxSent.current;
+        pxSent.current ||= proxies.length > 0;
+        return { ...r, ...(send ? { proxies } : {}) };
       };
-      const sent = snapshot(f);
+      let g = f;
       let before: { sent: string | null; mixed: boolean } = { sent: null, mixed: false };
       if (!isEdit) {
-        if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) newDraftId();
+        if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) { newDraftId(); g = renewIds(f); setF(g); }
         before = { sent: sentRef.current, mixed: mixedRef.current };
-        mixedRef.current ||= sentRef.current !== null && sentRef.current !== sent;
+        mixedRef.current ||= sentRef.current !== null && sentRef.current !== snapshot(g);
       }
+      const sent = snapshot(g);
       const eid = expenseId ?? idRef.current;
       if (!isEdit) {
         sentRef.current = sent;
@@ -823,12 +831,14 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
   });
   /* 那筆已經刪掉，把我打的重新記成一筆 */
+  const againRef = useRef<FormState | null>(null);
   const again = useMutation({
     mutationFn: guardedWrite(async () => {
-      const { row, splitRows } = buildRows(f, trip, members, { tripId }), proxies = proxyRows(f, cur);
-      await addProxyPeople(freshPeople(f), qc);
-      /* 這是新的一筆：件的編號也要新的，舊的還跟著刪掉的那筆 */
-      await writeExpense(idRef.current, { rows: async () => ({ row, splitRows, ...(proxies.length ? { proxies: proxies.map(x => ({ ...x, id: newId() })) } : {}) }), sent: snapshot(f) }, { create: true });
+      const { row, splitRows } = buildRows(f, trip, members, { tripId });
+      /* 這是新的一筆：件的編號也要新的，舊的還跟著刪掉的那筆。再按一次要是同一組編號 */
+      againRef.current ??= renewIds(f);
+      const proxies = proxyRows(await settlePeople(dropHidden(againRef.current, new Set()), qc, new Set()), cur);
+      await writeExpense(idRef.current, { rows: async () => ({ row, splitRows, ...(proxies.length ? { proxies } : {}) }), sent: snapshot(f) }, { create: true });
     }),
     onSuccess: () => {
       for (const k of ['expenses', 'expense-dates', 'trip-member-usage']) void qc.invalidateQueries({ queryKey: [k, tripId] });
@@ -1068,13 +1078,13 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             <ProxyBlock px={f.px} payer={f.payer} me={role.mate ? role.me : trip.owner_member_id} members={members} currency={cur} split={c.proxy}
               onChange={px => { setF(s => ({ ...s, px: !px.on || s.px?.on ? px
                 /* 原本就記好的「一起分」不能因為按了代購就變成付款人一個人的 */
-                : { ...px, rest: isEdit && s.kind === 'shared' ? 'all' : px.rest } })); setErrors(e => ({ ...e, px: '' })); }} />
+                : { ...px, rest: isEdit && s.kind === 'shared' ? 'all' : px.rest }, ...(px.on && !s.px?.on && s.kind === 'single' ? { parts: members.map(m => m.id) } : {}) })); setErrors(e => ({ ...e, px: '' })); }} />
             {errors.px && <p className="err" role="alert">{errors.px}</p>}
           </div>
         )}
 
         {/* S-04-11　分帳方式 */}
-        {!(book && f.sponsor) && !(f.px?.on && (!f.px.items.length || c.proxy?.whole)) && <div className="fld">
+        {!(book && f.sponsor) && !(f.px?.on && (!f.px.items.length || c.proxy?.whole) && !hasNoParts(f)) && <div className="fld">
           <span className="lbl">{f.px?.on ? '剩下的怎麼分' : '分帳方式'}</span>
           {f.px?.on ? <Seg options={[{ value: 'all' as const, label: '一起分' }, { value: 'own' as const, label: f.payer && f.payer === (role.mate ? role.me : trip.owner_member_id) ? '算我自己的' : '付的人自己' }]}
             value={f.px.rest} onChange={rest => setF(s => ({ ...s, px: { ...s.px!, rest } }))} /> : <Seg

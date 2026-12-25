@@ -9,7 +9,7 @@ import { decimalsFor, currencyName } from '@/lib/currencyTable';
 import { getCurrencySymbol } from '@/lib/currencies';
 import { gap, money } from '@/lib/format';
 import { newId } from '@/lib/expenseDraft';
-import { blankItem, buyerOf, isUnknown, PX_OVER, togglePerson, type ProxyDraft, type ProxyForm } from '@/lib/proxyForm';
+import { blankItem, buyerOf, isUnknown, noAmt, PX_OVER, togglePerson, type ProxyDraft, type ProxyForm } from '@/lib/proxyForm';
 import type { ProxySplit } from '@/lib/proxy';
 import type { ExpenseProxyItem, TripMember } from '@/types/database';
 
@@ -37,6 +37,8 @@ export default function ProxyBlock({ px, payer, me, members, currency, split, on
   const picked = px.items.flatMap(i => i.who?.kind === 'person' ? [i.who] : []);
   const book = [...people.filter(p => !inTrip(p)).map(p => ({ kind: 'person' as const, id: p.id, name: p.name, emoji: p.emoji })),
     ...picked.filter((p, k) => !people.some(x => x.id === p.id) && picked.findIndex(x => x.id === p.id) === k)];
+  /** 還沒分出去的，用填的那個幣別 */
+  const left = split && !split.over ? (currency === 'TWD' ? split.rest : split.restForeign) : null;
   const has = (kind: string, id: string) => px.items.some(i => i.who?.kind === kind && 'id' in i.who && i.who.id === id);
 
   const add = (raw: string) => {
@@ -77,7 +79,7 @@ export default function ProxyBlock({ px, payer, me, members, currency, split, on
               <span className="rowname">{name}</span>
               <span className="cur">{sym}</span>
               <ItemAmount value={i.amt} decimals={dec} label={`${name}這一件的${currencyName(currency)}`}
-                placeholder={isUnknown(i, payer) ? '還不知道' : !i.amt.trim() ? (auto ? formatAmount(String(Math.round(auto)), dec) : '全部') : ''} onChange={amt => setItem(i.id, { amt })} />
+                placeholder={isUnknown(i, payer) ? '還不知道' : noAmt(i) ? (auto ? formatAmount(String(Math.round(auto)), dec) : '全部') : ''} onChange={amt => setItem(i.id, { amt })} />
               <button type="button" className="ic2" aria-label={`拿掉${name}`} onClick={() => onChange({ ...px, items: px.items.filter(x => x.id !== i.id) })}><Icon name="close" size={18} /></button>
             </div>
             <div className="buyfoot">
@@ -87,7 +89,7 @@ export default function ProxyBlock({ px, payer, me, members, currency, split, on
                   setOpen(showBy ? open.filter(x => x !== i.id) : [...open, i.id]);
                   if (showBy) setItem(i.id, { by: null });
                 }}>別人幫的</button>}
-                {other && !i.amt.trim() && split && (split.restForeign ?? split.rest) != null && <button type="button" className="chip tapchip" onClick={() => setItem(i.id, { amt: formatAmount(String(currency === 'TWD' ? split.rest : split.restForeign), dec) })}>整筆都是</button>}
+                {other && noAmt(i) && Boolean(left) && <button type="button" className="chip tapchip" onClick={() => setItem(i.id, { amt: formatAmount(String(left), dec) })}>整筆都是</button>}
                 {other && !mate && m?.id !== by && w?.kind !== 'hidden' && <button type="button" className="chip tapchip" onClick={() => { setOpen(open.filter(x => x !== i.id)); setItem(i.id, { who: { kind: 'member', id: by! } }); }}>{by === me ? '我' : '他'}自己要的</button>}
               </div>
               {part?.twd != null && <span className="twd">台幣 {money(part.twd)}</span>}

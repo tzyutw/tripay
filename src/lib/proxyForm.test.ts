@@ -1,6 +1,6 @@
 /* 記一筆的代購：表單怎麼變成要存的資料、什麼時候擋下來 */
 import { describe, expect, it } from 'vitest';
-import { blankItem, fromProxies, proxyError, proxyRows, togglePerson, withProxy, NO_PROXY, type ProxyDraft, type ProxyForm } from './proxyForm';
+import { blankItem, dropHidden, renewIds, fromProxies, proxyError, proxyRows, togglePerson, withProxy, NO_PROXY, type ProxyDraft, type ProxyForm } from './proxyForm';
 import { buildRows, type FormState } from '@/components/ExpenseFormSheet';
 import { loadDraft, saveDraft, worthKeeping } from './expenseDraft';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
@@ -53,7 +53,7 @@ describe('代購要存的資料', () => {
     const e = { individual_member_id: 'a', expense_proxy_items: [
       { id: 'i2', sort_order: 1, buyer_member_id: 'b', for_member_id: null, outside: true, amount_foreign: 500, amount_twd: null, cash: true, expense_proxy_names: null },
       { id: 'i1', sort_order: 0, buyer_member_id: null, for_member_id: null, outside: true, amount_foreign: 3000, amount_twd: null, cash: false, expense_proxy_names: { person_id: 'p1', name: '阿明', emoji: '', typed_by: null } }] } as unknown as ExpenseWithSplits;
-    const px = fromProxies(e);
+    const px = fromProxies(e, 'JPY');
     expect(px.items.map(i => [i.id, i.who?.kind, i.by, i.amt, i.cash])).toEqual([['i1', 'person', null, '3,000', false], ['i2', 'hidden', 'b', '500', true]]);
     const L = proxyRows(form(px), 'JPY');
     expect(L[1]).toMatchObject({ id: 'i2', outside: true, amount_foreign: 500, cash: true });
@@ -91,4 +91,25 @@ describe('點人', () => {
     saveDraft('t', { id: 'x', sent: null, f });
     expect(loadDraft('t', form({ on: false }), ['a', 'b', 'c'], [])?.f.px).toEqual(f.px);
   });
+});
+
+describe('審查抓到的', () => {
+  it('填 0 等於沒填，不能繞過「你幫買的要先填金額」', () => {
+    expect(proxyError(form({ items: [it1({ who: ming }), it1({ by: 'b', amt: '0' })] }), 'JPY', 2100)).toContain('要先填金額');
+  });
+  it('行程改過幣別：照比例換；少一邊換不了就原樣留著，不當成新幣別', () => {
+    const e = { foreign_amount: 10000, twd_amount: 2000, expense_proxy_items: [{ id: 'x', sort_order: 0, buyer_member_id: null, for_member_id: null, outside: false, amount_foreign: null, amount_twd: 500, cash: false }] } as unknown as ExpenseWithSplits;
+    expect(fromProxies(e, 'JPY').items[0].amt).toBe('2,500');
+    const px = fromProxies({ ...e, foreign_amount: null }, 'JPY');
+    expect(proxyRows(form(px, { forAmt: '', twdAmt: '2,000' }), 'JPY')[0]).toMatchObject({ amount_foreign: null, amount_twd: 500 });
+    expect(proxyRows(form(px, { forAmt: '10,000', twdAmt: '2,000' }), 'JPY')[0]).toMatchObject({ amount_foreign: 2500, amount_twd: null });
+  });
+  it('換成新的一筆時件的編號全換；看不到名字又不在了的，改成還沒填幫誰', () => {
+    const f = form({ spare: 's', items: [it1({ id: 'h', who: { kind: 'hidden' }, amt: '100' }), it1({ who: ming })] }), g = renewIds(f);
+    expect(g.px!.items.map(i => i.id).filter(id => f.px!.items.some(i => i.id === id))).toEqual([]);
+    expect(g.px!.spare).not.toBe('s');
+    expect(proxyRows(dropHidden(f, new Set()), 'JPY')[0]).toMatchObject({ outside: false, amount_foreign: 100 });
+    expect(proxyRows(dropHidden(f, new Set(['h'])), 'JPY')[0]).toMatchObject({ outside: true });
+  });
+  it('外幣整數的件存檔前四捨五入', () => expect(proxyRows(form({ items: [it1({ amt: '150.6' })] }), 'JPY')[0].amount_foreign).toBe(151));
 });

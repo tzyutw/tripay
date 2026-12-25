@@ -442,7 +442,14 @@ const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbErro
     if ([next.payer_member_id, next.individual_member_id, ...p_splits.map(x => x.member_id)].some(x => x != null && !mine.has(x)))
       return dbErr('22023', 'member_not_in_trip');
     const at = new Date().toISOString(), splits = p_splits.map(x => ({ created_at: at, ...DEFAULTS.expense_splits, ...x, expense_id: p_id }));
-    const px = p_proxies ? { expense_proxy_items: savedItems(p_id, p_proxies, all('people')) } : {};
+    /* 跟 060 的 write_proxy_items 一樣會擋下來的三種 */
+    for (const x of p_proxies ?? []) {
+      const of = all('expenses').find(e => ((e.expense_proxy_items ?? []) as Row[]).some(i => i.id === x.id)), was = ((of?.expense_proxy_items ?? []) as Row[]).find(i => i.id === x.id);
+      if (of && of.id !== p_id) return dbErr('22023', 'bad_proxies');
+      if (x.outside && !x.person_id && !was) return dbErr('22023', 'proxy_name');
+      if (x.person_id && !all('people').some(p => p.id === x.person_id) && !was) return dbErr('22023', 'proxy_person');
+    }
+    const px = p_proxies ? { expense_proxy_items: savedItems(p_id, p_proxies, all('people'), (cur?.expense_proxy_items ?? []) as Row[]) } : {};
     const list = all('expense_splits');
     for (const g of list.filter(x => x.expense_id === p_id)) list.splice(list.indexOf(g), 1);
     list.push(...splits);
