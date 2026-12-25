@@ -1,29 +1,26 @@
 # 常設 C3 的白名單（一行一個 glob）。**每一節指令開工時換成那一節的範圍。**
-# 目前這份是「正式版找到的 7 個問題」：沒網路、慢網路、清晨日期、文字摘要、誤關表單、從 LINE 登入。
-# 不動結算（src/lib/summary.ts、settlementView.ts、supabase/）與資料庫。
+# 目前這份是「後台第一批」：要處理的、救回刪掉的帳、回報問題、整頁壞掉、隱私權文字。不動結算。
 src/App.tsx
+src/components/ErrorBoundary.test.tsx
+src/components/ErrorBoundary.tsx
+src/components/Icon.tsx
+src/components/ReportSheet.tsx
+src/components/shared/ReadError.tsx
+src/lib/admin/*
+src/lib/errorLog.test.ts
+src/lib/errorLog.ts
+src/lib/report.test.ts
+src/lib/report.ts
+src/main.tsx
 src/map-theme.css
-src/components/AuthLayout.tsx
-src/components/ExpenseFormSheet.tsx
-src/components/TripFormSheet*
-src/components/shared/TransferView.tsx
-src/lib/deriveStatus*
-src/lib/expenseDraft*
-src/lib/expenseWrite*
-src/lib/inAppBrowser.ts
-src/lib/messages.ts
-src/lib/settleText*
-src/lib/storedSession*
-src/lib/supabaseClient.ts
-src/pages/ExpenseListPage.tsx
-src/pages/LoginPage*.tsx
-src/pages/SettlementPage.tsx
-src/pages/SettingsPage.tsx
-src/pages/SharePage.tsx
-src/pages/TripListPage.tsx
-src/test/setup.ts
-src/test/utils.tsx
-src/test/harness/*
-實作_斷網與重送測試.cjs
+src/pages/LoginPage.tsx
+src/pages/PrivacyPage.tsx
+src/pages/admin/*
+src/test/fixtures/adminFixture.ts
+src/test/harness/admin.tsx
+supabase/migrations/025_admin_batch1.sql
+supabase/migrations/026_guest_error_log.sql
+supabase/tests/018_admin_dashboard_test.sql
+supabase/tests/025_admin_batch1_test.sql
 常設檢查/*
 常設檢查/lib/*
