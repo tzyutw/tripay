@@ -14,6 +14,8 @@ export interface SelfChoice { name: string; emoji: string; members: { trip: stri
 export interface SelfState {
   /** 我是通訊錄的誰；還不知道就是空的 */
   person: string | null;
+  /** 不確定時的猜測，只用在畫面上寫「你」還是名字；不寫進資料 */
+  guess: string | null;
   /** 推不出來、要問的選項。空的＝不用問 */
   ask: SelfChoice[];
 }
@@ -34,7 +36,9 @@ export function planSelf(trips: SelfTrip[], people: SelfPerson[], home: string |
   const marked = (kind: 'trip' | 'statement') => trips.filter(t => t.kind === kind)
     .flatMap(t => t.trip_members.filter(m => m.id === t.owner_member_id));
   const inBook = (L: SelfMember[]) => L.flatMap(m => m.person_id && mine.has(m.person_id) ? [m.person_id] : []);
-  const person = (home && mine.has(home) ? home : null) ?? most(inBook(marked('trip'))) ?? most(inBook(marked('statement')));
+  const person = (home && mine.has(home) ? home : null) ?? most(inBook(marked('trip')));
+  /* 帳單標的只能用猜的：以前的帳單一律標主卡人，家人的主卡會認錯 */
+  const guess = person ?? most(inBook(marked('statement')));
   /* 舊行程的成員沒有連到通訊錄，只能認名字 */
   const names = new Set(person ? [] : marked('trip').map(nameOf)), name = names.size === 1 ? [...names][0] : null;
   const open = trips.filter(t => !t.owner_member_id && t.trip_members.length > 0);
@@ -50,7 +54,7 @@ export function planSelf(trips: SelfTrip[], people: SelfPerson[], home: string |
     const c = ask.get(nameOf(m)) ?? { name: nameOf(m), emoji: m.emoji, members: [] };
     c.emoji ||= m.emoji; c.members.push({ trip: t.id, id: m.id, person: m.person_id }); ask.set(nameOf(m), c);
   }
-  return { person, fill, ask: [...ask.values()].sort((a, b) => b.members.length - a.members.length) };
+  return { person, guess, fill, ask: [...ask.values()].sort((a, b) => b.members.length - a.members.length) };
 }
 
 async function load(): Promise<{ trips: SelfTrip[]; people: SelfPerson[]; home: string | null }> {
@@ -91,10 +95,10 @@ export function useSelf() {
   return useQuery<SelfState>({
     queryKey: ['self'],
     queryFn: async () => {
-      const { trips, people, home } = await load(), { fill, person, ask } = planSelf(trips, people, home);
+      const { trips, people, home } = await load(), { fill, person, guess, ask } = planSelf(trips, people, home);
       /* 補不進去不擋畫面：下次打開再補 */
       if (fill.length) await mark(fill).then(n => { if (n) stale(qc); }, e => console.error(e));
-      return { person, ask };
+      return { person, guess, ask };
     },
   });
 }

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { render } from '@/test/utils';
-import { bootStub, rows, stub } from '@/test/stubSupabase';
+import { bootStub, rows, stub, knowSelf } from '@/test/stubSupabase';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import ExpenseListPage from '@/pages/ExpenseListPage';
@@ -55,7 +55,7 @@ describe('新的一筆', () => {
   });
   /* 帳單、成員、主卡人，第 4 次是消費＋分帳一起（024 之後沒有第 5 次） */
   it.each([1, 2, 3, 4].flatMap(n => [[n, false], [n, true]] as [number, boolean][]))('斷在第 %i 次寫入（寫進去了但沒收到回應：%s），再按一次只會有一筆、一份帳單', async (n, lost) => {
-    await go('/bills'); const bills0 = rows().trips.length;
+    await go('/bills', knowSelf); const bills0 = rows().trips.length;
     await add(/5521/, '2026-11-20');
     type Call = (...a: unknown[]) => unknown;
     const db = stub() as unknown as { from: (t: string) => Record<string, Call>; rpc: Call }, { from, rpc } = db;
@@ -200,6 +200,10 @@ describe('另一邊已經記過同一筆', () => {
     press('不用再記'); await saved(); expect(live()).toHaveLength(n);
     await add(/5521/, '2026-08-20'); await read(); press('記下來'); await screen.findByText('這筆好像記過了');
     press('是另一筆'); await saved(); expect(live()).toHaveLength(n + 1);
+  });
+  it('日常記的是小美付的：她欠帳單、你欠日常，剛好對，不問直接存', async () => {
+    await go('/bills', () => { daily(); rows().household_members.push({ id: 'h-mei', name: '小美', user_id: null, person_id: 'p-mei' }); rows().household_entries[0].payer_member_id = 'h-mei'; });
+    const n = live().length; await add(/5521/, '2026-08-20'); await read(); press('記下來'); await saved(); expect(live()).toHaveLength(n + 1);
   });
   it('差 4 天、金額不一樣、日常讀不到：直接存', async () => {
     for (const prep of [() => daily('2026-08-16'), () => daily('2026-08-20', 501), () => {}]) {

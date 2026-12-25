@@ -340,7 +340,10 @@ export function recentTitles(entries: HEntry[], d: Draft): HEntry[] {
 
 /* ── 可能記過了 ── */
 
-export interface Candidate { id?: string; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
+/** 誰付的：通訊錄的編號（連得到才有）、名字、確定是登入的人 */
+export interface Payer { person: string | null; name: string; me?: boolean }
+export const samePayer = (a: Payer, b: Payer) => Boolean(a.me && b.me) || (a.person && b.person ? a.person === b.person : a.name.trim() === b.name.trim());
+export interface Candidate { id?: string; payer?: Payer; date: string; twd: number; foreign: boolean; what: string; where: string; by: string }
 const DAY = 86_400_000;
 /** 前後 3 天內、金額相同就問一次。國外的台幣各家匯率不同，差 8% 以內也問。 */
 export function findDuplicate(amount: number, date: string, L: Candidate[]): Candidate | undefined {
