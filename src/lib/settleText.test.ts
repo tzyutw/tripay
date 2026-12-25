@@ -9,7 +9,7 @@ const exp = (o = {}) => ({ id: 'e', title: '晚餐', expense_type: 'shared', pay
   twd_pending: false, foreign_pending: true, settled_on_spot: false, is_sponsor: false, individual_member_id: null, split_fill_currency: 'TWD',
   expense_date: '2026-03-14', created_at: '2026-03-14T00:00:00Z',
   expense_splits: ['a', 'b'].map(member_id => ({ member_id, is_participating: true, split_amount: null, split_amount_foreign: null })), ...o });
-const old = [{ from_member_id: 'b', to_member_id: 'a', amount: 300 }];
+const old = [{ created_at: '2026-03-20', settlement_items: [{ from_member_id: 'b', to_member_id: 'a', amount: 300 }] }] as never;
 
 describe('複製文字摘要', () => {
   it('還沒結算：用現在的帳，並寫明', () => {
@@ -27,7 +27,7 @@ describe('複製文字摘要', () => {
     expect(t).toContain('還有 1 筆沒有台幣金額，沒算進來');
   });
   it('打平與沒有消費', () => {
-    expect(settleText(trip('settled'), [] as never, [])).toBe('釜山 結算\n大家剛好打平');
+    expect(settleText(trip('settled'), [] as never, [{ created_at: '2026-03-20', settlement_items: [] }])).toBe('釜山 結算\n大家剛好打平');
     expect(settleText(trip(), [] as never, null)).toBe('釜山 還沒有消費紀錄');
   });
 });

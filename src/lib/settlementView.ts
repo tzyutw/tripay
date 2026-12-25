@@ -11,6 +11,7 @@
  *   `items` 傳 null／undefined ＝ 沒有 confirmed 結算
  *   其他（planned／active，包含「重新計算」之後）→ 一律即時值
  */
+import type { PastSettlement } from './proxy';
 import type { Tx } from './summary';
 
 export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number; via_household?: boolean }
@@ -41,4 +42,11 @@ export function settlementView(
   const tx = its.map(i => ({ from: i.from_member_id, to: i.to_member_id, amount: i.amount }));
   const stale = memberIds.some(id => Math.abs((live.net[id] ?? 0) - (net[id] ?? 0)) > 1);
   return { frozen, tx, net, stale };
+}
+
+/** 即時值要扣掉哪幾次已經付清的。`L` 由新到舊。
+ *  已結算的行程要跟最近那一次用同一個算法：它只算差額，就扣更早的；它是全額，就一毛都不扣 */
+export function pastFor(status: string, L: PastSettlement[]): { past: PastSettlement[]; carry?: boolean } {
+  if (!(status === 'settled' || status === 'archived') || !L.length) return { past: L };
+  return L[0].carries ? { past: L.slice(1), carry: true } : { past: [], carry: false };
 }

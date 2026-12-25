@@ -15,6 +15,7 @@
  * 結算頁那段若改了，這裡要跟著改；`AdminPage.test.tsx` 會用同一份資料
  * 分別渲染結算頁與後台，比對轉帳金額，對不上就紅。
  */
+import { pastFor } from '@/lib/settlementView';
 import { tripSummary, settleTrip, type Tx } from '@/lib/summary';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import type { ExpenseWithSplits, SettlementItem, TripWithMembers } from '@/types/database';
@@ -57,10 +58,11 @@ export function familySettlementView(
   trip: TripWithMembers,
   expenses: ExpenseWithSplits[],
   confirmed: ConfirmedSettlement | null,
+  done: ConfirmedSettlement[] = confirmed ? [confirmed] : [],
 ): FamilySettlementView {
   const display = deriveDisplayStatus(trip);
   const S = tripSummary(trip, expenses, display);
-  const { net, tx } = settleTrip(S, expenses, trip);
+  const { net, tx } = settleTrip(S, expenses, trip, pastFor(trip.status, done));
   const members = S.t.members;
   const items = confirmed?.settlement_items ?? [];
 

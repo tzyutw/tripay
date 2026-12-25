@@ -10,11 +10,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/contexts/ToastContext';
 import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
-import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense } from '@/lib/summary';
-import { money, memberLabel } from '@/lib/format';
+import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense, type Tx } from '@/lib/summary';
+import { gap, money, memberLabel } from '@/lib/format';
 import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
 import { clearItem, freshWhen, useRole } from '@/lib/together';
-import { settlementView } from '@/lib/settlementView';
+import { pastFor, settlementView } from '@/lib/settlementView';
 import { spaced } from '@/lib/household/ledger';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
@@ -26,7 +26,11 @@ import { placeOf } from '@/lib/map/places';
 import SettleBreakdown from '@/components/shared/SettleBreakdown';
 import ExpenseFormSheet from '@/components/ExpenseFormSheet';
 import { EXPENSE_ROW } from '@/types/database';
-import type { TripWithMembers, SettlementItem, ExpenseWithSplits } from '@/types/database';
+import type { TripWithMembers, ExpenseWithSplits } from '@/types/database';
+import { settlementsOf } from '@/lib/settlements';
+import { proxyShare, viewerOf } from '@/lib/proxyView';
+import type { Paid } from '@/lib/proxy';
+import { ProxyDues } from '@/components/ProxyNotes';
 import Avatar from '@/components/shared/Avatar';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -39,11 +43,6 @@ interface MemberBalance {
 interface CalcData {
   settlement_id: string;
   member_balances?: MemberBalance[];
-}
-
-interface SettlementWithItems {
-  id: string; trip_id: string; status: string; created_at: string;
-  settlement_items: SettlementItem[];
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -67,6 +66,8 @@ export interface Breakdown {
      併成一行的話 Ning 顯示 −$37,500，看不出那 5 萬是代收的。
      不是付款人時為 0，整行不顯示。 */
   sponsorHeld: number; sponsorHeldN: number;
+  /** 前幾次結算已經付清的。正的＝他付出去的。只有代購的行程才會扣 */
+  settled?: number;
   due: number;                       // 應分攤 ＝ shared + self + each
   /* 🔴 實-12　每一行是哪幾筆（計算依據點開的明細）。**在累加金額的同一個地方記下**，
      所以「清單加總＝那一行」是結構上保證的，不是事後對出來的。 */
@@ -112,13 +113,32 @@ export function breakdownFor(
   expenses: ExpenseWithSplits[],
   trip: TripWithMembers,
   id: string,
+  paidBefore: Paid[] = [],
 ): Breakdown {
   let shared = 0, sharedN = 0, self = 0, selfN = 0, each = 0, eachN = 0;
   let paid = 0, paidN = 0, fronted = 0, frontedN = 0;
   let sponsor = 0, sponsorN = 0, sponsorHeld = 0, sponsorHeldN = 0;
   const items = emptyItems();
+  /* 有代購的帳：付款人自己的（自己的份、幫沒同行的人買的）不算幫大家墊；
+     別人的件是指名算他的，剩下的照原本的分法 */
+  function withProxies(e: ExpenseWithSplits, c: ReturnType<typeof calc>) {
+    if (c.twdPending || c.twdTotal == null) return;
+    const payer = e.payer_member_id, parts = c.proxy!.parts, own = e.individual_member_id != null;
+    const add = (k: keyof BreakdownItems, amount: number, n: number) => items[k].push({
+      id: e.id, title: e.title, date: e.expense_date, created: new Date(e.created_at).getTime(), payer, n, amount });
+    const of = (m: string) => parts.reduce((a, p) => a + (p.who === m ? p.twd ?? 0 : 0), 0);
+    const got = of(id), rest = (c.shares[id] ?? 0) - got, heads = own ? 1 : e.expense_splits.filter(s => s.is_participating).length || 1;
+    if (payer === id) {
+      const front = c.twdTotal - got - (own ? rest : 0);
+      paid += c.twdTotal; paidN += 1;
+      if (front) { fronted += front; frontedN += 1; add('fronted', front, heads); }
+      if (own && rest) { self += rest; selfN += 1; add('self', rest, 1); }
+    } else if (got) { each += got; eachN += 1; add('each', got, 1); }
+    if (!own && rest) { shared += rest; sharedN += 1; add('shared', rest, heads); }
+  }
   for (const e of expenses) {
     const c = calc(e, trip, trip.trip_members);
+    if (c.proxy) { withProxies(e, c); continue; }
     const se = toSharedExpense(e, trip.trip_members);
     const mine = isSelfPaid(e, se);
     /** 實-12　記進明細：與累加的那一行**同一個數** */
@@ -163,6 +183,7 @@ export function breakdownFor(
      這樣拆出贊助之後總額還是與拆之前逐元相同（這一節不准改計算）。 */
   return { shared, sharedN, self, selfN, each, eachN, paid, paidN, fronted, frontedN,
            sponsor, sponsorN, sponsorHeld, sponsorHeldN,
+           ...(paidBefore.length ? { settled: paidBefore.reduce((a, p) => a + (p.from === id ? p.amount : p.to === id ? -p.amount : 0), 0) } : {}),
            due: shared + self + each - sponsor, items };
 }
 
@@ -217,24 +238,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   /* 帳單（副卡）用同一頁，只換掉旅遊的說法 */
   const bill = trip?.kind === 'statement';
 
-  const { data: settlement, isLoadingError: settleError, refetch: refetchSettlement } = useQuery<SettlementWithItems | null>({
-    queryKey: ['settlement', tripId],
-    queryFn: async () => {
-      if (!tripId) return null;
-      const { data, error } = await supabase
-        .from('settlements')
-        .select('*, settlement_items(*)')
-        .eq('trip_id', tripId)
-        .eq('status', 'confirmed')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      /* 讀不到要拋出來：當成「沒結算過」的話，已結算的行程會顯示另一組金額 */
-      if (error) throw error;
-      return data as SettlementWithItems | null;
-    },
-    enabled: Boolean(tripId), ...fresh,
-  });
+  const { data: settlements, isLoadingError: settleError, refetch: refetchSettlement } = useQuery({ ...settlementsOf(tripId), ...fresh });
+  const settlement = settlements && (settlements[0] ?? null);
 
   /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算 */
   const { data: dailyPaid } = useQuery<DailyPaid[] | null>({
@@ -296,8 +301,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     () => trip ? tripSummary(trip, expenses, deriveDisplayStatus(trip)) : null,
     [trip, expenses]);
   const preview = useMemo(
-    () => (trip && S) ? settleTrip(S, expenses, trip) : null,
-    [S, expenses, trip]);
+    () => (trip && S) ? settleTrip(S, expenses, trip, pastFor(trip.status, settlements ?? [])) : null,
+    [S, expenses, trip, settlements]);
   const prepaid = useMemo(
     () => trip ? prepaidShare(expenses, trip) : null,
     [expenses, trip]);
@@ -307,8 +312,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const hubTxCount = useMemo(() => {
     if (!trip || !S || !prepaid?.top) return null;
     return settleTrip(S, expenses,
-      { ...trip, settlement_mode: 'hub' as const, hub_member_id: prepaid.top }).tx.length;
-  }, [trip, S, expenses, prepaid]);
+      { ...trip, settlement_mode: 'hub' as const, hub_member_id: prepaid.top }, pastFor(trip.status, settlements ?? [])).tx.length;
+  }, [trip, S, expenses, prepaid, settlements]);
 
   /* #22-6b 只引導，不在這裡提供設定。代墊比例 > 70% 且目前是 direct 才出現。
      🔴 收尾-AI-3（甲案）　**筆數一樣就整句不顯示**——沒有差別的建議只是雜訊，
@@ -331,11 +336,11 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     return (id: string) => {
       const hit = cache.get(id);
       if (hit) return hit;
-      const out = trip ? breakdownFor(expenses, trip, id) : EMPTY_BREAKDOWN;
+      const out = trip ? breakdownFor(expenses, trip, id, preview?.paid) : EMPTY_BREAKDOWN;
       cache.set(id, out);
       return out;
     };
-  }, [expenses, trip]);
+  }, [expenses, trip, preview]);
 
   // ── Mutations ─────────────────────────────────────────────────────────────────
 
@@ -520,6 +525,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     </div>
   ) : null;
 
+  const ProxyLines = bill ? null : <SettleProxies trip={trip} expenses={expenses} me={role.mate ? role.me : trip.owner_member_id} tx={txNow} paid={preview.paid} />;
   const DailyNote = <DailyPaidNote rows={dailyPaid} nameOf={id => memberMap[id]?.name ?? ''} />;
 
   const Nav = (
@@ -603,6 +609,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           <div className="txsub">還會變 —— 之後記帳會影響這裡</div>
           <TransferView t={t} tx={tx} approx={nUn > 0} />
         </div>
+        {ProxyLines}
         {DailyNote}
         {HubHint}
         {/* 實作-AB-1　位置：轉帳卡片下面、「結算行程」按鈕上面 */}
@@ -668,6 +675,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
         <div className="sec">誰付給誰</div>
         <TransferView t={t} tx={tx} clearedIds={tx.map(x => `${x.from}>${x.to}`)} />
+        {ProxyLines}
         {DailyNote}
 
         {DetailsToggle}
@@ -717,6 +725,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           if (it) clearItemMutation.mutate(it.id);
         }}
       />
+      {ProxyLines}
       {DailyNote}
 
       {DetailsToggle}
@@ -739,6 +748,27 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       </div>}
     </div>
   );
+}
+
+/** 轉帳下面跟代購有關的：這筆錢裡有多少是代購、之前付清過哪些、還缺什麼 */
+function SettleProxies({ trip, expenses, me, tx, paid }: { trip: TripWithMembers; expenses: ExpenseWithSplits[]; me: string | null; tx: Tx[]; paid: Paid[] }) {
+  if (!paid.length && !expenses.some(e => e.expense_proxy_items?.length)) return null;
+  const v = viewerOf(trip, me), px = proxyShare(expenses, trip), noTwd = expenses.filter(e => !e.settled_on_spot && e.twd_amount == null).length;
+  const you = (id: string) => (id === me ? '你' : v.name(id)), pair = (a: string, b: string) => spaced(`${v.name(a)} 給 ${v.name(b)}`);
+  const froms = [...new Set(tx.map(x => x.from))].filter(id => px.bought[id] || px.agent[id]);
+  return <>
+    {paid.length > 0 && tx.length > 0 && <p className="hint pxline">付清後的差額</p>}
+    {!paid.length && froms.map(id => <div className="pxline" key={id} data-pxline={id}>
+      <b>{gap(`${v.name(id)}要給的`)}</b>
+      {px.bought[id] ? <span>{gap(`含幫${you(id)}買的`)} {money(px.bought[id])}</span> : null}
+      {px.agent[id] ? <span>{gap(`含${you(id)}的代購`)} {money(px.agent[id])}</span> : null}
+    </div>)}
+    {px.unknown > 0 && <p className="hint pxline">還有 {px.unknown} 筆代購金額沒填，填了才會算到幫忙買的人身上。</p>}
+    {noTwd > 0 && <p className="hint pxline">還有 {noTwd} 筆台幣沒填，上面少算了它。</p>}
+    {paid.length > 0 && <><div className="listhd"><span>已經付清</span></div>
+      {paid.map(p => <div className="pxline paidline" key={`${p.from}>${p.to}`}><span>{pair(p.from, p.to)}</span><span className="money">{money(p.amount)}</span></div>)}</>}
+    <ProxyDues tripId={trip.id} />
+  </>;
 }
 
 /** 正＝from 給 to。left 空的＝這一趟重新打開了、還沒再結算 */

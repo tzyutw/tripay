@@ -88,7 +88,7 @@ function ExpenseLine({ model, b, e, explain }: { model: Model; b: Book; e: Expen
 export function BookRows({ model, b, filterable }: { model: Model; b: Book; filterable?: boolean }) {
   const [who, setWho] = useState<string | null>(null);
   const [ask, setAsk] = useState<DeletedExpense | null>(null);
-  const view = useMemo(() => familySettlementView(b.trip, b.expenses, b.confirmed), [b]);
+  const view = useMemo(() => familySettlementView(b.trip, b.expenses, b.confirmed, b.done), [b]);
   const kind = kindOf(b);
   const list = useMemo(() => {
     const m = who ? b.members.find(x => x.id === who) : undefined;
@@ -215,7 +215,7 @@ function MembersSection({ model, b }: { model: Model; b: Book }) {
 
 function SettlementSection({ b }: { b: Book }) {
   const name = memberNameIn(b);
-  const v = useMemo(() => familySettlementView(b.trip, b.expenses, b.confirmed), [b]);
+  const v = useMemo(() => familySettlementView(b.trip, b.expenses, b.confirmed, b.done), [b]);
   return (
     <section aria-label="結算">
       <Sec title="結算（跟家人手機上看到的相同）" />

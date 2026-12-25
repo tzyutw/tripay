@@ -27,6 +27,8 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
   const payer = t.members.find(m => m.id === e.payer);
 
   const badges: React.ReactNode[] = [];
+  const buys = S.buys?.[e.id] ?? [];
+  buys.forEach((b, i) => badges.push(<span className={`pill ${b.lack ? 'ind' : 'gr'}`} key={`px${i}`}>{b.text}</span>));
   if (e.type === 'individual') badges.push(<span className="pill ind" key="ind">各付各的</span>);
 
   /* 「只算一個人」涵蓋兩種語意完全不同的情況，先前畫面上長得一樣：
@@ -35,7 +37,8 @@ export function ExpenseRow({ e, c, S, readonly, money: mo, onEdit, onReadonlyTap
      歷史資料的 `personal` 也歸在第一類（自己的購物，不進結算）。
      樣式一律 `pill gr`（灰）：這類佔舊行程約三分之一（東京 44%、福岡 34%），
      用強調色會變成滿頁雜訊。 */
-  if (e.type === 'single' && e.parts?.[0]) {
+  if (buys.length) { /* 代購已經說清楚了 */ }
+  else if (e.type === 'single' && e.parts?.[0]) {
     const target = e.parts[0];
     if (e.payer === target) {
       badges.push(<span className="pill gr" key="own">自己的</span>);
