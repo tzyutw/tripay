@@ -280,6 +280,23 @@ async function slowLook() {
   ok(await s.rows() === n + 1 && await s.see('記下來', false), '戊15 一直查不到：4 秒後放行', [n, await s.rows()]); await s.close();
 }
 
+/* 查別人的那幾秒，離開再回來改打別的、或接著改內容（第二輪審查找到的） */
+async function slowEdit() {
+  const list = s => s.p.evaluate(() => window.__HARNESS_FIXTURE__.expenses.filter(e => !e.deleted_at && /^ZZ/.test(e.title)).map(e => `${e.title}:${e.twd_amount}`));
+  const begin = async () => { const s = await start('screen=tgtrip&tg=1'); await slow(s, 2500); await s.tap('記一筆'); await s.type(TITLE, 'ZZ 甲'); await s.type(AMT, '901');
+    await s.tap(await s.p.evaluate(() => window.__HARNESS_FIXTURE__.members[1].name), true); await s.tap('記下來'); return s; };
+  await Promise.all([async () => {
+    const s = await begin(); await s.go('/'); await s.go(T); await s.tap('記一筆');
+    ok(await s.p.$eval(TITLE, e => e.value) === 'ZZ 甲', '戊16 前提：查到一半離開再回來，草稿還是甲');
+    await s.type(TITLE, 'ZZ 乙'); await s.type(AMT, '902'); await H.sleep(3000); ok((await list(s)).join() === 'ZZ 甲:901', '戊16b 前提：甲存好了', await list(s));
+    await s.tap('記下來'); await H.sleep(3000); ok((await list(s)).join() === 'ZZ 甲:901,ZZ 乙:902', '戊16c 改打的是另一筆：兩筆都在，甲沒有被蓋掉', await list(s)); await s.close();
+  }, async () => {
+    const s = await begin(); await s.type(AMT, '950'); await H.sleep(3500);
+    ok((await list(s)).join() === 'ZZ 甲:901', '戊17 前提：存的是按下去那時的金額', await list(s));
+    await s.tap('記一筆'); const v = await s.p.$eval(AMT, e => e.value); ok(v === '950', '戊17b 按下去之後改的內容還在草稿裡，沒有不見', v); await s.close();
+  }].map(f => f()));
+}
+
 /* 己：刪除有旅伴的行程 */
 async function tripDelete() {
   for (const [q, want] of [['tg=1', true], ['tg=alone', false]]) {
@@ -291,7 +308,7 @@ async function tripDelete() {
 
 (async () => {
   const { srv, port } = await H.serve(process.env.DIST || `${H.ROOT}/dist-harness`); start.base = `http://127.0.0.1:${port}`;
-  const only = process.argv[2], jobs = { whole, leave, clashes, off, twins, apart, landed, slowLook, tripDelete };
+  const only = process.argv[2], jobs = { whole, leave, clashes, off, twins, apart, landed, slowLook, slowEdit, tripDelete };
   await Promise.all(Object.entries(jobs).filter(([k]) => !only || k === only).map(async ([k, f]) => { try { await f(); } catch (e) { ok(false, `${k} 走到一半壞了：${e.message.slice(0, 300)}`); } }));
   srv.close(); console.log(`一起記：${pass} 過、${bad.length} 沒過`); process.exit(bad.length ? 1 : 0);
 })();
