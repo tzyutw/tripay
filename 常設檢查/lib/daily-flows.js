@@ -166,6 +166,15 @@
       await click('是另一筆'); await home(); await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); const n = calls('save_household_entry').length;
       await click('不用再記'); await home(); eq(calls('save_household_entry').length, n, '不用再記就沒有送出');
     } },
+    '別人付的不問': { q: 'paidby=mei', async run() {
+      const n = calls('save_household_entry').length;
+      await openNew(); await keys('1040'); await click('記下來'); await home(); ok(!$('.hhdlg'), '旅遊那筆是小美付的，直接存'); eq(calls('save_household_entry').length, n + 1, '存了一筆');
+    } },
+    '家人付的不問，自己付的才問': { q: 'as=mei', async run() {
+      const n = calls('save_household_entry').length;
+      await openNew(); await keys('901'); await click('記下來'); await home(); ok(!$('.hhdlg'), '日常那筆是 Rozi 付的，直接存'); eq(calls('save_household_entry').length, n + 1, '存了一筆');
+      await openNew(); await keys('250'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); ok(has('小美的游泳票'), '自己付過的照樣問'); await click('不用再記'); await home(); eq(calls('save_household_entry').length, n + 1, '沒有多一筆');
+    } },
     '類別和家人': { q: '', async run() {
       await openNew(); await click('新增類別'); await audit('新增類別'); await click('加入'); ok(has('先填名字'), '沒填名字會提醒'); await type('類別名稱', '樂器'); await click('加入'); await until(() => $('.cg .on')?.textContent.includes('樂器'), '新類別選起來');
       await click('拿掉用不到的類別'); await audit('拿掉類別'); ok(!$$('.cg button').some(b => b.getAttribute('aria-label') === '拿掉其他'), '其他拿不掉'); await click('拿掉酒類'); await until(() => !has('酒類'), '酒類不見');

@@ -4241,6 +4241,7 @@ render();
    ═══════════════════════════════════════════════════════════ */
 store.s03bView = 'share';
 store.s07dlg = false;
+store.s07rep = false;
 
 /* ── S-02c 成員識別（行為在批一，這裡並排各狀態）── */
 function renderS02c() {
@@ -4391,11 +4392,19 @@ function renderS07() {
      依 CLAUDE.md 版位層級第 1 條「依賴優先」排：通訊錄 → 卡片管理 → 帳單。 */
   const go = (id, scr, txt) => b(id, `<button class="rowb" data-go="${scr}"><span style="flex:1;font-size:var(--fs-body);font-weight:600">${txt}</span>${ic('next',16)}</button>`);
   h += `<div class="gap" style="margin:16px 14px 0">${go('S-07-9','s08','通訊錄')}${go('S-07-10','s09','卡片管理')}${go('S-07-11','s10','帳單')}</div>`;
-  h += b('S-07-6', `<div style="margin:16px 14px 0"><button class="btn qt" id="s07logout2" style="color:var(--md)">登出</button></div>`);
+  /* S-07-12 家人看到的。管理者（Rozi）自己這裡沒有這一顆，登出下面改成「後台（只有你看得到）」，有要處理的會有紅點 */
+  h += b('S-07-12', `<div style="margin:16px 14px 0"><button class="btn gh" id="s07rep">回報問題</button></div>`);
+  h += b('S-07-6', `<div style="margin:10px 14px 0"><button class="btn qt" id="s07logout2" style="color:var(--md)">登出</button></div>`);
   h += b('S-07-7', `<div style="padding:14px;text-align:center;font-size:var(--fs-sub);color:var(--gr)">Tripay · 每一趟，都記得</div>`);
   if (store.s07dlg) h += b('S-07-8', `<div class="scrim" style="padding:20px 0"><div class="dlg">
       <p style="margin:0 0 14px;font-size:var(--fs-strong);font-weight:700;text-align:center">確定要登出嗎？</p>
       <div style="display:flex;gap:8px"><button class="btn qt" id="s07no">取消</button><button class="btn gh">登出</button></div>
+    </div></div>`);
+  if (store.s07rep) h += b('S-07-13', `<div class="scrim" style="padding:20px 0 0"><div class="sheet" role="dialog" aria-label="回報問題">
+      <div class="shd" style="padding-top:14px"><h3>回報問題</h3><button class="ic2" id="s07repx" aria-label="關閉">${ic('close',20)}</button></div>
+      <div style="padding:0 14px 16px"><textarea id="s07text" maxlength="500" aria-label="發生什麼事" placeholder="發生什麼事？" style="display:block;width:100%;min-height:104px;padding:10px 14px;border:1.5px solid var(--fl);border-radius:var(--r-base);font:inherit;font-size:16px;background:#fff"></textarea>
+      <p class="hint" style="margin:10px 0 12px">Rozi 會看到這段話，還有你剛才停在哪一頁：設定。</p>
+      <button class="btn" id="s07send">送出</button></div>
     </div></div>`);
   $('#scr-s07').innerHTML = h;
 }
@@ -4476,6 +4485,8 @@ document.addEventListener('click', ev => {
   if (o) { store.s03bView = o.dataset.o; store.delText=''; renderS03b(); return; }
   if (t.closest('#s06stat')) { store.s06StatOpen = !store.s06StatOpen; renderS06(); return; }
   if (t.closest('#s07logout') || t.closest('#s07logout2')) { store.s07dlg = true; renderS07(); return; }
+  if (t.closest('#s07rep')) { store.s07rep = true; renderS07(); return; }
+  if (t.closest('#s07repx') || t.closest('#s07send')) { store.s07rep = false; renderS07(); return; }
   if (t.closest('#s07no')) { store.s07dlg = false; renderS07(); return; }
 });
 document.addEventListener('input', ev => {
@@ -4759,6 +4770,8 @@ INDEX.s04.push(['S-04-41','記在 N 月帳單','st','<b>新（D5）</b>：依日
 INDEX.s07.push(['S-07-9','通訊錄','op','<b>新（D7）</b>：→ S-08']);
 INDEX.s07.push(['S-07-10','卡片管理','op','<b>新（D7）</b>：→ S-09']);
 INDEX.s07.push(['S-07-11','帳單','op','<b>新（D7）</b>：→ S-10。三列排在帳號卡之後、登出之前；依「依賴優先」排成通訊錄 → 卡片管理 → 帳單']);
+INDEX.s07.push(['S-07-12','回報問題','op','<b>新（2026-12-25）</b>：家人看得到。管理者看不到這一顆，登出下面是「後台（只有你看得到）」，有要處理的多一個紅點']);
+INDEX.s07.push(['S-07-13','回報問題的視窗','op','<b>新（2026-12-25）</b>：寫一句話就能送出；沒寫會提醒「寫一句發生什麼事」']);
 
 DEV_SCREENS.push(['s08','通訊錄'], ['s09','卡片管理'], ['s10','帳單']);
 Object.assign(DEV_BACK, { s08: 's07', s09: 's07', s10: 's07' });

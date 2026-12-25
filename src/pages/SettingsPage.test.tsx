@@ -37,12 +37,13 @@ beforeEach(() => { void user; });
 const show = async () => {
   render(<SettingsPage />, { route: '/settings' });
   await waitFor(() => expect(screen.getByText('Rozi')).toBeInTheDocument());
+  await screen.findByRole('button', { name: '回報問題' });
 };
 
 describe('B-7　S-07 設定', () => {
   it('原型上的每一段文字都要出現，不多不少', async () => {
     await show();
-    expect(want.list.length).toBe(10);
+    expect(want.list.length).toBe(11);   // 2026-12-25 多了「回報問題」（S-07-12）
     const got = flat();
     const missing = want.list.filter(t => !got.includes(t.replace(/\s+/g, '')));
     expect(missing, `原型有、App 沒有：${missing.join(' ｜ ')}`).toEqual([]);
@@ -61,7 +62,7 @@ describe('B-7　S-07 設定', () => {
   it('S-07-9～11　三列照依賴順序排在帳號之後、登出之前，而且每一列都有自己的去處', async () => {
     await show();
     const got = flat();
-    const at = ['msziyu@gmail.com', '通訊錄', '卡片管理', '帳單', '登出'].map(t => got.indexOf(t));
+    const at = ['msziyu@gmail.com', '通訊錄', '卡片管理', '帳單', '回報問題', '登出'].map(t => got.indexOf(t));
     expect(at.every(i => i >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     for (const t of ['通訊錄', '卡片管理', '帳單'])
