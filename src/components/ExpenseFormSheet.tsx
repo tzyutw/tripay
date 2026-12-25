@@ -15,6 +15,11 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { getCurrencySymbol } from '@/lib/currencies';
 import { md, weekday, firstGrapheme } from '@/lib/format';
+import { localToday } from '@/lib/tripDays';
+import { writeExpense } from '@/lib/expenseWrite';
+import {
+  newId, loadDraft, saveDraft, clearDraft, worthKeeping, snapshot, draftSaved, onExpenseSaved, isAnother,
+} from '@/lib/expenseDraft';
 import { parseAmount, formatAmount, caretAfterFormat, roundWholeAmount } from '@/lib/amount';
 import { decimalsFor } from '@/lib/currencyTable';
 import { calc, tripRate } from '@/lib/summary';
@@ -23,6 +28,7 @@ import {
   MSG_NO_RATE,
   MSG_TWD_PENDING,
   MSG_NO_PARTS, LABEL_TO_SINGLE,
+  MSG_DRAFT_BACK, LABEL_DRAFT_CLEAR, MSG_SAVED_LATE,
   MSG_FILL_ONE,
   msgNeedForTotal,
   msgNoForTotal,
@@ -93,7 +99,7 @@ export function defaultExpDate(
   trip: { end_date?: string | null },
   expenses: { expense_date: string; created_at: string; deleted_at?: string | null }[] = [],
 ): string {
-  const d = new Date().toISOString().slice(0, 10);
+  const d = localToday();
   if (!trip.end_date || d <= trip.end_date) return d;
   const live = expenses.filter(e => !e.deleted_at);
   if (!live.length) return trip.end_date;
@@ -465,10 +471,33 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
     staleTime: 0,
   });
 
-  const [f, setF] = useState<FormState>(() => blank(trip, members));
+  /* 沒存就關掉的內容。只有新增才有；編輯既有消費不留 */
+  const [draft, setDraft] = useState(() => isEdit ? null
+    : loadDraft(tripId, blank(trip, members), members.map(m => m.id),
+        qc.getQueryData<ExpenseWithSplits[]>(['expenses', tripId]) ?? []));
+  /* 這一筆將來在資料庫的編號。重按「記下來」帶同一個，才不會存成兩筆 */
+  const idRef   = useRef<string>('');
+  if (!idRef.current) idRef.current = draft?.id ?? newId();
+  /* 送出當時的內容；null＝這張表單還沒送出過 */
+  const sentRef = useRef<string | null>(draft?.sent ?? null);
+  /* 這個編號可能（或確定）已經有一筆存好的帳：上次送出過又重開，或剛收到「存好了」 */
+  const mayExist = useRef(Boolean(draft?.sent));
+  /* 送出過不只一種內容，就不知道資料庫裡是哪一種 */
+  const mixedRef = useRef(Boolean(draft?.mixed));
+  const busy = useRef(false);
+  const newDraftId = () => {
+    idRef.current = newId(); sentRef.current = null; mayExist.current = false; mixedRef.current = false;
+  };
+
+  const [f, setF] = useState<FormState>(() => draft?.f ?? blank(trip, members));
+  useEffect(() => {
+    if (isEdit) return;
+    if (worthKeeping(f)) saveDraft(tripId, { id: idRef.current, sent: sentRef.current, mixed: mixedRef.current, f });
+    else clearDraft(tripId, idRef.current);
+  }, [f, isEdit, tripId]);
   /* 查詢是非同步的：初始值算的時候還沒有資料，到位之後要把日期補正一次。
      **只在使用者還沒動過日期時補**，不然會蓋掉他自己選的。 */
-  const dateTouched = useRef(false);
+  const dateTouched = useRef(Boolean(draft));
   useEffect(() => {
     if (isEdit || dateTouched.current || !recent.length) return;
     setF(s2 => ({ ...s2, date: defaultExpDate(trip, recent) }));
@@ -485,6 +514,21 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   useEffect(() => {
     if (loaded) setF(fromExpense(loaded, members));
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  const latest = useRef(f);
+  latest.current = f;
+  useEffect(() => isEdit ? undefined : onExpenseSaved((id, sent) => {
+    /* 正在等的那次成功了會自己關掉表單；這裡只管說過「連不上」之後才存好的 */
+    if (id !== idRef.current || busy.current) return;
+    if (snapshot(latest.current) === sent) { clearAll(); toast(MSG_SAVED_LATE); }
+    else mayExist.current = true;
+  }));
+
+  function clearAll() {
+    clearDraft(tripId, idRef.current);
+    newDraftId(); dateTouched.current = false;
+    setDraft(null); setErrors({}); setF(blank(trip, members, recent));
+  }
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF(s => ({ ...s, [k]: v }));
 
@@ -538,35 +582,36 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
   // ── 存檔 ──────────────────────────────────────────────────────────────────────
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('未登入');
-
-      const { row, splitRows: pending } = buildRows(f, trip, members,
-        { tripId, userId: user.id });
-
-      let eid = expenseId;
-      if (isEdit && eid) {
-        /* 帳務鐵律：DELETE 要斷言影響列數。RLS 會把不符政策的 DELETE
-           靜默過濾成「影響 0 列」而仍回 200——這一類根因已咬過三次。 */
-        const { error: dErr } = await supabase
-          .from('expense_splits').delete().eq('expense_id', eid).select();
-        if (dErr) throw dErr;
-        const { error } = await supabase.from('expenses').update(row).eq('id', eid);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase.from('expenses').insert(row).select().single();
-        if (error) throw error;
-        eid = data.id;
+      const rows = async () => {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error('未登入');
+        return buildRows(f, trip, members, { tripId, userId: user.id });
+      };
+      const sent = snapshot(f);
+      if (!isEdit) {
+        if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) newDraftId();
+        mixedRef.current ||= sentRef.current !== null && sentRef.current !== sent;
       }
-
-      /* 編輯時是「delete 全部 splits 再 insert」，所以重算也走同一條路徑 */
-      const splitRows = pending.map(r => ({ ...r, expense_id: eid }));
-      if (splitRows.length) {
-        const { error } = await supabase.from('expense_splits').insert(splitRows);
-        if (error) throw error;
+      const eid = expenseId ?? idRef.current;
+      const again = sentRef.current !== null;
+      if (!isEdit) {
+        sentRef.current = sent;
+        dateTouched.current = true;   // 送出後日期不可以再自己變，否則會被當成改過
+        saveDraft(tripId, { id: eid, sent, mixed: mixedRef.current, f });
+      }
+      /* 收尾放這裡不放 onSuccess：超過 15 秒才存好的那次不會走 onSuccess，內容一樣要清掉、清單要更新 */
+      try {
+        const kept = await writeExpense(eid, { rows, sent }, { create: !isEdit, again });
+        if (!isEdit && kept !== 'deleted') draftSaved(tripId, eid, kept.sent);
+      } finally {
+        qc.invalidateQueries({ queryKey: ['expenses', tripId] });
+        qc.invalidateQueries({ queryKey: ['expense', eid] });
+        qc.invalidateQueries({ queryKey: ['trip-member-usage', tripId] });
       }
       return eid;
     }),
+    onMutate: () => { busy.current = true; },
+    onSettled: () => { busy.current = false; },
     onSuccess: (eid) => {
       /* 🔴 實作-V-1　編輯表單自己有一支 `['expense', expenseId]`（**單數**）的查詢，
          但存檔後只清了 `['expenses', tripId]`（**複數**，整份清單）。
@@ -593,15 +638,13 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
 
   const del = useMutation({
     mutationFn: guardedWrite(async () => {
-      const { data, error } = await supabase.from('expenses')
-        .update({ deleted_at: new Date().toISOString() }).eq('id', expenseId!).select();
-      if (error) throw error;
-      if (!data || data.length !== 1) throw new Error('刪除沒有生效（影響 0 列），請重試或回報');
+      await writeExpense(expenseId!, 'deleted');
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expenses', tripId] });
       /* 刪掉的那一筆也要把單筆快取清掉，不然 30 秒內還讀得到它 */
       qc.invalidateQueries({ queryKey: ['expense', expenseId] });
+      qc.invalidateQueries({ queryKey: ['trip-member-usage', tripId] });
       qc.invalidateQueries({ queryKey: ['expense-dates', tripId] });
       toast('刪掉了');
       /* 刪掉一筆與改掉一筆對結算的影響一樣——都會讓已結算的數字過期 */
@@ -654,6 +697,16 @@ export default function ExpenseFormSheet({ tripId, trip, expenseId, onClose }: P
 
         {/* 捲動區 */}
         <div className="sheetbody flex-1 overflow-y-auto scrollbar-hide">
+
+        {draft && (
+          <div className="fld">
+            <div className="note calm">
+              <Icon name="edit" size={14} /> {MSG_DRAFT_BACK}
+              <button type="button" className="ratelink" style={{ marginLeft: 'auto' }}
+                onClick={clearAll}>{LABEL_DRAFT_CLEAR}</button>
+            </div>
+          </div>
+        )}
 
         {/* S-04-10　日期。#29-1 不是「這一筆的屬性」，是「這一批帳的共同前提」——
             一天只設一次，卻擋在每筆都要填的「誰付的」前面，所以放在標題正下方，

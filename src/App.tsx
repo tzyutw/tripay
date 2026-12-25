@@ -25,7 +25,12 @@ const queryClient = new QueryClient({
   queryCache:    new QueryCache({    onError: e => logClientError('sync', e) }),
   mutationCache: new MutationCache({ onError: e => logClientError('save', e) }),
   defaultOptions: {
-    queries: { retry: 1, staleTime: 30_000 },
+    /* `always`：沒網路時也照樣送。預設會把查詢與存檔「暫停」而不是失敗——
+       讀取停在沒有資料，被畫成「還沒有行程」「大家剛好打平」；
+       存檔停在「存檔中…」，等有網路才默默送出。照樣送才走得到離線暫存與錯誤提示。
+       `refetchOnReconnect` 在 always 之下預設關閉，要自己打開。 */
+    queries: { retry: 1, staleTime: 30_000, networkMode: 'always', refetchOnReconnect: true },
+    mutations: { networkMode: 'always' },
   },
 });
 
