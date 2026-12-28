@@ -14,8 +14,8 @@ import { Face, TitleBar, twd } from '@/components/household/bits';
 export default function FamilyPage({ H }: { H: Household }) {
   const navigate = useNavigate(), back = useBack('/daily');
   const rows = H.members.filter(m => m.id !== H.me).map(m => {
-    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id);
-    return { m, open: L.length + T.length, net: netAll(L, T, H.me, m.id), done: settlementsWith(H.settlements, H.me, m.id).length, rest: restText(H, [m.id]) };
+    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id), done = settlementsWith(H.settlements, H.me, m.id).length;
+    return { m, open: L.length + T.length, net: netAll(L, T, H.me, m.id), done, rest: restText(H, [m.id], done > 0) };
   }).filter(r => r.open || r.done || r.rest).sort((a, b) => b.open - a.open);
   return (
     <div className="hh hhpage">
@@ -24,7 +24,7 @@ export default function FamilyPage({ H }: { H: Household }) {
         <button className="exprow" key={m.id} onClick={() => navigate(`/daily/family/${m.id}`)}>
           <span className="ic"><Face H={H} id={m.id} /></span>
           <span className="mid"><span className="t">{m.name}</span>
-            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結` : done ? allClear(H) : rest}</span></span>
+            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結` : rest}</span></span>
           {open + done > 0 && <span className="a"><span className={`money${net ? '' : ' z'}`}>{twd(Math.abs(net))}</span></span>}
         </button>
       ))}

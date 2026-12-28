@@ -1,6 +1,8 @@
 /* 讀出來的明細要怎麼記：哪一段是誰的、哪些記過了、哪些旅遊已經算過。全部是純計算，寫入在 write.ts。 */
 import { isBilled, primaryOf, ymOf, isClosed, type Statement } from '@/lib/cards';
 import type { Card, Expense, Person, Trip, TripMember } from '@/types/database';
+import { surelyDifferent } from '@/lib/household/ledger';
+import { COUNTED } from '@/lib/statement';
 import { fullDate, toSections, type BillMonth, type Ev, type RowEv, type Section } from './engine';
 
 export interface ImportRow extends RowEv { id: number }
@@ -130,13 +132,16 @@ export interface Twin {
   title: string; date: string; payer: string;
   /** 日常才有：那一筆要他出多少 */
   owes?: number;
+  /** 認不出那邊付的人是不是主卡人（名字不同、又沒連到通訊錄） */
+  unsure?: boolean;
 }
 /** 寫在帳單那一筆的備註，之後看得出為什麼不用還 */
-export const countedNote = (t: Pick<Twin, 'place' | 'where'>) => `${t.place === '旅遊' ? t.place : ''}${t.where}算過了`;
+export const countedNote = (t: Pick<Twin, 'place' | 'where'>) => `${t.place === '旅遊' ? t.place : ''}${t.where}${COUNTED}`;
 export interface Twins {
-  /** 那邊記的是持卡人（主卡）付的：同一筆的話，家人已經在那邊還了，這裡再要就是多收一次 */
+  /** 那邊記的是持卡人（主卡）付的：同一筆的話，家人已經在那邊還了，這裡再要就是多收一次。
+   *  認不出是不是他付的也放這裡問：漏問會跟家人要兩次錢，多問只是多按一下 */
   ask: Map<number, Twin>;
-  /** 那邊記別人付的：照常匯入，提醒去看那筆 */
+  /** 那邊確定是別人付的：照常匯入，提醒去看那筆 */
   other: Map<number, Twin>;
   /** 日期相近、但旅遊那筆算不出台幣，沒辦法比 */
   unknown: number;
@@ -164,6 +169,9 @@ export function findTwins(secs: ImportSection[], ym: string, me: string, people:
   for (const e of daily.entries) book.push({ id: e.id, place: '日常', where: '日常', mine: daily.me, members: daily.members, title: e.title, date: e.date, payer: e.payer, twd: e.amount, foreign: false, shares: e.shares });
   const pairs: { r: ImportRow; who: string; k: number; first: number; far: number }[] = [], near = new Set<number>();
   const payerOf = (b: Entry) => b.members.find(m => m.id === b.payer);
+  const byHolder = (b: Entry) => isPerson(b.mine, payerOf(b), me);
+  const holder = { person: me, name: nameOf(me), me: self ? me === self : undefined };
+  const maybeHolder = (b: Entry) => { const p = payerOf(b); return !p || !surelyDifferent({ person: p.person_id, name: p.name, me: b.mine ? p.id === b.mine : undefined }, holder); };
   for (const s of secs) if (s.on && s.who !== me) for (const r of s.rows) {
     if (skip.has(r.id) || r.amt === null || r.amt <= 0) continue;
     const day = dayNo(fullDate(r.date, bmOf(ym)));
@@ -175,7 +183,7 @@ export function findTwins(secs: ImportSection[], ym: string, me: string, people:
       if (b.foreign ? off <= 0.08 : Math.round(b.twd) === r.amt) {
         const yes = said.get(pairKey(r.id, b.id));
         /* 主卡人付的先配：排在別人付的後面就不會問到，家人會被多要一次 */
-        if (yes !== false) pairs.push({ r, who: s.who, k, first: yes ? 0 : isPerson(b.mine, payerOf(b), me) ? 1 : 2, far: off * 100 + days });
+        if (yes !== false) pairs.push({ r, who: s.who, k, first: yes ? 0 : byHolder(b) ? 1 : maybeHolder(b) ? 2 : 3, far: off * 100 + days });
       }
     });
   }
@@ -188,7 +196,9 @@ export function findTwins(secs: ImportSection[], ym: string, me: string, people:
     if (isPerson(b.mine, payer, who)) continue;                  // 那邊記的就是他自己付的：兩邊各算各的，剛好對
     const twin: Twin = { id: b.id, place: b.place, where: b.where, title: b.title, date: b.date, payer: payer?.name ?? '' };
     if (b.shares) twin.owes = b.shares[b.members.find(m => isPerson(b.mine, m, who))?.id ?? ''] ?? 0;
-    (isPerson(b.mine, payer, me) ? out.ask : out.other).set(r.id, twin);
+    const sure = byHolder(b);
+    if (!sure && maybeHolder(b)) twin.unsure = true;
+    (sure || twin.unsure ? out.ask : out.other).set(r.id, twin);
   }
   return out;
 }

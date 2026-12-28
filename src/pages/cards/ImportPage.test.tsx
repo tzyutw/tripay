@@ -354,7 +354,20 @@ describe('日常已經記過的', () => {
   it('還不知道哪一位是你、主卡是小明的：你付的不會當成小明付的', async () => {
     await bootStub('p2=1'); daily(); rows().household_members[0].person_id = null;
     const x = await load(VEG), t = findTwins(x.secs, '2026-12', 'p-ming', x.people, [], new Map(), await fetchDailyBook(), null);
-    expect([t.ask.size, t.other.size]).toEqual([0, 1]);
+    /* 認不出來：要問，並標明不確定；不可以直接說成小明付的 */
+    expect([[...t.ask.values()].map(v => [v.payer, v.unsure]), t.other.size]).toEqual([[['Rozi', true]], 0]);
+  });
+  it('你在日常的名字跟通訊錄不一樣、又沒連起來：照樣問，不會跟小美要兩次（走整頁）', async () => {
+    /* 沒開過行程的人先記日常：日常用 Google 的名字，主卡選通訊錄的自己，兩邊對不起來 */
+    await paste(VEG, () => { daily(); Object.assign(rows().household_members[0], { name: 'Rozi W', person_id: null }); for (const t of rows().trips) t.owner_member_id = null; });
+    expect(text()).toContain('刷的是 Rozi 的卡'); expect(text()).toContain('記了「買菜」，Rozi W 付的，小美要出 $ 600');
+    press('是同一筆'); press('選好了'); expect(text()).toContain('$ 0'); await go();
+    expect(rows().expenses.filter(e => e.title === '晴天超市' && e.note === '日常算過了')).toHaveLength(1);
+  });
+  it('認不出是誰付的，排在確定你付的後面', async () => {
+    const t = await twins(() => { daily(undefined, undefined, { entry_date: '2026-11-21' }); rows().household_members.push({ id: 'h-x', name: '阿花', emoji: '', user_id: null, person_id: null });
+      rows().household_entries.push({ id: 'd2', kind: 'out', entry_date: '2026-11-20', title: '現金買米', amount: 1200, payer_member_id: 'h-x', household_shares: [] }); });
+    expect(t).toEqual({ ask: [['日常', 600]], other: [] });
   });
   it('差 3 天問、4 天不問；差 1 塊不問', async () => {
     expect((await twins(() => daily(undefined, undefined, { entry_date: '2026-11-23' }))).ask).toHaveLength(1);
@@ -387,10 +400,11 @@ describe('家人的主卡', () => {
     expect(me?.person_id ?? null).toBe(null);
     expect(st.trip_members.map(m => m.person_id).sort()).toEqual(['p-mei', 'p-ming']);
   });
-  it('以前的帳單標著小明、日常的你沒連通訊錄：不把你付的當成小明付的（走整頁）', async () => {
+  it('以前的帳單標著小明、日常的你沒連通訊錄：不說成小明付的，寫出是誰付的來問；說不是就照要（走整頁）', async () => {
     await paste(VEG, () => { mingCard(); rows().household_entries[0].entry_date = '2026-11-20'; Object.assign(rows().household_members[0], { name: '阿玲', person_id: null });
       for (const t of rows().trips.filter(x => x.card_id === 'c-main')) { const m = rows().trip_members.find(x => x.trip_id === t.id && x.person_id === 'p-ming'); if (m) t.owner_member_id = m.id; } });
-    expect(text()).not.toContain('是同一筆'); expect(text()).toContain('是阿玲付的'); expect(text()).toContain('$ 1,200');
+    expect(text()).toContain('阿玲付的'); expect(text()).not.toContain('那邊記的是');
+    press('不是'); press('選好了'); expect(text()).toContain('要還小明$ 1,200');
   });
   it('日常記的是你付的（不是小明）：不當成已經還過，只提醒', async () => {
     await bootStub('p2=1'); mingCard(); rows().household_entries[0].entry_date = '2026-11-20';

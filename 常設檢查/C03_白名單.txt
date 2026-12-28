@@ -175,3 +175,6 @@ src/lib/self.test.ts
 supabase/migrations/052_admin_household.sql
 supabase/rollback/052.sql
 supabase/tests/052_admin_household_test.sql
+
+# 上線前小檢查（2026-12-28）
+src/lib/household/elsewhere.test.ts

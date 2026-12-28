@@ -129,10 +129,14 @@ export const duesWith = (H: Household, other: string) => (H.dues ?? []).filter(d
 export const oldDuesWith = (H: Household, other: string) => (H.dues ?? []).filter(d => d.member_id === other && d.left && d.old);
 export const waitingWith = (H: Household, other: string) => (H.dues ?? []).filter(d => d.member_id === other && d.left == null);
 /** 沒有要結的，但還有看得到的旅遊或副卡：讓人找得到入口，不當成欠錢 */
-export function restText(H: Household, others: string[]): string {
-  const old = others.flatMap(o => oldDuesWith(H, o)).length, wait = others.flatMap(o => waitingWith(H, o)).length;
-  return old ? `開始記日常之前還有 ${old} 筆` : wait ? `${wait} 筆旅遊或副卡還沒結算` : '';
+export function restText(H: Household, others: string[], done = false): string {
+  /* 一趟有好幾位家人，還是算一筆 */
+  const count = (f: typeof waitingWith) => new Set(others.flatMap(o => f(H, o)).map(d => d.trip_id)).size, old = count(oldDuesWith), wait = count(waitingWith);
+  /* 結清過的（done）：以前的不用再提，但還有沒結算的就不能說都結清了 */
+  if (done) return wait ? waitText(wait) : allClear(H);
+  return old ? `開始記日常之前還有 ${old} 筆` : wait ? waitText(wait) : '';
 }
+const waitText = (n: number) => `${n} 筆旅遊或副卡還沒結算`;
 /** 日常加上旅遊和副卡，互相抵掉之後。正＝對方要還我 */
 export const netAll = (L: HEntry[], T: TripDue[], me: string, other: string) => netWith(L, me, other) + sum(T.map(d => d.left ?? 0));
 

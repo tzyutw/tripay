@@ -3,7 +3,7 @@ import { Fragment, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '@/components/Icon';
 import type { Household } from '@/lib/household/types';
-import { allClear, monthList, monthSum, duesWith, netAll, openWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
+import { monthList, monthSum, duesWith, netAll, openWith, restText, spaced, homeUrl, inView, viewOf, ymOf, type View } from '@/lib/household/ledger';
 import { useElsewhere } from '@/lib/household/api';
 import { MSG_ELSEWHERE_FAIL } from '@/lib/household/messages';
 import { useToday } from '@/lib/household/hooks';
@@ -26,7 +26,7 @@ function owe(H: Household): { text: string; open: boolean } | null {
     if (v > 0) get += v; else pay -= v;
   });
   if (!open) {
-    const text = H.settlements.length ? allClear(H) : restText(H, others.map(m => m.id));
+    const text = restText(H, others.map(m => m.id), H.settlements.length > 0);
     return text ? { text, open } : null;
   }
   const text = [get && `家人要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || '互相抵掉了，按一下結清';

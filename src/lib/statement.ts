@@ -4,6 +4,9 @@
  *
  * 全部是純字串運算，不走 `new Date()` 的本地時區（理由同 format.ts 的 md()）。 */
 
+/** 帳單那一筆的備註結尾：旅遊或日常已經算過，不用再還 */
+export const COUNTED = '算過了';
+
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const ymd = (y: number, m: number, d: number) => `${y}-${pad2(m)}-${pad2(d)}`;
 

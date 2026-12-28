@@ -165,6 +165,9 @@
       await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); ok(has('拉麵') && has('宜蘭兩天一夜'), '國外的台幣差 8% 以內也問'); await audit('這筆好像記過了');
       await click('是另一筆'); await home(); await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); const n = calls('save_household_entry').length;
       await click('不用再記'); await home(); eq(calls('save_household_entry').length, n, '不用再記就沒有送出');
+      await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg') && has('拉麵'), '先問旅遊那筆'); await click('是另一筆');
+      await until(() => $('.hhdlg') && !has('拉麵') && has('日常裡有一筆'), '接著問日常那筆'); eq(calls('save_household_entry').length, n, '還沒問完不會先存');
+      await click('是另一筆'); await home(); eq(calls('save_household_entry').length, n + 1, '都不是才存，只存一筆');
     } },
     '別人付的不問': { q: 'paidby=mei', async run() {
       const n = calls('save_household_entry').length;

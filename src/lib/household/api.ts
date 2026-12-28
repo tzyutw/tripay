@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { guardedWrite } from '@/lib/messages';
+import { COUNTED } from '@/lib/statement';
 import { tripSummary } from '@/lib/summary';
 import { fetchSelfPerson } from '@/lib/self';
 import type { DailyBook } from '@/lib/billImport/plan';
@@ -86,9 +87,11 @@ export function groupElsewhere(rows: ExpenseRow[]): Elsewhere[] {
   return [...by.values()].map(L => {
     const t = L[0].trips, S = tripSummary(t, L, 'active'), mine = t.kind === 'trip' && t.owner_member_id ? S.per[t.owner_member_id] : undefined;
     const n = S.unsettledList.length;
+    /* 匯入時認過「旅遊或日常算過了」的，那邊已經列過一次 */
+    const seen = t.kind !== 'statement' ? 0 : L.reduce((a, e) => a + (e.is_sponsor && Number(e.twd_amount) > 0 && e.note?.endsWith(COUNTED) ? Number(e.twd_amount) : 0), 0);
     return {
-      id: t.id, name: t.name, amount: Math.round(mine ?? S.total),
-      note: (t.kind === 'statement' ? '副卡帳單' : mine != null ? '旅遊，你的那一份' : '旅遊，大家的總花費')
+      id: t.id, name: t.name, amount: Math.round((mine ?? S.total) - seen),
+      note: (t.kind === 'statement' ? `副卡帳單${seen ? '，扣掉別處算過的' : ''}` : mine != null ? '旅遊，你的那一份' : '旅遊，大家的總花費')
         + (n ? `，還有 ${n} 筆沒填完` : ''),
     };
   }).filter(x => x.amount || x.note.includes('沒填完'));
@@ -102,9 +105,20 @@ export function useElsewhere(ym: string) {
 const lastDay = (ym: string) => `${ym}-${new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()}`;
 const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
 
+const NEAR_MS = 3000;
+/** 按下存檔時還在讀（剛改日期、剛從旅遊回來）：等一下再比，最多 3 秒；讀不到就用手上的，不擋存檔 */
+export async function nearNow<T>(q: { data: T | undefined; isFetching: boolean; refetch: (o: { cancelRefetch: boolean }) => Promise<{ data: T | undefined }> }): Promise<T | undefined> {
+  if (!q.isFetching) return q.data;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>(r => { timer = setTimeout(() => r(undefined), NEAR_MS); });
+  const got = await Promise.race([late, q.refetch({ cancelRefetch: false }).then(r => r.data, () => undefined)]);
+  clearTimeout(timer);
+  return got ?? q.data;
+}
+
 /** 前後 3 天的旅遊和副卡消費，開表單時先讀好；讀不到就不提醒，不擋存檔 */
 export const useNearby = (date: string, enabled: boolean) =>
-  useQuery<Nearby>({ queryKey: ['household-nearby', date], enabled, queryFn: async () => {
+  useQuery<Nearby>({ queryKey: ['household-nearby', date], enabled, staleTime: 0, queryFn: async () => {
     /* 對不出誰是誰就照樣問，不能因此整個不提醒 */
     const [rows, persons] = await Promise.all([tripExpenses(shift(date, -3), shift(date, 3)), householdPersons().catch(() => ({}))]);
     return { list: rows.filter(e => e.twd_amount != null && !e.is_sponsor).map(toCandidate), persons };
@@ -159,7 +173,7 @@ export async function fetchDailyBook(): Promise<DailyBook> {
 /** 記旅遊或帳單時，另外兩邊前後 3 天的帳。讀不到就不提醒，不擋存檔 */
 export const useNearbyElsewhere = (date: string, kind: 'trip' | 'statement', enabled: boolean) =>
   useQuery<{ list: Candidate[]; /** 我是通訊錄的誰，確定才有 */ self: string | null }>({
-    queryKey: ['nearby-elsewhere', kind, date], enabled: enabled && /^\d{4}-\d{2}-\d{2}$/.test(date), retry: false,
+    queryKey: ['nearby-elsewhere', kind, date], enabled: enabled && /^\d{4}-\d{2}-\d{2}$/.test(date), retry: false, staleTime: 0,
     queryFn: async () => {
       const uid = await userId(), [a, b] = [shift(date, -3), shift(date, 3)], [other, daily, personOf, self] = await Promise.all([tripExpenses(a, b), dailyRows(a, b), personFinder(uid), fetchSelfPerson()]);
       return { self, list: [
