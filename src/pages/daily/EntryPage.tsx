@@ -150,7 +150,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     if (x.kind === 'out' && (needsWho(x, H.me) || isOver(x, H.me, amount))) { setSheetErr(true); setSheet(true); return; }
     const c = catOf(x), title = x.title.trim() || x.category || OTHER;
     if (!entry && !quit && x.kind === 'out') {
-      if (!read && nearby.isFetching) { setDup(null); wait(); return; }
+      if (!read && !gone.current && nearby.isFetching) { setDup(null); wait(); return; }
       const mine = H.entries.filter(e => e.kind === 'out' && e.id !== x.newId).map(e => ({ id: e.id, date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: memberOf(H, e.payer_member_id).name, payerId: e.payer_member_id }))
         .filter(e => e.payerId === x.payer);   // 都在日常，誰付的一定分得出來
       const by = { person: nearby.data?.persons[x.payer] ?? null, name: memberOf(H, x.payer).name, me: x.payer === H.me };
