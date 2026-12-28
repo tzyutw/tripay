@@ -360,8 +360,8 @@ describe('日常已經記過的', () => {
   it('你在日常的名字跟通訊錄不一樣、又沒連起來：照樣問，不會跟小美要兩次（走整頁）', async () => {
     /* 沒開過行程的人先記日常：日常用 Google 的名字，主卡選通訊錄的自己，兩邊對不起來 */
     await paste(VEG, () => { daily(); Object.assign(rows().household_members[0], { name: 'Rozi W', person_id: null }); for (const t of rows().trips) t.owner_member_id = null; });
-    expect(text()).toContain('刷的是 Rozi 的卡'); expect(text()).toContain('記了「買菜」，Rozi W 付的，小美要出 $ 600');
-    press('是同一筆'); press('選好了'); expect(text()).toContain('$ 0'); await go();
+    expect(text()).toContain('那邊是別人付的，帳單照要'); expect(text()).toContain('記了「買菜」，Rozi W 付的，小美要出 $ 600');
+    press('同一筆，Rozi 付的'); press('選好了'); expect(text()).toContain('$ 0'); await go();
     expect(rows().expenses.filter(e => e.title === '晴天超市' && e.note === '日常算過了')).toHaveLength(1);
   });
   it('認不出是誰付的，排在確定你付的後面', async () => {
@@ -404,6 +404,7 @@ describe('家人的主卡', () => {
     await paste(VEG, () => { mingCard(); rows().household_entries[0].entry_date = '2026-11-20'; Object.assign(rows().household_members[0], { name: '阿玲', person_id: null });
       for (const t of rows().trips.filter(x => x.card_id === 'c-main')) { const m = rows().trip_members.find(x => x.trip_id === t.id && x.person_id === 'p-ming'); if (m) t.owner_member_id = m.id; } });
     expect(text()).toContain('阿玲付的'); expect(text()).not.toContain('那邊記的是');
+    expect(screen.queryByRole('button', { name: '是同一筆' })).toBeNull(); expect(screen.getByRole('button', { name: '同一筆，小明付的' })).toBeTruthy();
     press('不是'); press('選好了'); expect(text()).toContain('要還小明$ 1,200');
   });
   it('日常記的是你付的（不是小明）：不當成已經還過，只提醒', async () => {

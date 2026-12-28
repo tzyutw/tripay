@@ -263,12 +263,12 @@ export default function ImportPage() {
   const keyOf = (r: ImportRow) => pairKey(r.id, twins.ask.get(r.id)!.id), asks = found.filter(a => !said.has(keyOf(a.r))), isSame = found.filter(a => said.get(keyOf(a.r)));
   const placesOf = (L: typeof found) => [...new Set(L.map(a => twins.ask.get(a.r.id)!.place))].join('和'), places = placesOf(asks), unsure = asks.some(a => twins.ask.get(a.r.id)!.unsure);
   if (asks.length) return wrap(back, <>
-    {say(`${places}好像記過這 ${asks.length} 筆`, spaced(unsure ? `刷的是${holder}的卡。如果那邊記的就是這一筆，要還的會在那邊算，帳單就不再要一次。`
+    {say(`${places}好像記過這 ${asks.length} 筆`, spaced(unsure ? `同一筆而且是${holder}付的，要還的會在那邊算，帳單就不再要一次。那邊是別人付的，帳單照要。`
       : `${places}那邊記的是${holder}付的，要還的會在那邊算。如果是同一筆，帳單就不再要一次。`))}
     {asks.map(({ s, r }) => { const t = twins.ask.get(r.id)!; return <div className="fld twin" key={r.id}>
       <div className="rowb"><span className="mid"><span className="t">{r.name}</span><span className="s">帳單 {r.date}，{nm(s)}的卡</span></span><span className="money">{money(r.amt as number)}</span></div>
-      <p className="hint">{t.where}{t.place === '日常' && ' '}{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」{t.unsure && t.payer && spaced(`，${t.payer}付的`)}{t.owes !== undefined && spaced(t.owes ? `，${nm(s)}要出 ${money(t.owes)}` : `，沒有要${nm(s)}出`)}</p>
-      <div className="chips tapgap">{([[true, '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${same[keyOf(r)] === v ? ' on' : ''}`} aria-pressed={same[keyOf(r)] === v} onClick={() => setSame({ ...same, [keyOf(r)]: v })}>{l}</button>)}</div></div>; })}</>,
+      <p className="hint">{t.where}{t.place === '日常' && ' '}{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」{unsure && t.payer && spaced(`，${t.payer}付的`)}{t.owes !== undefined && spaced(t.owes ? `，${nm(s)}要出 ${money(t.owes)}` : `，沒有要${nm(s)}出`)}</p>
+      <div className="chips tapgap">{([[true, t.unsure ? spaced(`同一筆，${holder}付的`) : '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${same[keyOf(r)] === v ? ' on' : ''}`} aria-pressed={same[keyOf(r)] === v} onClick={() => setSame({ ...same, [keyOf(r)]: v })}>{l}</button>)}</div></div>; })}</>,
   <button className="btn" disabled={asks.some(a => same[keyOf(a.r)] === undefined)} onClick={() => { setSaid(new Map([...said, ...asks.map(a => [keyOf(a.r), same[keyOf(a.r)]] as const)])); window.scrollTo(0, 0); }}>選好了</button>);
 
   // 4. 確認

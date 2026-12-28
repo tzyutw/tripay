@@ -21,7 +21,7 @@ import { writeExpense, ExpenseClash, type CurrentExpense } from '@/lib/expenseWr
 import { amountOf, nameOfMember, diffFacts, facts, type Diff } from '@/lib/expenseFacts';
 import { amountsOf, findTwins, type Twin } from '@/lib/sameExpense';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
-import { nearNow, useNearbyElsewhere } from '@/lib/household/api';
+import { useNearbyElsewhere } from '@/lib/household/api';
 import { findDuplicate, surelyDifferent, type Candidate, type Payer } from '@/lib/household/ledger';
 import { DUP_APART, DUP_SAME, DUP_T, dupText } from '@/lib/household/messages';
 import {
@@ -650,20 +650,18 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     !role.shared && (!now.updated_by || now.updated_by === trip.owner_id) || !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
 
   /** 日常、帳單（或旅遊）是不是已經記過這一筆：兩邊都記，家人會被要兩次錢。
-      打開表單時就先讀好；還在讀就等一下，讀不到就不問，不擋存檔 */
-  async function sameElsewhere(): Promise<Candidate | undefined> {
+      打開表單時就先讀好；還沒讀到或讀不到就不問，不擋存檔 */
+  function sameElsewhere(): Candidate | undefined {
     const { row, c: mine } = buildRows(f, trip, members, { tripId }), a = amountsOf(row, mine);
     if (!a.twd || a.twd <= 0 || row.is_sponsor) return undefined;
-    setLooking(true);
-    const got = await nearNow(near).finally(() => setLooking(false));
     /* 兩邊付的人不一樣就不問：例如日常記小美付的、帳單是主卡付的，兩邊各算各的剛好對，少記一邊反而會少要錢 */
     const holder = book && book.cards.find(x => x.id === f.cardId), main = holder && primaryOf(book.cards, holder).holder_person_id;
     const person = book?.people.find(p => p.id === main), mate = book ? undefined : members.find(m => m.id === row.payer_member_id);
     /* 旅伴在別人開的行程裡：這趟連的是別人的通訊錄，只認得出是不是自己 */
-    const self = got?.self, myself = role.mate ? role.me : trip.owner_member_id;
+    const self = near.data?.self, myself = role.mate ? role.me : trip.owner_member_id;
     const by: Payer | null = person ? { person: person.id, name: person.name, me: self ? person.id === self : undefined }
       : mate ? { person: role.mate ? null : mate.person_id, name: mate.name, me: myself ? mate.id === myself : undefined } : null;
-    const L = (got?.list ?? []).filter(x => !apart.current.has(x.id!) && !(by && x.payer && surelyDifferent(by, x.payer)))
+    const L = (near.data?.list ?? []).filter(x => !apart.current.has(x.id!) && !(by && x.payer && surelyDifferent(by, x.payer)))
       /* 這筆有外幣：銀行換的台幣會差一點。日常只記台幣，要一樣才問 */
       .map(x => (a.foreign && x.where !== '日常' ? { ...x, foreign: true } : x));
     return findDuplicate(Math.round(a.twd), f.date, L);
@@ -715,7 +713,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
           throw new AskSame(same);
         }
-        const other = await sameElsewhere();
+        const other = sameElsewhere();
         if (other) {
           sentRef.current = before.sent; mixedRef.current = before.mixed;
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });

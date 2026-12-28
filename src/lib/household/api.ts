@@ -88,7 +88,7 @@ export function groupElsewhere(rows: ExpenseRow[]): Elsewhere[] {
     const t = L[0].trips, S = tripSummary(t, L, 'active'), mine = t.kind === 'trip' && t.owner_member_id ? S.per[t.owner_member_id] : undefined;
     const n = S.unsettledList.length;
     /* 匯入時認過「旅遊或日常算過了」的，那邊已經列過一次 */
-    const seen = t.kind !== 'statement' ? 0 : L.reduce((a, e) => a + (e.is_sponsor && Number(e.twd_amount) > 0 && e.note?.endsWith(COUNTED) ? Number(e.twd_amount) : 0), 0);
+    const seen = t.kind !== 'statement' ? 0 : L.reduce((a, e) => a + (e.is_sponsor && Number(e.twd_amount) > 0 && COUNTED.test(e.note ?? '') ? Number(e.twd_amount) : 0), 0);
     return {
       id: t.id, name: t.name, amount: Math.round((mine ?? S.total) - seen),
       note: (t.kind === 'statement' ? `副卡帳單${seen ? '，扣掉別處算過的' : ''}` : mine != null ? '旅遊，你的那一份' : '旅遊，大家的總花費')
@@ -104,17 +104,6 @@ export function useElsewhere(ym: string) {
 }
 const lastDay = (ym: string) => `${ym}-${new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()}`;
 const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
-
-const NEAR_MS = 3000;
-/** 按下存檔時還在讀（剛改日期、剛從旅遊回來）：等一下再比，最多 3 秒；讀不到就用手上的，不擋存檔 */
-export async function nearNow<T>(q: { data: T | undefined; isFetching: boolean; refetch: (o: { cancelRefetch: boolean }) => Promise<{ data: T | undefined }> }): Promise<T | undefined> {
-  if (!q.isFetching) return q.data;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>(r => { timer = setTimeout(() => r(undefined), NEAR_MS); });
-  const got = await Promise.race([late, q.refetch({ cancelRefetch: false }).then(r => r.data, () => undefined)]);
-  clearTimeout(timer);
-  return got ?? q.data;
-}
 
 /** 前後 3 天的旅遊和副卡消費，開表單時先讀好；讀不到就不提醒，不擋存檔 */
 export const useNearby = (date: string, enabled: boolean) =>

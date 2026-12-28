@@ -11,7 +11,7 @@ import { categoriesOf, defaultOf, OTHER, type Category } from '@/lib/household/c
 import { evaluate, press, pretty, tokens } from '@/lib/household/calc';
 import { draftOf, draftScope, findDuplicate, hasFix, homeUrl, isOver, isSolo, mayDeleteEntry, maybeSame, needsWho, recentTitles, spaced, toggleWho, viewOf, withPayer, ymOf, type Candidate, type Draft, type View } from '@/lib/household/ledger';
 import { useBack } from '@/lib/household/hooks';
-import { keepDraft, nearNow, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
+import { keepDraft, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
 import { codeOf, DUP_APART, DUP_SAME, DUP_T, dupText, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
 import { SCOPE } from '@/components/household/EntryRow';
 import { AddPanel, EMPTY, type NewItem } from '@/components/household/AddPanel';
@@ -59,8 +59,8 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
   const [removing, setRemoving] = useState(false), [sheet, setSheet] = useState(false);
   const [err, setErr] = useState(false), [sheetErr, setSheetErr] = useState(false);
   const [dup, setDup] = useState<Candidate | null>(null), [deleting, setDeleting] = useState(false);
-  /* looking：正在等別處的帳讀完；apart：說過是另一筆的，不再問 */
-  const looking = useRef(false), [wait, setWait] = useState(false), apart = useRef(new Set<string>());
+  /* 說過是另一筆的，不再問 */
+  const apart = useRef(new Set<string>());
   const left = useRef(false), grid = useRef<HTMLDivElement>(null);
   const save = useSaveEntry(), del = useDeleteEntry(), addMember = useAddMember(), rmMember = useRemoveMember(), saveCat = useSaveCategory();
   const nearby = useNearby(d.date, !entry && d.kind === 'out');
@@ -138,7 +138,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
   }
 
   async function submit() {
-    if (save.isPending || looking.current) return;
+    if (save.isPending) return;
     let x = d;
     if (adding && item.name.trim()) { const n = await addIt(); if (!n) return; x = n; }   // 打了名字忘了按加入，也算數
     if (amount <= 0) { setErr(true); return; }
@@ -146,13 +146,10 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     if (x.kind === 'out' && (needsWho(x, H.me) || isOver(x, H.me, amount))) { setSheetErr(true); setSheet(true); return; }
     const c = catOf(x), title = x.title.trim() || x.category || OTHER;
     if (!entry && x.kind === 'out') {
-      looking.current = true; setWait(true);
-      const near = await nearNow(nearby).finally(() => { looking.current = false; setWait(false); });
-      if (left.current) return;   // 等的時候按了返回
       const mine = H.entries.filter(e => e.kind === 'out' && e.id !== x.newId).map(e => ({ id: e.id, date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: memberOf(H, e.payer_member_id).name, payerId: e.payer_member_id }))
         .filter(e => e.payerId === x.payer);   // 都在日常，誰付的一定分得出來
-      const by = { person: near?.persons[x.payer] ?? null, name: memberOf(H, x.payer).name, me: x.payer === H.me };
-      const hit = findDuplicate(amount, x.date, [...maybeSame(by, near?.list ?? []), ...mine].filter(c => !apart.current.has(c.id!)));
+      const by = { person: nearby.data?.persons[x.payer] ?? null, name: memberOf(H, x.payer).name, me: x.payer === H.me };
+      const hit = findDuplicate(amount, x.date, [...maybeSame(by, nearby.data?.list ?? []), ...mine].filter(c => !apart.current.has(c.id!)));
       if (hit) { setDup(hit); return; }
     }
     setDup(null); sent.current = true;
@@ -245,7 +242,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
           )}
         </div>
         <div className="keys">
-          {KEYS.map(k => k === 'ok' ? <button key={k} className="ok" disabled={save.isPending || wait} onClick={() => void submit()}>{save.isPending || wait ? '存檔中…' : '記下來'}</button>
+          {KEYS.map(k => k === 'ok' ? <button key={k} className="ok" disabled={save.isPending} onClick={() => void submit()}>{save.isPending ? '存檔中…' : '記下來'}</button>
             : <button key={k} className={/[\d.]/.test(k) ? undefined : 'op'} aria-label={KEY_ICON[k]?.[1]} onClick={() => key(k)}>{KEY_ICON[k] ? <Icon name={KEY_ICON[k][0]} size={20} /> : k}</button>)}
         </div>
       </div>

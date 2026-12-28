@@ -2,7 +2,6 @@
 import { isBilled, primaryOf, ymOf, isClosed, type Statement } from '@/lib/cards';
 import type { Card, Expense, Person, Trip, TripMember } from '@/types/database';
 import { surelyDifferent } from '@/lib/household/ledger';
-import { COUNTED } from '@/lib/statement';
 import { fullDate, toSections, type BillMonth, type Ev, type RowEv, type Section } from './engine';
 
 export interface ImportRow extends RowEv { id: number }
@@ -135,8 +134,8 @@ export interface Twin {
   /** 認不出那邊付的人是不是主卡人（名字不同、又沒連到通訊錄） */
   unsure?: boolean;
 }
-/** 寫在帳單那一筆的備註，之後看得出為什麼不用還 */
-export const countedNote = (t: Pick<Twin, 'place' | 'where'>) => `${t.place === '旅遊' ? t.place : ''}${t.where}${COUNTED}`;
+/** 寫在帳單那一筆的備註，之後看得出為什麼不用還。改格式要一起改 statement.ts 的 COUNTED */
+export const countedNote = (t: Pick<Twin, 'place' | 'where'>) => `${t.place === '旅遊' ? t.place : ''}${t.where}算過了`;
 export interface Twins {
   /** 那邊記的是持卡人（主卡）付的：同一筆的話，家人已經在那邊還了，這裡再要就是多收一次。
    *  認不出是不是他付的也放這裡問：漏問會跟家人要兩次錢，多問只是多按一下 */
