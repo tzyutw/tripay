@@ -714,7 +714,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
           throw new AskSame(same);
         }
-        const other = sameElsewhere();
+        const other = gone.current ? undefined : sameElsewhere();   // 離開了就沒有地方問，照存
         if (other) {
           sentRef.current = before.sent; mixedRef.current = before.mixed;
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
@@ -782,7 +782,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     },
   });
   /* 別處的帳還在讀就先等它，讀完才比得出是不是同一筆 */
-  const [waiting, wait] = useAfterRead(near.isFetching, () => save.mutate()), panel = useInert<HTMLDivElement>(waiting);
+  const [waiting, wait] = useAfterRead(near.isFetching, () => { if (validate()) save.mutate(); }), panel = useInert<HTMLDivElement>(waiting);
+  asking.current ||= waiting;   // 等的時候前一次才存好：表單先不要清，會用同一個編號再存，不會變兩筆
   const submit = () => {
     if (waiting || blockedByLoad() || !validate()) return;
     if (!isEdit && near.isFetching) { dateTouched.current = true; wait(); return; }   // 等的時候日期不可以自己變

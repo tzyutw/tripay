@@ -26,18 +26,19 @@ const READ_MS = 4_000;
 
 /** 按了「記下來」，別處的帳還在讀：先等它讀完再比是不是同一筆。
     回傳 [正在等, 開始等]。等的時候畫面要鎖住（inert），內容不會變，go 拿到的就是按下去那一刻的內容；
-    中途離開頁面就不會存，草稿還在 */
-export function useAfterRead(reading: boolean, go: () => void): [boolean, () => void] {
-  const [since, setSince] = useState(0), run = useRef(go);
+    用手機的返回離開時沒有地方問了：馬上照存，不能看到「存檔中」卻沒記到。這時 go 會收到 true */
+export function useAfterRead(reading: boolean, go: (gone: boolean) => void): [boolean, () => void] {
+  const [since, setSince] = useState(0), run = useRef(go), on = useRef(false);
   run.current = go;
   useEffect(() => {
     if (!since) return;
-    const done = () => { setSince(0); run.current(); };
+    const done = () => { on.current = false; setSince(0); run.current(false); };
     if (!reading) { done(); return; }
     const t = setTimeout(done, Math.max(0, since + READ_MS - Date.now()));
     return () => clearTimeout(t);
   }, [since, reading]);
-  return [since > 0, () => setSince(Date.now())];
+  useEffect(() => () => { if (on.current) { on.current = false; run.current(true); } }, []);
+  return [since > 0, () => { on.current = true; setSince(Date.now()); }];
 }
 
 /** React 18 不認得 inert，自己掛上去 */

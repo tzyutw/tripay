@@ -177,6 +177,11 @@
       await click('不用再記'); await home(); eq(saved(), n, '不用再記就沒有送出');
       await openNew(); await keys('777'); await click('前一天'); await click('記下來'); await home(); ok(!$('.hhdlg'), '沒有一樣的，等完直接存'); eq(saved(), n + 1, '只存一筆');
     } },
+    '等的時候按手機返回': { q: 'fail=late&route=/daily', async run() {
+      const n = calls('save_household_entry').length; await openNew(); await keys('1040'); await click('記下來'); ok(has('存檔中…'), '正在等'); window.__BACK__(); await home(); const k = window.__KEY__;
+      await sleep(2200); eq(calls('save_household_entry').length, n + 1, '照存，只存一筆'); eq([window.__KEY__, !!$('.hhdlg')], [k, false], '沒有再多退一頁，也沒有跳出詢問'); ok($$('.rt-row .money').some(e => num(e.textContent) === 1040), '首頁看得到這筆');
+      await openNew(); ok(!has('上次打到一半'), '存好了就不當成打到一半');
+    } },
     '別處一直讀不完': { q: 'fail=stuck', async run() {
       const n = calls('save_household_entry').length; await openNew(); await keys('1040'); await click('記下來'); await sleep(3000); eq(calls('save_household_entry').length, n, '3 秒還在等');
       await sleep(1200); await home(); eq(calls('save_household_entry').length, n + 1, '4 秒後照存，不會卡住，只存一筆');

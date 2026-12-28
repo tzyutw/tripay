@@ -11,7 +11,7 @@
  * 樁照 030_household.sql 的規則擋，規則本身由 supabase/tests/030_household_test.sql 驗。 */
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { localToday } from '@/lib/tripDays';
 import type { HCategoryRow, HEntry, HMember, HSettlement, Scope, SplitMode, TripDue } from '@/lib/household/types';
@@ -197,7 +197,8 @@ const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
 const { default: DailyPage } = await import('@/pages/daily/DailyPage');
 const { default: TripListPage } = await import('@/pages/TripListPage');
 const { default: InvitePage } = await import('@/pages/cards/InvitePage');
-function Where() { const l = useLocation(); (window as unknown as { __AT__: string }).__AT__ = l.pathname + l.search; return null; }
+/* __BACK__：手機的返回手勢，不經過畫面上的按鈕 */
+function Where() { const l = useLocation(), go = useNavigate(); Object.assign(window, { __AT__: l.pathname + l.search, __KEY__: l.key, __BACK__: () => go(-1) }); return null; }
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider>

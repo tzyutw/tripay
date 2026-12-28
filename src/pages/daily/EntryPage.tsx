@@ -61,10 +61,12 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
   const [dup, setDup] = useState<Candidate | null>(null), [deleting, setDeleting] = useState(false);
   /* 說過是另一筆的，不再問 */
   const apart = useRef(new Set<string>());
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   const left = useRef(false), grid = useRef<HTMLDivElement>(null);
   const save = useSaveEntry(), del = useDeleteEntry(), addMember = useAddMember(), rmMember = useRemoveMember(), saveCat = useSaveCategory();
   const nearby = useNearby(d.date, !entry && d.kind === 'out');
-  const [waiting, wait] = useAfterRead(nearby.isFetching, () => void submit(true)), root = useInert<HTMLDivElement>(waiting);
+  const [waiting, wait] = useAfterRead(nearby.isFetching, gone => void submit(true, gone)), root = useInert<HTMLDivElement>(waiting);
 
   /* 家人付的、也不是我記的，刪掉要由他來 */
   const mayDelete = entry && mayDeleteEntry(H, entry);
@@ -138,8 +140,8 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     try { await rmMember.mutateAsync(id); } catch (e) { toast(errorText(e, { settled: MSG_MEMBER_USED })); }
   }
 
-  /** read：別處的帳已經等過了 */
-  async function submit(read = false) {
+  /** read：別處的帳已經等過了；quit：等的時候離開了，沒有地方問，照存 */
+  async function submit(read = false, quit = false) {
     if (save.isPending || waiting && !read) return;
     let x = d;
     if (adding && item.name.trim()) { const n = await addIt(); if (!n) return; x = n; }   // 打了名字忘了按加入，也算數
@@ -147,7 +149,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     const side = draftScope(x, H.me, catOf(x).scope);
     if (x.kind === 'out' && (needsWho(x, H.me) || isOver(x, H.me, amount))) { setSheetErr(true); setSheet(true); return; }
     const c = catOf(x), title = x.title.trim() || x.category || OTHER;
-    if (!entry && x.kind === 'out') {
+    if (!entry && !quit && x.kind === 'out') {
       if (!read && nearby.isFetching) { setDup(null); wait(); return; }
       const mine = H.entries.filter(e => e.kind === 'out' && e.id !== x.newId).map(e => ({ id: e.id, date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: memberOf(H, e.payer_member_id).name, payerId: e.payer_member_id }))
         .filter(e => e.payerId === x.payer);   // 都在日常，誰付的一定分得出來
@@ -158,7 +160,9 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     setDup(null); sent.current = true;
     try {
       await save.mutateAsync({ d: { ...x, scope: side }, me: H.me, amount, title, emoji: c.emoji });
-      left.current = true; keepDraft(H.me, null); leave(ymOf(x.date), view === 'all' || x.kind === 'in' ? 'all' : side);
+      if (readDraft(H.me)?.newId === x.newId) keepDraft(H.me, null);
+      if (gone.current) return;   // 已經離開了，不能再多退一頁
+      left.current = true; leave(ymOf(x.date), view === 'all' || x.kind === 'in' ? 'all' : side);
       if (x.settled && amount !== entry?.amount) toast(MSG_SETTLED_EDIT);
     } catch (e) {
       if (codeOf(e) !== 'changed') { toast(errorText(e)); return; }

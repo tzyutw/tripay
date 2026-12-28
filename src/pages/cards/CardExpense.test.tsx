@@ -1,7 +1,7 @@
 /* 帳單的「記一筆」：哪張卡、記進哪個月、算誰的；改既有的一筆不會動到沒改的東西 */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
 import { render } from '@/test/utils';
 import { bootStub, rows, stub, knowSelf } from '@/test/stubSupabase';
 
@@ -10,6 +10,8 @@ import ExpenseListPage from '@/pages/ExpenseListPage';
 import BillsPage from './BillsPage';
 import ExpenseFormSheet from '@/components/ExpenseFormSheet';
 import type { TripWithMembers } from '@/types/database';
+import { draftSaved, snapshot } from '@/lib/expenseDraft';
+import { NO_BILL } from '@/lib/cardExpense';
 import { billRow, fetchStatements, ymOf } from '@/lib/cards';
 
 const SEP = 'st-c-main-2026-09';
@@ -209,6 +211,18 @@ describe('另一邊已經記過同一筆', () => {
     const box = btn('存檔中…').closest('[inert]'); expect(box).not.toBeNull(); expect(live()).toHaveLength(n);
     await screen.findByText('這筆好像記過了'); expect(document.querySelector('[inert]')).toBeNull(); expect(live()).toHaveLength(n);
     press('是另一筆'); await saved(); expect(live()).toHaveLength(n + 1);
+  });
+  it('等的時候前一次才存好：不清空表單，只有一筆、內容沒變', async () => {
+    await go('/bills', () => daily('2026-08-20', 999)); const n = live().length;
+    await add(/5521/, '2026-08-20'); press('記下來'); expect(document.querySelector('[inert]')).not.toBeNull();
+    const d = JSON.parse(Object.entries(localStorage).find(([, v]) => String(v).includes('晴天超市'))![1] as string);
+    draftSaved(NO_BILL, d.id, snapshot(d.f)); await saved();
+    expect(live()).toHaveLength(n + 1); expect(live().filter(e => e.title === '晴天超市' && e.twd_amount === 500)).toHaveLength(1);
+  });
+  it('等的時候用手機的返回離開：照存，不會悄悄不見', async () => {
+    await go('/bills', () => daily()); const n = live().length;
+    await add(/5521/, '2026-08-20'); press('記下來'); expect(live()).toHaveLength(n); cleanup();
+    await waitFor(() => expect(live()).toHaveLength(n + 1)); await read(); await read(); expect(live()).toHaveLength(n + 1);
   });
   it('日常記的是小美付的：她欠帳單、你欠日常，剛好對，不問直接存', async () => {
     await go('/bills', () => { daily(); rows().household_members.push({ id: 'h-mei', name: '小美', user_id: null, person_id: 'p-mei' }); rows().household_entries[0].payer_member_id = 'h-mei'; });

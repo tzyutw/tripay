@@ -21,7 +21,8 @@ describe('按了存檔，別處的帳還在讀', () => {
     act(() => { vi.advanceTimersByTime(3000); }); rerender({ r: true, v: '甲' }); act(() => { vi.advanceTimersByTime(900); }); expect(go).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(200); }); expect(go).toHaveBeenCalledTimes(1);
   });
-  it('等的時候離開頁面：不會在背後存', () => {
-    const { go, unmount } = open(true); unmount(); act(() => { vi.advanceTimersByTime(10_000); }); expect(go).not.toHaveBeenCalled();
+  it('等的時候離開頁面：馬上照存一次；沒在等就不會', () => {
+    const { go, unmount } = open(true); unmount(); act(() => { vi.advanceTimersByTime(10_000); }); expect(go).toHaveBeenCalledTimes(1);
+    const b = open(false); expect(b.go).toHaveBeenCalledTimes(1); b.unmount(); expect(b.go).toHaveBeenCalledTimes(1);
   });
 });
