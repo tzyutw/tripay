@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { localToday } from '@/lib/tripDays';
 
@@ -20,3 +20,29 @@ export function useToday(): string {
   }, []);
   return today;
 }
+
+/** 別處的帳最多等這麼久；再久就不問、直接存，不能因為比對而記不了帳 */
+const READ_MS = 4_000;
+
+/** 按了「記下來」，別處的帳還在讀：先等它讀完再比是不是同一筆。
+    回傳 [正在等, 開始等]。等的時候畫面要鎖住（inert），內容不會變，go 拿到的就是按下去那一刻的內容；
+    中途離開頁面就不會存，草稿還在 */
+export function useAfterRead(reading: boolean, go: () => void): [boolean, () => void] {
+  const [since, setSince] = useState(0), run = useRef(go);
+  run.current = go;
+  useEffect(() => {
+    if (!since) return;
+    const done = () => { setSince(0); run.current(); };
+    if (!reading) { done(); return; }
+    const t = setTimeout(done, Math.max(0, since + READ_MS - Date.now()));
+    return () => clearTimeout(t);
+  }, [since, reading]);
+  return [since > 0, () => setSince(Date.now())];
+}
+
+/** React 18 不認得 inert，自己掛上去 */
+export const useInert = <T extends HTMLElement>(on: boolean) => {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => { ref.current?.toggleAttribute('inert', on); }, [on]);
+  return ref;
+};

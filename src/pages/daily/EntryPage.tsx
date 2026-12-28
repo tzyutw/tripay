@@ -10,7 +10,7 @@ import type { HEntry, Household, Kind } from '@/lib/household/types';
 import { categoriesOf, defaultOf, OTHER, type Category } from '@/lib/household/categories';
 import { evaluate, press, pretty, tokens } from '@/lib/household/calc';
 import { draftOf, draftScope, findDuplicate, hasFix, homeUrl, isOver, isSolo, mayDeleteEntry, maybeSame, needsWho, recentTitles, spaced, toggleWho, viewOf, withPayer, ymOf, type Candidate, type Draft, type View } from '@/lib/household/ledger';
-import { useBack } from '@/lib/household/hooks';
+import { useAfterRead, useBack, useInert } from '@/lib/household/hooks';
 import { keepDraft, readDraft, useAddMember, useDeleteEntry, useNearby, useRemoveMember, useSaveCategory, useSaveEntry } from '@/lib/household/api';
 import { codeOf, DUP_APART, DUP_SAME, DUP_T, dupText, errorText, MSG_CHANGED_ENTRY, MSG_GONE, MSG_MEMBER_USED, MSG_SETTLED_EDIT } from '@/lib/household/messages';
 import { SCOPE } from '@/components/household/EntryRow';
@@ -64,6 +64,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
   const left = useRef(false), grid = useRef<HTMLDivElement>(null);
   const save = useSaveEntry(), del = useDeleteEntry(), addMember = useAddMember(), rmMember = useRemoveMember(), saveCat = useSaveCategory();
   const nearby = useNearby(d.date, !entry && d.kind === 'out');
+  const [waiting, wait] = useAfterRead(nearby.isFetching, () => void submit(true)), root = useInert<HTMLDivElement>(waiting);
 
   /* 家人付的、也不是我記的，刪掉要由他來 */
   const mayDelete = entry && mayDeleteEntry(H, entry);
@@ -96,7 +97,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
 
   /* 電腦上可以直接用鍵盤打金額 */
   useEffect(() => {
-    if (sheet || dup || deleting) return;
+    if (sheet || dup || deleting || waiting) return;
     const on = (ev: KeyboardEvent) => {
       if (ev.isComposing || ev.metaKey || ev.ctrlKey || (ev.target as HTMLElement).matches('input')) return;
       const k = DESKTOP[ev.key] ?? ev.key;
@@ -104,7 +105,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     };
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
-  }, [sheet, dup, deleting]);
+  }, [sheet, dup, deleting, waiting]);
 
   /** 加入後直接選起來；同名的選原本那個，不會變兩個。回傳選好之後的內容，沒成功回 null */
   async function addIt(): Promise<Draft | null> {
@@ -137,8 +138,9 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     try { await rmMember.mutateAsync(id); } catch (e) { toast(errorText(e, { settled: MSG_MEMBER_USED })); }
   }
 
-  async function submit() {
-    if (save.isPending) return;
+  /** read：別處的帳已經等過了 */
+  async function submit(read = false) {
+    if (save.isPending || waiting && !read) return;
     let x = d;
     if (adding && item.name.trim()) { const n = await addIt(); if (!n) return; x = n; }   // 打了名字忘了按加入，也算數
     if (amount <= 0) { setErr(true); return; }
@@ -146,6 +148,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     if (x.kind === 'out' && (needsWho(x, H.me) || isOver(x, H.me, amount))) { setSheetErr(true); setSheet(true); return; }
     const c = catOf(x), title = x.title.trim() || x.category || OTHER;
     if (!entry && x.kind === 'out') {
+      if (!read && nearby.isFetching) { setDup(null); wait(); return; }
       const mine = H.entries.filter(e => e.kind === 'out' && e.id !== x.newId).map(e => ({ id: e.id, date: e.entry_date, twd: e.amount, foreign: false, what: e.title, where: '日常', by: memberOf(H, e.payer_member_id).name, payerId: e.payer_member_id }))
         .filter(e => e.payerId === x.payer);   // 都在日常，誰付的一定分得出來
       const by = { person: nearby.data?.persons[x.payer] ?? null, name: memberOf(H, x.payer).name, me: x.payer === H.me };
@@ -181,7 +184,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
 
   const text = pretty(d.expr), many = tokens(d.expr).length > 1;
   return (
-    <div className="hh hhpage rec">
+    <div className="hh hhpage rec" ref={root}>
       <div className="shd">
         <Seg options={KINDS} value={d.kind} onChange={(k: Kind) => { if (k !== d.kind) { setD({ ...d, kind: k, category: OTHER, emoji: '', auto: true, scope: view === 'all' ? d.scope : view, scopeSet: view !== 'all' }); setAdding(''); } }} />
         <button className="ic2" aria-label="關閉" onClick={() => leave()}><Icon name="close" size={20} /></button>
@@ -242,7 +245,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
           )}
         </div>
         <div className="keys">
-          {KEYS.map(k => k === 'ok' ? <button key={k} className="ok" disabled={save.isPending} onClick={() => void submit()}>{save.isPending ? '存檔中…' : '記下來'}</button>
+          {KEYS.map(k => k === 'ok' ? <button key={k} className="ok" disabled={save.isPending || waiting} onClick={() => void submit()}>{save.isPending || waiting ? '存檔中…' : '記下來'}</button>
             : <button key={k} className={/[\d.]/.test(k) ? undefined : 'op'} aria-label={KEY_ICON[k]?.[1]} onClick={() => key(k)}>{KEY_ICON[k] ? <Icon name={KEY_ICON[k][0]} size={20} /> : k}</button>)}
         </div>
       </div>

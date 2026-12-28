@@ -203,6 +203,13 @@ describe('另一邊已經記過同一筆', () => {
     await add(/5521/, '2026-08-20'); await read(); press('記下來'); await screen.findByText('這筆好像記過了');
     press('是另一筆'); await saved(); expect(live()).toHaveLength(n + 1);
   });
+  it('改了日期馬上存：等日常讀完再問，等的時候改不了也關不掉', async () => {
+    await go('/bills', () => daily()); const n = live().length;
+    await add(/5521/, '2026-08-20'); press('記下來');
+    const box = btn('存檔中…').closest('[inert]'); expect(box).not.toBeNull(); expect(live()).toHaveLength(n);
+    await screen.findByText('這筆好像記過了'); expect(document.querySelector('[inert]')).toBeNull(); expect(live()).toHaveLength(n);
+    press('是另一筆'); await saved(); expect(live()).toHaveLength(n + 1);
+  });
   it('日常記的是小美付的：她欠帳單、你欠日常，剛好對，不問直接存', async () => {
     await go('/bills', () => { daily(); rows().household_members.push({ id: 'h-mei', name: '小美', user_id: null, person_id: 'p-mei' }); rows().household_entries[0].payer_member_id = 'h-mei'; });
     const n = live().length; await add(/5521/, '2026-08-20'); await read(); press('記下來'); await saved(); expect(live()).toHaveLength(n + 1);

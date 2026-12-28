@@ -22,6 +22,7 @@ import { amountOf, nameOfMember, diffFacts, facts, type Diff } from '@/lib/expen
 import { amountsOf, findTwins, type Twin } from '@/lib/sameExpense';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
 import { useNearbyElsewhere } from '@/lib/household/api';
+import { useAfterRead, useInert } from '@/lib/household/hooks';
 import { findDuplicate, surelyDifferent, type Candidate, type Payer } from '@/lib/household/ledger';
 import { DUP_APART, DUP_SAME, DUP_T, dupText } from '@/lib/household/messages';
 import {
@@ -568,7 +569,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   asking.current = twins !== null || elsewhere !== null;
   /* 正在查別人有沒有記過：還沒真的送出，這時關掉會像存好了、其實沒有。最多幾秒，先不給關 */
   const [looking, setLooking] = useState(false);
-  const tryClose = () => { if (!looking) onClose(); };
+  const tryClose = () => { if (!looking && !waiting) onClose(); };
   const gone = useRef(false);
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
 
@@ -650,7 +651,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     !role.shared && (!now.updated_by || now.updated_by === trip.owner_id) || !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
 
   /** 日常、帳單（或旅遊）是不是已經記過這一筆：兩邊都記，家人會被要兩次錢。
-      打開表單時就先讀好；還沒讀到或讀不到就不問，不擋存檔 */
+      打開表單時就先讀好；還在讀就等（見 useAfterRead），讀不到就不問，不擋存檔 */
   function sameElsewhere(): Candidate | undefined {
     const { row, c: mine } = buildRows(f, trip, members, { tripId }), a = amountsOf(row, mine);
     if (!a.twd || a.twd <= 0 || row.is_sponsor) return undefined;
@@ -780,6 +781,13 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       toast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL);
     },
   });
+  /* 別處的帳還在讀就先等它，讀完才比得出是不是同一筆 */
+  const [waiting, wait] = useAfterRead(near.isFetching, () => save.mutate()), panel = useInert<HTMLDivElement>(waiting);
+  const submit = () => {
+    if (waiting || blockedByLoad() || !validate()) return;
+    if (!isEdit && near.isFetching) { dateTouched.current = true; wait(); return; }   // 等的時候日期不可以自己變
+    save.mutate();
+  };
   /* 留對方的／不用了：我改的不要了，清單換成現在的 */
   const drop = () => { setClash(null); onClose(); };
   /* 不是同一筆：照記，這幾筆不再問 */
@@ -872,7 +880,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           結構照 `TripFormSheet`：外層只負責高度上限與排版，
           中間一個 `flex-1 overflow-y-auto` 放內容，
           **footer 放在捲動區外面**——內容再長它都還在畫面上。 */}
-      <div className="relative bg-bg rounded-t-panel shadow-sheet max-h-[93%] flex flex-col animate-sheet-up">
+      <div ref={panel} className="relative bg-bg rounded-t-panel shadow-sheet max-h-[93%] flex flex-col animate-sheet-up">
         <div className="grab flex-shrink-0" />
 
         {/* S-04-1 */}
@@ -1182,9 +1190,9 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             **在捲動區外面**，所以永遠按得到。 */}
         <div className="btnrow flex-shrink-0">
           <button className="btn gh" disabled={looking} onClick={tryClose}>取消</button>
-          <button className="btn" disabled={save.isPending}
-            onClick={() => { if (blockedByLoad()) return; if (validate()) save.mutate(undefined); }}>
-            {save.isPending ? '存檔中…' : '記下來'}
+          <button className="btn" disabled={save.isPending || waiting}
+            onClick={submit}>
+            {save.isPending || waiting ? '存檔中…' : '記下來'}
           </button>
         </div>
       </div>

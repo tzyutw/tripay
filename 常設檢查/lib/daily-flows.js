@@ -169,6 +169,18 @@
       await until(() => $('.hhdlg') && !has('拉麵') && has('日常裡有一筆'), '接著問日常那筆'); eq(calls('save_household_entry').length, n, '還沒問完不會先存');
       await click('是另一筆'); await home(); eq(calls('save_household_entry').length, n + 1, '都不是才存，只存一筆');
     } },
+    '馬上存也會問': { q: 'fail=late', async run() {
+      const n = calls('save_household_entry').length, saved = () => calls('save_household_entry').length;
+      await openNew(); await keys('1040'); await click('記下來'); ok(has('存檔中…') && $('.hhpage.rec').hasAttribute('inert'), '還在讀別處的帳：先等，畫面鎖住'); eq(saved(), n, '等的時候沒有先存');
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '9' })); await sleep(60); ok(norm($('.amtbar .x').textContent).includes('1,040'), '等的時候打字不會改到金額');
+      await until(() => $('.hhdlg'), '詢問'); ok(has('拉麵'), '讀到了就問'); ok(!$('.hhpage.rec').hasAttribute('inert'), '問的時候畫面解開'); eq(saved(), n, '還沒回答不會存');
+      await click('不用再記'); await home(); eq(saved(), n, '不用再記就沒有送出');
+      await openNew(); await keys('777'); await click('前一天'); await click('記下來'); await home(); ok(!$('.hhdlg'), '沒有一樣的，等完直接存'); eq(saved(), n + 1, '只存一筆');
+    } },
+    '別處一直讀不完': { q: 'fail=stuck', async run() {
+      const n = calls('save_household_entry').length; await openNew(); await keys('1040'); await click('記下來'); await sleep(3000); eq(calls('save_household_entry').length, n, '3 秒還在等');
+      await sleep(1200); await home(); eq(calls('save_household_entry').length, n + 1, '4 秒後照存，不會卡住，只存一筆');
+    } },
     '別人付的不問': { q: 'paidby=mei', async run() {
       const n = calls('save_household_entry').length;
       await openNew(); await keys('1040'); await click('記下來'); await home(); ok(!$('.hhdlg'), '旅遊那筆是小美付的，直接存'); eq(calls('save_household_entry').length, n + 1, '存了一筆');
