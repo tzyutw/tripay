@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { guardedWrite, isOffline, MSG_READ_FAIL_INVITE_T, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import { acceptInvite, forgetInvite, inviteUrl, peekInvite, rememberInvite } from '@/lib/myCards';
 import { acceptHome, PATH, peekHome, type HomePeek } from '@/lib/household/invite';
+import { seedHome } from '@/lib/home';
 import LoginPage from '@/pages/LoginPage';
 
 const KIND = {
@@ -34,7 +35,7 @@ export default function InvitePage({ kind = 'card' }: { kind?: keyof typeof KIND
   useEffect(() => { if (me.data && peek.data) forgetInvite(); }, [me.data, peek.data]);
   const link = useMutation({
     mutationFn: guardedWrite(() => K.accept(code)),
-    onSuccess: ok => { if (!ok) { setGone(true); return; } void qc.invalidateQueries({ queryKey: [K.key] }); navigate(K.to, { replace: true }); },
+    onSuccess: ok => { if (!ok) { setGone(true); return; } seedHome(kind === 'daily' ? 'daily' : 'bill'); void qc.invalidateQueries({ queryKey: [K.key] }); navigate(K.to, { replace: true }); },
     onError: e => { console.error(e); toast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
   });
 
@@ -48,7 +49,7 @@ export default function InvitePage({ kind = 'card' }: { kind?: keyof typeof KIND
   const { ok, owner, name, emoji, state } = peek.data;
   if (!ok || gone) return wrap('這條連結不能用了', '可能超過 7 天、已經有人用過，或換了新的一條。請傳連結給你的人再傳一次。', undefined, home);
   if (!me.data) return <LoginPage tag={K.tag(owner ?? '')} external={inviteUrl(code, K.path)} />;
-  const daily = <button className="btn" onClick={() => navigate('/daily', { replace: true })}>看日常</button>;
+  const daily = <button className="btn" onClick={() => { seedHome('daily'); navigate('/daily', { replace: true }); }}>看日常</button>;
   if (state === 'joined') return wrap('你已經加入了', `你和 ${owner} 已經一起記日常的帳。`, undefined, daily);
   if (state === 'self') return wrap(`這條是給${name}的`, `把連結傳給${name}，用${name}自己的帳號打開。`, undefined, daily);
   if (state === 'busy') return wrap('你已經跟別的家人一起記了', `一個帳號只能在一個家裡記。要改跟 ${owner} 一起記，先請現在那邊的家人解除你的連結，再點一次。`, undefined, daily);

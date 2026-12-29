@@ -22,10 +22,12 @@ vi.mock('@/lib/supabaseClient', async () => {
 });
 
 import App from '@/App';
+import { rememberHome } from '@/lib/home';
 
 describe('全域錯誤掛勾', () => {
   it('行程列表讀不到：記一筆 sync，畫面照樣顯示原本的「讀不到」', async () => {
     window.history.pushState({}, '', '/');
+    rememberHome('trip');   // 選過主功能的人，打開才會直接到行程列表
     render(<App />);
     await waitFor(() => expect(logs.some(l => l.kind === 'sync')).toBe(true), { timeout: 5000 });
     expect(await screen.findByText('現在讀不到你的行程')).toBeInTheDocument();

@@ -898,14 +898,14 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
     <div class="ph"><div class="ui" id="scr-s01"></div></div>
     <div class="rig"><div class="t">原型控制（不是產品的一部分）</div>
       <div class="row" id="s01state">
-        <button data-s="list">有行程</button><button data-s="empty">空狀態</button><button data-s="loading">載入中</button>
+        <button data-s="pick">第一次打開</button><button data-s="list">有行程</button><button data-s="empty">空狀態</button><button data-s="loading">載入中</button>
       </div>
       <div class="t" style="margin-top:10px">示範資料的形狀</div>
       <div class="row" id="s01dataset">
         <button data-d="demo">打磨用（有 emoji · 8 筆）</button><button data-d="real">真實形狀（無 emoji · 0 筆）</button><button data-d="places">各種地點（認不認得出目的地）</button>
       </div></div>
   </div>
-  <div><p class="cnt">編號清單 · 15 項（2 項已移除、2 項隱形）</p><div class="idx" id="idx-s01"></div></div>
+  <div><p class="cnt">編號清單 · 首頁、選單與選擇頁</p><div class="idx" id="idx-s01"></div></div>
 </section>
 
 <!-- ══════════ S-02 ══════════ -->
@@ -1595,18 +1595,39 @@ function renderS00() {
 /* ═══════════════════════════════════════════════════════════
    S-01 首頁
    ═══════════════════════════════════════════════════════════ */
+/* 選擇頁和選單共用這一份，文字與 src/lib/home.ts 相同 */
+const HOMES = [
+  { id:'trip', name:'旅遊', desc:'一起出去玩，算好誰要給誰多少' },
+  { id:'daily', name:'日常', desc:'吃飯、房租，看這個月付了多少' },
+  { id:'bill', name:'帳單', desc:'家人刷你的副卡，算好每個人要還多少' },
+];
+function homePick() {
+  const pic = {
+    trip: () => homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'沖繩',start:'2000-01-01',status:'settled'}],112,{still:1,padT:32,padB:28}),
+    daily: () => `<svg viewBox="55 24 290 82" aria-hidden="true"><path class="way" d="M-400 76H800"/>${[[85,'🍜','吃飯'],[162,'🛒','採買'],[238,'🏠','房租'],[315,'🚇','交通']].map(([x,e,t],i) =>
+      `<g text-anchor="middle"><circle class="${i===3?'nowdot':'homedot'}" cx="${x}" cy="76" r="${i===3?7:5}"/><text x="${x}" y="54" font-size="27">${e}</text><text class="pictxt" x="${x}" y="99" font-size="13">${t}</text></g>`).join('')}</svg>`,
+    bill: () => `<svg viewBox="58 11 276 90" aria-hidden="true"><path class="way" d="M150 56C205 56 205 32 262 32M150 56C205 56 205 80 262 80"/><rect class="cardbox" x="66" y="29" width="84" height="54" rx="8"/><path class="cardline" d="M66 44H150"/><text class="pictxt" x="78" y="70" font-size="13">你的卡</text>${[[32,'🐱','小美'],[80,'🐻','阿哲']].map(([y,e,n]) =>
+      `<circle class="cardbox" cx="276" cy="${y}" r="15"/><text x="276" y="${y+6}" font-size="17" text-anchor="middle">${e}</text><text class="pictxt" x="299" y="${y+5}" font-size="13">${n}</text>`).join('')}</svg>` };
+  return b('S-01-19', `<div class="homepick"><div class="pkhd"><p class="brand">Tripay</p><h1>你想先記什麼？</h1><p class="hint">這頁只會出現一次，之後按左上角的選單就能換。</p></div>
+    ${HOMES.map(h => `<button class="door" data-s01tab="${h.id}"><span class="pic ${h.id}">${pic[h.id]()}</span>
+      <span class="cap"><span class="mid"><span class="t">${h.name}</span><span class="s">${h.desc}</span></span>${ic('next',16)}</span></button>`).join('')}</div>`);
+}
+function homeMenu(now) {
+  return b('S-01-20', `<div class="homemenu"><div class="scrim" data-s01menu=""></div><div class="drawer" role="dialog" aria-label="選單">
+    <div class="dhd"><span>Tripay</span><button class="ic2" aria-label="關閉" data-s01menu="">${ic('close',20)}</button></div>
+    ${HOMES.map(h => `<button class="ditem${h.id===now?' on':''}" data-s01tab="${h.id}"><span class="t">${h.name}</span><span class="s">${h.desc}</span></button>`).join('')}
+    <div class="dline"></div>${b('S-01-15', `<button class="ditem one" data-go="s07">${ic('settings',20)}<span class="t">設定</span></button>`)}</div></div>`);
+}
 function renderS01() {
-  const head = `${b('S-01-1', `<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 14px 11px;border-bottom:1px solid var(--ln)">
-      <span style="font-size:var(--fs-title);font-weight:700;letter-spacing:-.02em;color:var(--wi)">Tripay</span>
-      <span style="display:flex;align-items:center;gap:8px">
-        ${b('S-01-15', `<button class="ic2" aria-label="設定">${ic('settings',20)}</button>`)}
-      </span>
-    </div>`)}`;
-
-  /* Phase 2 A（D7）：頂部分段「旅遊｜帳單」，與 S-03「消費｜結算」同一個 .seg 元件。 */
-  const seg = b('S-01-16', `<div class="fld homeseg"><div class="seg">
-    <button class="${store.s01Tab!=='bill'?'on':''}" data-s01tab="trip">旅遊</button>
-    <button class="${store.s01Tab==='bill'?'on':''}" data-s01tab="bill">帳單</button></div></div>`);
+  /* Rozi 2026-12-29：「第一次進來有主選頁，但之後做成漢堡選單切換」。
+     標題寫現在在哪一個；設定收進選單，右上角不再放齒輪。 */
+  document.querySelectorAll('#s01state button').forEach(x => x.classList.toggle('on', x.dataset.s === store.s01));
+  if (store.s01 === 'pick') { $('#scr-s01').innerHTML = homePick() + `<div id="s01sheet"></div>`; return; }
+  const now = store.s01Tab === 'bill' ? 'bill' : 'trip';
+  const head = (store.s01Menu ? homeMenu(now) : '') + b('S-01-1', `<div class="homebar">
+      ${b('S-01-18', `<button class="ic2" aria-label="選單" data-s01menu="1">${ic('menu',20)}</button>`)}
+      <span class="where">${HOMES.find(h => h.id === now).name}</span></div>`);
+  const seg = '';
   if (store.s01Tab === 'bill' && typeof billListHTML === 'function') {
     $('#scr-s01').innerHTML = head + seg + billListHTML('S-01-17', true) + `<div id="s01sheet"></div>`;
     document.querySelectorAll('#s01state button').forEach(x => x.classList.toggle('on', x.dataset.s === store.s01));
@@ -1964,7 +1985,7 @@ const INDEX = {
     ['S-00-7','G-01 登入後跳轉','inv','無行程時自動開 S-02。看不見的行為，無區塊'],
   ],
   s01: [
-    ['S-01-1','標題列','st','Tripay 字標，不吸頂'],
+    ['S-01-1','標題列','st','<b>改（Rozi 2026-12-29）</b>：左邊選單、旁邊寫現在在旅遊、日常還是帳單。字標移進選單'],
     ['S-01-2','頂部列的建立入口','del','<b>移除（Rozi 2026-09-10）</b>：「如果幽靈卡都有辦法做點選的話，那為什麼要增加右上的新增行程？」同一個動作只留一個入口（全站 UX 檢查第 6 條），改由 S-01-8 的幽靈卡承擔。編號保留、不回收'],
     ['S-01-3','載入中','st','置中轉圈（用右側原型控制切換）'],
     ['S-01-4','空狀態','op','「還沒有行程」＋<b>已補上 CTA</b>（讀碼發現 #11）'],
@@ -1978,7 +1999,7 @@ const INDEX = {
     ['S-01-12','列表過濾','inv','只顯示 kind=trip，帳單週期不混進來'],
     ['S-01-13','成員識別的適用範圍','inv','僅首頁不顯示成員；其他頁照常'],
     ['S-01-14','行程 emoji 全站退場','inv','卡片右上角 emoji 已拿掉，欄位保留'],
-    ['S-01-15','設定入口','op','<b>新（#28-6c）</b>：從 S-03 行程頁移過來。那是 <b>App 設定</b>（登入帳號、我的資料），不是這趟行程的設定，掛在行程頁是層級錯位。放標題列右上、「新增行程」之後——設定的使用頻率比新增行程低'],
+    ['S-01-15','設定入口','op','<b>改（Rozi 2026-12-29）</b>：收進左上角選單，右上角的齒輪拿掉。<br><b>新（#28-6c）</b>：從 S-03 行程頁移過來。那是 <b>App 設定</b>（登入帳號、我的資料），不是這趟行程的設定，掛在行程頁是層級錯位。放標題列右上、「新增行程」之後——設定的使用頻率比新增行程低'],
   ],
   s02: [
     ['S-02-1','遮罩','st','黑 45%，點擊關閉'],
@@ -2897,6 +2918,7 @@ store.p2 = JSON.parse(JSON.stringify(P2_SEED));
 store.statements = [];
 store.p2Drafts = {};
 store.s01Tab = 'trip';
+store.s01Menu = false;
 const personOf = id => store.p2.people.find(x => x.id === id);
 const cardOf = id => store.p2.cards.find(x => x.id === id);
 const primaryOf = c => (c && c.parentId) ? cardOf(c.parentId) : c;
@@ -4761,7 +4783,10 @@ Object.assign(INDEX, {
     ['S-10-13','記一筆','op','<b>新</b>：底部主鈕，開帳單模式的 S-04（預設第一張主卡、今天）'],
   ],
 });
-INDEX.s01.push(['S-01-16','旅遊｜帳單','op','<b>新（D7）</b>：與 S-03「消費｜結算」同一個 <code>.seg</code> 元件。放在標題列正下方——它切換的是整頁內容']);
+INDEX.s01.push(['S-01-16','旅遊｜帳單','del','<b>移除（Rozi 2026-12-29）</b>：改用左上角選單切換（S-01-18）。<br><b>新（D7）</b>：與 S-03「消費｜結算」同一個 <code>.seg</code> 元件。放在標題列正下方——它切換的是整頁內容']);
+INDEX.s01.push(['S-01-18','選單鈕','op','<b>新（Rozi 2026-12-29）</b>：「第一次進來有主選頁，但之後做成漢堡選單切換」']);
+INDEX.s01.push(['S-01-19','主功能選擇頁','op','<b>新（Rozi 2026-12-29）</b>：第一次打開才出現；選過之後，打開直接回到上次用的那一個。從邀請連結進來的人不出現']);
+INDEX.s01.push(['S-01-20','選單','op','<b>新（Rozi 2026-12-29）</b>：旅遊、日常、帳單，標出現在這一個；下面是設定。點旁邊、✕ 都能關']);
 INDEX.s01.push(['S-01-17','帳單分段的內容','op','<b>新</b>：與 S-10 同一份（<code>billListHTML()</code>），但<b>不顯示金額</b>——決策 22 首頁不顯示任何金額，D7 沒有推翻它。只列月份、起訖、筆數；金額與誰要還多少點進去看，或從設定 → 帳單（S-10）看']);
 INDEX.s03.push(['S-03-36','帳單頂列','op','<b>新（Phase 2 A）</b>：帳單不套旅遊封面色調，改用純色 <code>.bar</code>＋<code>.ic2</code>。標題「9 月帳單」；右上直接是分享（帳單沒有「編輯行程／複製成新的一趟」）']);
 INDEX.s03.push(['S-03-37','哪張卡 · 哪幾天','st','<b>新</b>：主卡識別＋起訖日。日期分組在帳單裡只寫日期與星期，不寫「第 N 天」']);
@@ -4782,7 +4807,11 @@ renderBatch2 = function () { _renderBatch3(); renderP2(); };
 document.addEventListener('click', ev => {
   const t = ev.target, hit = a => t.closest('[' + a + ']');
   const gt = hit('data-go'); if (gt) { go(gt.dataset.go); return; }
-  const st1 = hit('data-s01tab'); if (st1) { store.s01Tab = st1.dataset.s01tab; renderS01(); return; }
+  const st1 = hit('data-s01tab'); if (st1) {
+    /* 日常有自己的一份原型，這裡點了只提示 */
+    if (st1.dataset.s01tab === 'daily') { store.s01Menu = false; renderS01(); toast('#s01sheet', '日常在另一份原型'); return; }
+    store.s01Tab = st1.dataset.s01tab; store.s01Menu = false; if (store.s01 === 'pick') store.s01 = 'list'; renderS01(); return; }
+  const sm = hit('data-s01menu'); if (sm) { store.s01Menu = !!sm.dataset.s01menu; renderS01(); return; }
   const os = hit('data-openst');
   if (os) {
     store.s03Trip = os.dataset.openst; store.s03Tab = 'exp'; store.s03OnlyShared = false;
@@ -5136,8 +5165,47 @@ html.dev,html.dev body{background:#fff!important}
 .ui .lbl{color:var(--md)}
 .ui .btn,.ui .btnrow .btn{min-height:46px}
 /* 首頁 */
-.ui .homeseg{padding:0 14px!important}
-.ui .homeseg .seg{border-bottom:0}
+/* ── 首頁頂部列與選單 ── */
+.ui .homebar{ display: flex; align-items: center; gap: 4px; padding: 16px 14px 6px 4px }
+.ui .homebar .where{ margin: 0; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
+.ui .homemenu{ position: absolute; inset: 0; z-index: 70; overflow: hidden }
+.ui .drawer{ position: absolute; z-index: 71; left: 0; top: 0; bottom: 0; width: min(304px, 84%); box-sizing: border-box; background: #fff; outline: none;
+  padding: calc(12px + 0px) 10px calc(12px + 0px); display: flex; flex-direction: column; gap: 4px; overflow-y: auto; animation: menu-in .22s ease-out }
+@keyframes menu-in { from { transform: translateX(-100%) } }
+.ui .dhd{ display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px 14px; flex: none; font-size: var(--fs-title); font-weight: 500; color: var(--wi) }
+.ui .ditem{ flex: none; display: block; width: 100%; min-height: 48px; padding: 11px 14px; border-radius: var(--r-base); text-align: left }
+.ui .ditem .t{ display: block; font-size: var(--fs-strong); font-weight: 500; line-height: 24px; color: var(--ink) }
+.ui .ditem .s{ display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-sub); line-height: 19px; color: var(--gr) }
+.ui .ditem.on{ background: var(--btn) }
+.ui .ditem.on .t,.ui .ditem.on .s{ color: var(--btnfg) }
+.ui .ditem.one{ display: flex; align-items: center; gap: 10px; color: var(--md) }
+.ui .dline{ flex: none; height: 1px; margin: 8px 14px; background: var(--ln) }
+/* ── 主功能選擇頁 ── */
+.ui .homepick{ min-height: 760px; box-sizing: border-box; background: #fff; display: flex; flex-direction: column; gap: 12px; padding: calc(16px + 0px) 14px calc(16px + 0px) }
+.ui .pkhd{ flex: none }
+.ui .pkhd .brand{ font-size: var(--fs-title); font-weight: 500; line-height: 40px; color: var(--wi) }
+.ui .pkhd h1{ margin: 6px 0 2px; font-size: 26px; font-weight: 500; line-height: 34px; color: var(--ink) }
+.ui .pkhd .hint{ margin: 0 0 4px; line-height: 20px }
+.ui .door{ flex: 1 0 auto; max-height: 260px; display: flex; flex-direction: column; padding: 0; text-align: left; background: #fff; border: 1px solid var(--fl); border-radius: 14px; overflow: hidden }
+.ui .door:active{ background: var(--btn) }
+.ui .pic{ position: relative; display: block; flex: 1 1 76px; min-height: 76px; overflow: hidden; background: var(--sea) }
+.ui .pic.daily{ background: #EAF8F2 }
+.ui .pic.bill{ background: var(--pl) }
+.ui .pic > svg,.ui .pic .homemap{ position: absolute; inset: 0 }
+.ui .pic > svg{ width: 100%; height: 100%; overflow: visible }
+.ui .pic .mapsvg{ -webkit-mask-image: none; mask-image: none }
+.ui .pictxt{ fill: var(--ink) }
+.ui .nowdot{ fill: var(--now); stroke: var(--halo); stroke-width: 8 }
+.ui .cardbox{ fill: #fff; stroke: var(--line); stroke-width: 1.75 }
+.ui .cardline{ stroke: var(--line); stroke-width: 5 }
+.ui .cap{ flex: none; display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 18px 11px; color: var(--md) }
+.ui .cap .mid{ flex: 1; min-width: 0 }
+.ui .cap .t{ display: block; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
+.ui .cap .s{ display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 21px; color: var(--gr) }
+@media (prefers-reduced-motion: reduce) { .ui .drawer { animation: none } }.ui .homemenu .scrim{position:absolute;inset:0;padding:0}
+.ui .pic .way{fill:none;stroke:var(--line);stroke-width:1.75}.ui .pic .homedot{fill:#fff;stroke:var(--line);stroke-width:2.5}.ui .pic.trip{min-height:112px;flex:none}
+#scr-s01{position:relative;min-height:560px}
+#scr-s01 .b:has(>.homemenu){position:static}
 .ui .tcard{margin:0;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--ln);padding:0;background:none}
 .ui .tcard .img{height:auto;padding:14px 14px 10px;border-radius:0;background:none!important;overflow:visible}
 .ui .tcard .stamp{border:0;padding:0;letter-spacing:0;color:var(--w)!important;font-size:var(--fs-sub)}

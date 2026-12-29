@@ -16,7 +16,7 @@ import { Icon } from '@/components/Icon';
 import { dateRange, gap } from '@/lib/format';
 import HomeMap from '@/components/map/HomeMap';
 import RouteStrip from '@/components/map/RouteStrip';
-import HomeTabs from '@/components/shared/HomeTabs';
+import HomeBar from '@/components/shared/HomeBar';
 import BillList from './cards/BillList';
 
 export default function TripListPage() {
@@ -105,27 +105,7 @@ export default function TripListPage() {
           在滑動的時候會一直抖動，看得很不舒服」。
           ⚠️ `pt-4` 拿掉：`.topbar` 的 padding-top 由 CSS 給固定的 16px，
           留在這裡會被 utility 蓋回去，等於安全區白搬。 */}
-      <div className="topbarwrap flex-shrink-0">
-      <div className="topbar px-[14px] pb-0 flex items-center justify-between">
-        <span className="font-sans text-title font-bold tracking-tight text-w">Tripay</span>
-        <span className="flex items-center gap-2">
-          {/* 🔴 實作-AF-1　頂部列**原本那顆建立行程的按鈕整顆移除**（Rozi 2026-09-10）。
-              她的原話大意：既然幽靈卡點得下去，右上就不需要再放一顆做同一件事的。
-              入口改由幽靈卡承擔——**同一個動作只留一個入口**（全站 UX 檢查第 6 條）。
-              ⚠️ 連**註解裡都不要再寫那顆按鈕的字面文案**——停止條件是用
-                 `git grep` 出現次數判定的（這一輪已經是第四次踩到同一種）。 */}
-          {/* S-01-15　設定入口（#28-6c）：從 S-03 行程頁移過來。那是 App 設定
-              （登入帳號、我的資料），不是這趟行程的設定，掛在行程頁是層級錯位。 */}
-          <button
-            onClick={() => navigate('/settings')}
-            className="ic2 text-md active:scale-95 transition-transform duration-100"
-            aria-label="設定"
-          >
-            <Icon name="settings" size={20} />
-          </button>
-        </span>
-      </div>
-      </div>
+      <HomeBar value={tab} />
 
       {/* Trip list */}
       {/* 🔴 實作-AF-7　下拉重新整理。回饋沿用既有的 `.spin`，沒有引入新套件。
@@ -139,8 +119,6 @@ export default function TripListPage() {
             <div className="spin" style={{ padding: 0, alignSelf: 'center' }}><i /></div>
           </div>
         )}
-        {/* S-01-16　切換的是下面整頁內容，所以緊接在標題列下面 */}
-        <HomeTabs value={tab} />
         {/* 有人把副卡連到這個帳號才出現。放「帳單」這一格：持卡人要找的是帳單，不是行程。首頁不放金額 */}
         {tab === 'bill' && myCards.length > 0 && <div className="fld"><button className="rowb" onClick={() => navigate('/my-cards')}>
           <span className="mid"><span className="t">我的副卡</span><span className="s">{gap(`${myCards.map(b => b.owner).join('、')}幫你記的`)}</span></span><Icon name="next" size={16} /></button></div>}

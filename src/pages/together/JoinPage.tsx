@@ -12,6 +12,7 @@ import { guardedWrite, isOffline, MSG_READ_FAIL_INVITE_T, MSG_SAVE_FAIL, MSG_SAV
 import { forgetInvite, inviteUrl, rememberInvite } from '@/lib/myCards';
 import { acceptJoin, JOIN, peekJoin } from '@/lib/together';
 import Bar from '@/pages/cards/Bar';
+import { seedHome } from '@/lib/home';
 import LoginPage from '@/pages/LoginPage';
 
 export default function JoinPage() {
@@ -24,7 +25,7 @@ export default function JoinPage() {
   /* 登入後看到結果就不用再記著了，免得每次開 App 都跳回來 */
   useEffect(() => { if (me.data && peek.data) forgetInvite(); }, [me.data, peek.data]);
 
-  const open = (tripId: string) => { void qc.invalidateQueries({ queryKey: ['trips'] }); void qc.invalidateQueries({ queryKey: ['together'] }); navigate(`/trips/${tripId}`, { replace: true }); };
+  const open = (tripId: string) => { seedHome('trip'); void qc.invalidateQueries({ queryKey: ['trips'] }); void qc.invalidateQueries({ queryKey: ['together'] }); navigate(`/trips/${tripId}`, { replace: true }); };
   const join = useMutation({
     mutationFn: guardedWrite((id: string) => acceptJoin(code, id)),
     onSuccess: (r: Awaited<ReturnType<typeof acceptJoin>>) => {

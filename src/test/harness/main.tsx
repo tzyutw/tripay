@@ -23,6 +23,8 @@ import './installStub';
 import './gmailStart';
 
 import LoginPage from '@/pages/LoginPage';
+import HomePage from '@/pages/HomePage';
+import { rememberHome, type Home } from '@/lib/home';
 import TripListPage from '@/pages/TripListPage';
 import TripFormSheet from '@/components/TripFormSheet';
 import ExpenseListPage from '@/pages/ExpenseListPage';
@@ -99,6 +101,8 @@ else localStorage.removeItem(`tripay.draft.${TRIP_ID}`);
 if (Q0.get('twin')) localStorage.setItem(`tripay.draft.${TRIP_ID}`, JSON.stringify({ id: 'd2', sent: null,
   f: { title: '晚餐吃烤肉', date: '2026-03-14', payer: M[2], ...(Q0.get('twin') === 'for' ? { forAmt: '108,000' } : { twdAmt: '2,480' }) } }));
 
+if (Q0.get('screen') === 'home') { const h = Q0.get('home'); if (h) rememberHome(h as Home); else localStorage.removeItem('tripay.home.local'); }
+
 const SCREENS: Record<string, ScreenDef> = {
   s00:  { route: '/login',    el: <LoginPage /> },
   /* 🔴 實作-登-4　新開的兩頁**一定要掛進量測靶**。
@@ -108,6 +112,8 @@ const SCREENS: Record<string, ScreenDef> = {
         根本沒有 AuthLayout。那兩條要用正式模式建置驗（見 `_停點.md`）。 */
   s08:  { route: '/privacy',  el: <PrivacyPage /> },
   s09:  { route: '/terms',    el: <TermsPage /> },
+  /* 首頁真正的入口：`&home=daily` 之類＝上次用的是哪一個，不帶＝第一次打開 */
+  home: { route: '/', routes: [{ path: '/', el: <HomePage /> }, { path: '/daily', el: <div>日常</div> }, ...P2_ROUTES] },
   s01:  { route: '/',         routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   s02:  { route: '/',         el: <TripFormSheet onClose={() => {}} onCreated={() => {}} /> },
   s02b: { route: '/',         el: <TripFormSheet tripId={TRIP_ID} onClose={() => {}} onCreated={() => {}} /> },

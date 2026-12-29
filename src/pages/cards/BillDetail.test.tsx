@@ -55,7 +55,7 @@ describe('帳單明細', () => {
     await open(from); await tap(/8\/16/); await tap('返回');
     expect(screen.getAllByText('8 月帳單').length).toBeGreaterThan(0);
     if (from === '/bills') expect(text()).toContain('要還');
-    else expect(screen.getByRole('tab', { name: '帳單' })).toHaveAttribute('aria-selected', 'true');
+    else expect(screen.getByRole('heading', { name: '帳單' })).toBeInTheDocument();
   });
   it('分享打開又關掉之後，返回仍回到帳單列表', async () => {
     await open('/bills'); await tap(/8\/16/); await tap('分享');
