@@ -68,6 +68,19 @@ describe('兩張截圖接起來', () => {
     const part = all.slice(0, 4).map((e, i) => i === 2 ? { ...e, amt: 1041 } : e), m = mergeShots([part, all]);
     expect(rows(m.ev)).toHaveLength(5); expect(toSections(m.ev)[0].rows[2].unsure).toBe(true);
   });
+  it('兩張附卡同一天刷一樣的錢：兩筆都留著，不當成重複', () => {
+    const three = parseText('11/10 11/12 超市 300 4444\n附卡本期消費 300\n11/19 11/21 電信費 499 2222\n附卡本期消費 499\n11/25 11/27 書 200 1111\n正卡本期消費 200');
+    const other = parseText('11/19 11/21 電信費 499 3333\n附卡本期消費 499');
+    for (const s of [[three, other], [other, three]]) { const m = mergeShots(s); expect([sum(m.ev), toSections(m.ev).length]).toEqual([1498, 4]); }
+    expect(sum(mergeShots([three.slice(2, 4), other]).ev)).toBe(998);
+    const two = parseText('11/18 11/20 早餐 80 2222\n11/19 11/21 門票 499 2222\n11/20 11/22 午餐 120 2222\n附卡本期消費 699');
+    expect(sum(mergeShots([two, parseText('11/19 11/21 門票 499 3333')]).ev)).toBe(1198);
+  });
+  it('長段裡認錯一個末四碼：還是接得起來，不會算兩次', () => {
+    const all = parseText('11/16 11/18 甲 428 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521\n11/24 11/26 丙 890 5521\n附卡本期消費 2,450');
+    const m = mergeShots([all.map((e, i) => i === 1 ? { ...e, last4: '5527' } : e), all]);
+    expect([sum(m.ev), rows(m.ev).some(r => r.alt !== undefined)]).toEqual([2450, false]);
+  });
   it('日期對不上的不會被當成同一段', () => {
     const all = parseText('11/16 11/18 甲 428 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521'), other = parseText('11/20 11/23 早餐 85 5521');
     expect(rows(mergeShots([all, other]).ev)).toHaveLength(4);
