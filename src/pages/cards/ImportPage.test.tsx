@@ -182,6 +182,14 @@ describe('記過的', () => {
     expect((await month('2026-12')).expenses.map(e => e.card_id).sort()).toEqual(['c-mei', 'c-mei8']);
   });
 
+  it('選檔頁：只有一顆選檔鈕，PDF 和圖片都收、不指定相機，iPhone 才會跳內建選單；沒有按了沒反應的列', async () => {
+    await bootStub('p2=1'); render(<ImportPage />, { route: '/bills/import' });
+    await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
+    const all = [...document.querySelectorAll<HTMLInputElement>('input[type=file]')];
+    expect(all.map(i => [i.closest('label')!.textContent!.trim(), i.accept, i.multiple, i.hasAttribute('capture')])).toEqual([['選照片或 PDF', 'application/pdf,image/*', true, false]]);
+    expect(document.querySelectorAll('div.rowb')).toHaveLength(0);
+  });
+
   it('一次選兩份 PDF：擋下來，不會併進同一個月', async () => {
     await bootStub('p2=1'); render(<ImportPage />, { route: '/bills/import' });
     await waitFor(() => expect(document.querySelector('.spin')).toBeNull());

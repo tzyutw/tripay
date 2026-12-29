@@ -1,4 +1,4 @@
-/* S-12 匯入帳單：選檔案 → 核對（一頁只問一件事）→ 確認 → 記進那個月。
+/* S-12 匯入帳單：選照片或 PDF → 核對（一頁只問一件事）→ 確認 → 記進那個月。
    流程與文案照原型 bill-import/prototype/app.js。檔案只在這支手機上讀。 */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -120,7 +120,7 @@ export default function ImportPage() {
           if (my !== run.current || !r) return;
           pdf.push(...r.ev);
         } else {
-          setMsg({ text: files.length > 1 ? `正在讀第 ${i + 1} 張，共 ${files.length} 張` : '正在讀截圖', slow: !ocrReady.current });
+          setMsg({ text: files.length > 1 ? `正在讀第 ${i + 1} 張，共 ${files.length} 張` : '正在讀照片', slow: !ocrReady.current });
           const ev = await R.readImage(f, onP); ocrReady.current = true;
           if (my !== run.current) return;
           shots.push(ev);
@@ -134,6 +134,7 @@ export default function ImportPage() {
       setView(old ? 'check' : from);
     }
   };
+  /* 一顆按鈕：同時收 PDF 和圖片，iPhone 才會跳出內建選單（照片圖庫、拍照、選擇檔案）。只收 PDF 會直接開「檔案」；加 capture 會直接開相機（Rozi 2026-12-29 指定要選單） */
   const fileBtn = (label: string, add: boolean, ghost?: boolean) => (
     <label className={`btn filebtn${ghost ? ' gh' : ''}`}><Icon name="add" size={16} /> {label}
       <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; if (!add) mailId.current = null; void start(fs, add); }} /></label>
@@ -147,10 +148,9 @@ export default function ImportPage() {
     {say('選這個月的信用卡帳單', '帳單只在這支手機上讀，不會上傳。')}{errLine}
     <div className="fld">
       {GMAIL_CLIENT_ID && <button className="rowb" onClick={() => { setErr(''); setHome('gmail'); setView('gmail'); }}><span className="mid"><span className="t">從 Gmail 找</span><span className="s">自動列出銀行寄來的信用卡帳單</span></span><Icon name="next" size={16} /></button>}
-      <div className="rowb"><span className="mid"><span className="t">整份 PDF</span><span className="s">一次讀完，店名不會認錯</span></span></div>
-      <div className="rowb"><span className="mid"><span className="t">截圖</span><span className="s">可以一次選好幾張，要拍到每張附卡的小計</span></span></div>
+      <p className="hint">照片或截圖可以一次選好幾張，要拍到每張附卡的小計。</p>
     </div></>,
-  <><button className="btn gh" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}>貼上文字</button>{fileBtn('選檔案', false)}</>);
+  <><button className="btn gh" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}>貼上文字</button>{fileBtn('選照片或 PDF', false)}</>);
 
   if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
     <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
@@ -169,7 +169,7 @@ export default function ImportPage() {
   }
 
   if (view === 'read') return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView(data ? 'check' : home); }} />, <>
-    {say(msg.text, msg.slow && '第一次讀截圖要先準備一下，之後會快很多')}
+    {say(msg.text, msg.slow && '第一次讀照片要先準備一下，之後會快很多')}
     <div className="track" role="progressbar" aria-label="讀取進度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(prog * 100)}><i style={{ width: `${Math.round(prog * 100)}%` }} /></div></>);
 
   // ── 核對 ────────────────────────────────────────────────────────────────────
@@ -235,14 +235,14 @@ export default function ImportPage() {
   if (i >= 0) {
     const s = secs[i], gap = gapOf(s), sum = sumOf(s), n = s.rows.length, shot = data.shots.length > 0, canShot = shot && (gap === null || gap > 0);
     const [t, p] = gap === null ? [`還沒看到${nm(s)}的小計`, `讀到 ${n} 筆，共 ${money(sum)}。要有帳單上的小計，才知道有沒有漏掉。`]
-      : gap > 0 ? [`${nm(s)}的消費還少 ${money(gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但只讀到 ${n} 筆，共 ${money(sum)}。${shot ? '多半是截圖漏了一段。' : ''}`]
+      : gap > 0 ? [`${nm(s)}的消費還少 ${money(gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但只讀到 ${n} 筆，共 ${money(sum)}。${shot ? '多半是漏拍了一段。' : ''}`]
       : gap < 0 ? [`${nm(s)}的消費多了 ${money(-gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但讀到的 ${n} 筆共 ${money(sum)}，有一筆可能認錯了。`]
       : [`有 ${s.rows.filter(r => needsLook(s, r)).length} 筆看不清楚`, '其他的都讀好了，只要看這幾筆。'];
     return wrap(back, <>{say(t, p)}{errLine}
       {gap === null && <SubInput key={i} onOk={v => up(x => { x[i].sub = v; })} />}
       <div className="fld"><button className="rowb" onClick={() => setAt(i)}><span className="mid"><span className="t">{canShot ? `看讀到的 ${n} 筆，自己改` : '看是哪一筆'}</span></span><Icon name="next" size={16} /></button>
         <button className="rowb" onClick={() => setSec(i, { on: false })}><span className="mid"><span className="t">這張附卡這次不記</span></span></button></div></>,
-    canShot ? fileBtn('補一張截圖', true) : undefined);
+    canShot ? fileBtn('補一張照片', true) : undefined);
   }
 
   // 2. 誰的卡

@@ -38,7 +38,7 @@ const open = async (box: FakeMail[] = [...BILLS, ...NOISE], fail?: () => [number
 };
 
 describe('從 Gmail 找', () => {
-  it('沒設定編號：入口不出現', async () => { cfg.GMAIL_CLIENT_ID = ''; await open([], undefined, false); expect(text()).toContain('整份 PDF'); expect(screen.queryByText('從 Gmail 找')).toBeNull(); });
+  it('沒設定編號：入口不出現', async () => { cfg.GMAIL_CLIENT_ID = ''; await open([], undefined, false); expect(text()).toContain('選照片或 PDF'); expect(screen.queryByText('從 Gmail 找')).toBeNull(); });
 
   it('還沒連：先說清楚權限，按了才去 Google', async () => {
     const g = await open(BILLS, undefined, false);

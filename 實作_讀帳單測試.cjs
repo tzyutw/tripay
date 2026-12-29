@@ -40,6 +40,8 @@ const ok = (name, got, want) => { const y = JSON.stringify(got) === JSON.stringi
   const brief = r => r.secs.map(s => [s.kind, s.n, s.sum, s.sub].join(' '));
   const ALL = ['正卡 7 5301 5301', '附卡 14 8518 8518', '附卡 5 2195 2195'];
 
+  /* UI=1 只跑選檔頁那一段 */
+  if (!process.env.UI) {
   const base = await read(['示範帳單_密碼1234.pdf'], ['0000', '1234']);
   ok('加密 PDF：26 筆，三段加總都等於小計', brief(base), ALL);
   ok('密碼打錯可以重來', base.asked, [false, true]);
@@ -58,6 +60,33 @@ const ok = (name, got, want) => { const y = JSON.stringify(got) === JSON.stringi
     const r = await read(o);
     ok(`截圖 ${o.join('＋')}：兩段都等於小計、重疊只留一份`, brief(r), ALL.slice(1));
     ok(`截圖 ${o.join('＋')}：每一筆都對`, nums(r).filter((x, i) => x !== nums(base)[i + 7]), []);
+  }
+  const photo = await read(['photo1.jpg']);
+  ok('手機拍的紙本（編造的，微斜、光線不均）：兩段都等於小計', brief(photo), ALL.slice(1));
+
+  }
+  /* 選檔頁：手指按每一列，手機真的會開出對的選檔視窗；選了照片一路讀到核對頁 */
+  if (!WK) {
+    const c = await b.newContext({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true }), q = await c.newPage();
+    q.on('request', r => { const u = r.url(); if (/^https?:/.test(u) && !u.startsWith(origin)) out.add(u); });
+    await q.goto(`${origin}/?screen=import&p2=1&gm=1`);
+    const press = async (t, scope = '') => { const [fc] = await Promise.all([q.waitForEvent('filechooser', { timeout: 5000 }), q.locator(`${scope}.filebtn`).filter({ hasText: t }).tap()]); return fc; };
+    const box = async () => q.evaluate(() => [...document.querySelectorAll('.filebtn')].map(e => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return [e.innerText.split('\n')[0].trim(), r.height >= 44 && e.contains(h) && r.right <= innerWidth && e.scrollWidth <= e.clientWidth]; }));
+    const wide = () => q.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    await q.locator('.filebtn').first().waitFor();
+    ok('寬 320：一顆選檔鈕，按得到、不橫捲', [await box(), await wide()], [[['選照片或 PDF', true]], true]);
+    ok('按下去開得出選檔視窗，可以一次選好幾張', (await press('選照片或 PDF')).isMultiple(), true);
+    if (process.env.SHOTS) await q.screenshot({ path: path.join(process.env.SHOTS, '選檔.png') });
+    /* 一張帳單拍成兩段，中間重疊幾列：上半沒有小計，補下半才對得上 */
+    const cut = async (a, z) => ({ name: 'part.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await q.evaluate(async ([d, a, z]) => { const im = new Image(); im.src = `data:image/jpeg;base64,${d}`; await im.decode(); const k = document.createElement('canvas'); k.width = im.width; k.height = im.height * (z - a); k.getContext('2d').drawImage(im, 0, -im.height * a); return k.toDataURL('image/jpeg', .9).split(',')[1]; }, [fs.readFileSync(path.join(FX, 'shot1.jpg')).toString('base64'), a, z]), 'base64') });
+    await (await press('選照片或 PDF')).setFiles(await cut(0, .47));
+    await q.getByText('補一張照片').waitFor({ timeout: 30000 });
+    ok('漏拍一段：補照片的按鈕按得到、不橫捲', [await box(), await wide()], [[['補一張照片', true]], true]);
+    if (process.env.SHOTS) await q.screenshot({ path: path.join(process.env.SHOTS, '補照片.png') });
+    await (await press('補一張照片')).setFiles([await cut(.28, 1)]);
+    await q.getByText('這張附卡是誰在用？').waitFor({ timeout: 30000 });
+    ok('補了照片就對得上，接著問是誰的卡', await q.locator('.filebtn').count(), 0);
+    await c.close();
   }
   await seen();
   if (WK) ok('讀檔工具有出現在載入紀錄裡（證明看得到請求）', tools.length > 0, true);
