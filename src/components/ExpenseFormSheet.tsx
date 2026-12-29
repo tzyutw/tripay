@@ -674,7 +674,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     if (!a.twd || a.twd <= 0 || row.is_sponsor) return undefined;
     /* 兩邊付的人不一樣就不問：例如日常記小美付的、帳單是主卡付的，兩邊各算各的剛好對，少記一邊反而會少要錢 */
     const holder = book && book.cards.find(x => x.id === f.cardId), main = holder && primaryOf(book.cards, holder).holder_person_id;
-    const person = book?.people.find(p => p.id === main), mate = book ? undefined : members.find(m => m.id === row.payer_member_id);
+    const person = book?.people.find(p => p.id === main), mate = book || f.onSpot ? undefined : members.find(m => m.id === f.payer);
     /* 旅伴在別人開的行程裡：這趟連的是別人的通訊錄，只認得出是不是自己 */
     const self = near.data?.self, myself = role.mate ? role.me : trip.owner_member_id;
     const by: Payer | null = person ? { person: person.id, name: person.name, me: self ? person.id === self : undefined }
@@ -1061,7 +1061,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             {/* #17-10「當場各付各的」本來就是在回答「誰付的」——答案是沒有人代墊 */}
             <button className={`chip alt${f.onSpot ? ' on' : ''}`}
               onClick={() => {
-                set('onSpot', !f.onSpot);
+                /* 存著的當場清，付款人可能是系統帶的第一位，不是有人選的。取消時清掉，讓使用者自己選 */
+                setF(s => ({ ...s, onSpot: !s.onSpot, ...(s.onSpot && opened.current?.row.settled_on_spot ? { payer: null } : {}) }));
                 setErrors(e => ({ ...e, payer: '' }));
               }}>當場就清了</button>
           </div>
@@ -1165,9 +1166,10 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         {/* S-04-19／20 */}
         <div className="fld">
           <span className="lbl">這筆是</span>
+          {/* 贊助要進結算，得知道誰代收：原本是當場清的，付款人不算有人選過 */}
           {f.refund ? <p className="hint">退款，會從要還的金額裡扣掉</p> : <div className="chips">
             <button className={`chip${f.sponsor ? ' on' : ''}`}
-              onClick={() => setF(s => ({ ...(book ? pickCard(s, trip, book, s.cardId ?? null) : s), sponsor: !s.sponsor }))}>{book ? '不用還' : '贊助／回饋'}</button>
+              onClick={() => setF(s => ({ ...(book ? pickCard(s, trip, book, s.cardId ?? null) : s), sponsor: !s.sponsor, ...(s.onSpot && !s.sponsor ? { payer: null } : {}) }))}>{book ? '不用還' : '贊助／回饋'}</button>
           </div>}
           {f.sponsor && !book && (
             <p className="hint">
