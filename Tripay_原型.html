@@ -1007,7 +1007,7 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
     <div class="rig"><div class="t">原型控制</div>
       <div class="row" id="s05rig">
         <button data-p="pending">未結算</button><button data-p="check">檢查層</button>
-        <button data-p="partial">部分付清</button><button data-p="done">全員付清</button>
+        <button data-p="partial">部分付清</button><button data-p="done">全員付清</button><button data-p="doneStale">付清後又改帳</button>
       </div>
       <div class="t" style="margin-top:10px">示範資料（原-12 計算依據用）</div>
       <div class="row" id="s05data">
@@ -1018,7 +1018,7 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
         <button data-ts="planned">結算前</button><button data-ts="settled">已結算</button><button data-ts="archived">已封存</button>
       </div></div>
   </div>
-  <div><p class="cnt">編號清單 · 30 項</p><div class="idx" id="idx-s05"></div></div>
+  <div><p class="cnt">編號清單 · 31 項</p><div class="idx" id="idx-s05"></div></div>
 </section>
 
 
@@ -3837,6 +3837,9 @@ function renderS05() {
             <div style="font-size:var(--fs-sub);color:var(--gr);margin-top:2px">${l}</div></div>`).join('')}
       </div></div>`)
       + b('S-05-18', `<div class="fld"><span class="lbl">誰付給誰</span>${(tx.length ? `<div style="margin:0 -14px;width:calc(100% + 28px);max-width:none">${flow(t, tx, { paid: () => true })}</div>` : '') || '<div class="empty"><p>沒有人欠誰。</p></div>'}</div>`)
+      /* 付清之後又改了帳：上面仍是當時付過的金額，提示數字變了，按「重新計算」才會算出還差多少 */
+      + (store.s05 === 'doneStale' ? b('S-05-32', `<div class="fld"><p class="note warn">${ic('warn',14)} 這次結算之後帳有變動，數字跟現在的帳不一樣了</p></div>
+        <div class="btnrow"><span class="btn qt">重新計算</span></div>`) : '')
       + b('S-05-29', `<div class="fld"><button class="btn">把結果傳給大家</button>
         <p class="hint" style="text-align:center">任何人免登入可看</p></div>`)
       + b('S-05-19', `<div class="btnrow">${bill ? '' : `<span class="btn qt">${ic('add',16)} 建立新行程</span>`}<span class="btn qt">${bill ? '封存帳單' : '封存行程'}</span></div>`);
@@ -4014,6 +4017,7 @@ Object.assign(INDEX, {
     ['S-05-17','G-08 回顧卡','st','天數／筆數／最大手筆。<b>改（#27-4b）</b>：第三欄的錢字符號原本被搬到標籤尾巴（「50,000」配「最大手筆 $」），改回數字帶符號、標籤純文字，三欄結構才一致'],
     ['S-05-18','誰付給誰','st',''],
     ['S-05-19','建立新行程／封存','st',''],
+    ['S-05-32','付清後又改帳','op','全部付清之後又改了帳才出現：提示帳有變動，附「重新計算」。上面的金額仍是當時付過的；帳沒變就不出現。旅伴只看得到提示'],
     ['S-05-20','狀態判定','inv','四態由 trip status 與 items 推導'],
     ['S-05-21','錯誤處理','inv','四種 toast'],
     ['S-05-22','導覽列','inv',''],
