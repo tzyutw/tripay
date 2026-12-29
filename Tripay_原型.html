@@ -1603,7 +1603,7 @@ const HOMES = [
 ];
 function homePick() {
   const pic = {
-    trip: () => homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'沖繩',start:'2000-01-01',status:'settled'}],112,{still:1,padT:32,padB:28}),
+    trip: () => homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'沖繩',start:'2000-01-01',status:'settled'}],150,{still:1,padT:36,padB:28}),
     daily: () => `<svg viewBox="55 24 290 82" aria-hidden="true"><path class="way" d="M-400 76H800"/>${[[85,'🍜','吃飯'],[162,'🛒','採買'],[238,'🏠','房租'],[315,'🚇','交通']].map(([x,e,t],i) =>
       `<g text-anchor="middle"><circle class="${i===3?'nowdot':'homedot'}" cx="${x}" cy="76" r="${i===3?7:5}"/><text x="${x}" y="54" font-size="27">${e}</text><text class="pictxt" x="${x}" y="99" font-size="13">${t}</text></g>`).join('')}</svg>`,
     bill: () => `<svg viewBox="58 11 276 90" aria-hidden="true"><path class="way" d="M150 56C205 56 205 32 262 32M150 56C205 56 205 80 262 80"/><rect class="cardbox" x="66" y="29" width="84" height="54" rx="8"/><path class="cardline" d="M66 44H150"/><text class="pictxt" x="78" y="70" font-size="13">你的卡</text>${[[32,'🐱','小美'],[80,'🐻','阿哲']].map(([y,e,n]) =>
@@ -5203,7 +5203,7 @@ html.dev,html.dev body{background:#fff!important}
 .ui .cap .t{ display: block; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
 .ui .cap .s{ display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 21px; color: var(--gr) }
 @media (prefers-reduced-motion: reduce) { .ui .drawer { animation: none } }.ui .homemenu .scrim{position:absolute;inset:0;padding:0}
-.ui .pic .way{fill:none;stroke:var(--line);stroke-width:1.75}.ui .pic .homedot{fill:#fff;stroke:var(--line);stroke-width:2.5}.ui .pic.trip{min-height:112px;flex:none}
+.ui .pic .way{fill:none;stroke:var(--line);stroke-width:1.75}.ui .pic .homedot{fill:#fff;stroke:var(--line);stroke-width:2.5}.ui .pic.trip{min-height:112px}html.lite .ui .pic .homemap .mapsvg{-webkit-mask-image:none;mask-image:none}
 #scr-s01{position:relative;min-height:560px}
 #scr-s01 .b:has(>.homemenu){position:static}
 .ui .tcard{margin:0;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--ln);padding:0;background:none}

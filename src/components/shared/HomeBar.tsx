@@ -19,7 +19,7 @@ function HomeMenu({ value, onClose }: { value: Home; onClose: () => void }) {
   }, []);
   const go = (id: Home) => { onClose(); rememberHome(id); if (id !== value) navigate(homeOf(id).path, { replace: true }); };
   return createPortal(
-    <div className="homemenu">
+    <div className="homemenu fixed inset-0">
       <div className="scrim animate-fade-in" onClick={onClose} />
       <nav className="drawer" ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="選單">
         <div className="dhd"><span>Tripay</span><button className="ic2" aria-label="關閉" onClick={onClose}><Icon name="close" size={20} /></button></div>
