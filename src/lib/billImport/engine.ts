@@ -63,8 +63,8 @@ export function linesFromItems(items: PdfItem[]): string[] {
     比日期、入帳日、金額、末四碼，不比店名（可能認錯字）。同一天同金額買兩次不會被吃掉。 */
 const same = (a: Ev, b: Ev): boolean => a.t === 'sub' ? b.t === 'sub' && a.amt === b.amt && a.kind === b.kind : b.t === 'row' && a.date === b.date && a.post === b.post && a.amt === b.amt;
 const close = (a: Ev, b: Ev): boolean => same(a, b) || (a.t === 'row' && b.t === 'row' && a.date === b.date && a.post === b.post);   // 日期一樣、金額有一張認錯
-/* 兩筆的末四碼都讀到而且不同：可能是兩張附卡同一天刷一樣的錢，不能算對上。長段裡偶爾認錯一個末四碼還是接得起來（七成對上就好） */
-const otherCard = (a: Ev, b: Ev): boolean => a.t === 'row' && b.t === 'row' && Boolean(a.last4 && b.last4) && a.last4 !== b.last4;
+/* 末四碼差兩個數字以上才是別張卡：兩張附卡同一天刷一樣的錢，不能算對上。只差一個當成認錯，跟 fixCards 同一個標準 */
+const otherCard = (a: Ev, b: Ev): boolean => a.t === 'row' && b.t === 'row' && Boolean(a.last4 && b.last4) && [...a.last4 ?? ''].filter((x, i) => x !== b.last4?.[i]).length > 1;
 /** b 接在 a 的第 k 筆：n＝重疊幾筆。b 比 a 早結束＝整段都在 a 裡（先拍半張、再補拍整份） */
 interface Lap { k: number; n: number }
 function overlap(a: Ev[], b: Ev[]): Lap | null { let best: Lap | null = null;

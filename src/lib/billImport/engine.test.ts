@@ -81,6 +81,10 @@ describe('兩張截圖接起來', () => {
     const m = mergeShots([all.map((e, i) => i === 1 ? { ...e, last4: '5527' } : e), all]);
     expect([sum(m.ev), rows(m.ev).some(r => r.alt !== undefined)]).toEqual([2450, false]);
   });
+  it('只重疊一筆、末四碼認錯一個數字：還是同一筆', () => {
+    const a = parseText('11/03 11/05 甲 2,781 1234\n附卡本期消費 2,781'), b = parseText('11/03 11/05 甲 2,781 9234\n附卡本期消費 2,781');
+    for (const s of [[a, b], [b, a], [a.slice(0, 1), b]]) expect([sum(mergeShots(s).ev), toSections(mergeShots(s).ev).length]).toEqual([2781, 1]);
+  });
   it('日期對不上的不會被當成同一段', () => {
     const all = parseText('11/16 11/18 甲 428 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521'), other = parseText('11/20 11/23 早餐 85 5521');
     expect(rows(mergeShots([all, other]).ev)).toHaveLength(4);
