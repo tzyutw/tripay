@@ -6,7 +6,7 @@
  * 只驗畫面文字的測試對這兩條完全沒有防守能力。
  */
 import { describe, it, expect } from 'vitest';
-import { buildRows, partsOfForm, formToExpense, defaultExpDate,
+import { buildRows, fromExpense, partsOfForm, formToExpense, defaultExpDate,
          type FormState } from './ExpenseFormSheet';
 import { backfillRows } from './TripFormSheet';
 import { calc, tripRate } from '@/lib/summary';
@@ -377,5 +377,48 @@ describe('修-12　整數欄打小數點，存進去的是四捨五入後的整�
     const t = { ...tripOf(noRate), currency: 'USD' } as TripWithMembers;
     const { row } = buildRows(form({ forAmt: '12.34' }), t, members, { tripId: 't1' });
     expect(row.foreign_amount).toBe(12.34);
+  });
+});
+
+/* 連續記帳模擬（2026-12-29）抓到的：打開舊帳再存，金額會被改掉 */
+describe('打開存著的帳再存一次', () => {
+  /** 存進去 → 讀出來 → 打開表單 → 改一點 → 再存 */
+  const reopen = (o: Partial<FormState>, change: Partial<FormState> = {}, r: typeof withRate | typeof noRate = withRate, then = r) => {
+    const a = build(form(o), r);
+    const saved = { ...a.row, expense_splits: a.splitRows } as never;
+    const f = fromExpense(saved, members, tripOf(then));
+    return { a: a.row, f, b: build({ ...f, ...change }, then).row };
+  };
+  const money = (x: Record<string, unknown>) => [x.foreign_amount, x.twd_amount, x.twd_from_rate, x.twd_pending];
+
+  it.each([
+    ['手打台幣', { twdAmt: '900' }], ['兩邊都填', { forAmt: '5,000', twdAmt: '900' }], ['只填外幣', { forAmt: '5,000' }],
+    ['贊助・台幣', { twdAmt: '300', sponsor: true }], ['贊助・外幣', { forAmt: '5,000', sponsor: true }],
+    ['都沒填', {}],
+    ['各付各的・外幣、沒填總額', { kind: 'individual', fillCur: 'FOR', indiv: { m0: '1,000', m1: '2,000', m2: '3,000' }, twdAmt: '900' }],
+  ] as [string, Partial<FormState>][])('%s：只改備註，金額一毛都不變', (_, o) => {
+    const { a, b } = reopen(o, { note: '補一句' });
+    expect(money(b)).toEqual(money(a));
+  });
+
+  it('贊助打開是正數，存回去還是負的', () => {
+    const { f, b } = reopen({ twdAmt: '300', sponsor: true });
+    expect(f.twdAmt).toBe('300');
+    expect(b.twd_amount).toBe(-300);
+  });
+
+  it('台幣是系統換算的：改外幣，台幣跟著變', () => {
+    const { b } = reopen({ forAmt: '5,000' }, { forAmt: '10,000' });
+    expect(money(b)).toEqual([10000, 47619, true, false]);
+  });
+
+  it('台幣是自己打的：改外幣，台幣不動', () => {
+    expect(money(reopen({ forAmt: '5,000', twdAmt: '900' }, { forAmt: '10,000' }).b)).toEqual([10000, 900, false, false]);
+  });
+
+  it('匯率後來清掉了：照存著的金額，不變成還沒填', () => {
+    const { b } = reopen({ forAmt: '5,000' }, { note: '補一句' }, withRate, noRate);
+    expect(money(b).slice(0, 2)).toEqual([5000, 23810]);
+    expect(b.twd_pending).toBe(false);
   });
 });

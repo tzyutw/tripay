@@ -322,7 +322,9 @@ export function buildRows(
   const row: Record<string, unknown> = {
     /* 誰記的由資料庫認登入的人，這裡不送：編輯時送了，別人記的帳會變成自己記的 */
     trip_id: ctx.tripId,
-    payer_member_id: f.payer,
+    /* 「當場就清了」不用選付款人，但資料庫這一欄不能空，空著整筆存不進去。
+       帶第一位成員（跟「只算一個人」沒選付款人時同一條規則）；這筆不進結算，不影響誰欠誰 */
+    payer_member_id: f.payer ?? (f.onSpot && !f.sponsor ? members[0]?.id ?? null : null),
     title: f.title.trim(), category_emoji: f.emoji,
     category_emoji_manual: f.emojiManual,
     expense_date: f.date,
@@ -392,18 +394,25 @@ function blank(
   };
 }
 
-function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_members']): FormState {
+/** 存著的帳 → 表單。匯出給單元測試直接驗「打開再存，金額不變」 */
+export function fromExpense(
+  e: ExpenseWithSplits, members: TripWithMembers['trip_members'],
+  trip: Pick<TripWithMembers, 'cash_rate_twd' | 'cash_rate_foreign'>,
+): FormState {
   const on = e.expense_splits.filter(s => s.is_participating).map(s => s.member_id);
   const indiv: Record<string, string> = {};
   for (const s of e.expense_splits) {
     const v = e.split_fill_currency === 'FOR' ? s.split_amount_foreign : s.split_amount;
     if (v != null) indiv[s.member_id] = formatAmount(String(v), 2);
   }
-  return {
+  /* 贊助存的是負數，表單裡一律正數，存檔時 `buildRows()` 才加負號。
+     帶著負號打開再存會負負得正，扣抵變成支出，結算差兩倍 */
+  const show = (v: number | null) => (v == null ? '' : formatAmount(String(e.is_sponsor ? Math.abs(v) : v), 2));
+  const f: FormState = {
     title: e.title, emoji: e.category_emoji, emojiManual: e.category_emoji_manual,
     date: e.expense_date,                                   // 編輯既有消費沿用該筆原本的日期
-    forAmt: e.foreign_amount != null ? formatAmount(String(e.foreign_amount), 2) : '',
-    twdAmt: e.twd_amount != null ? formatAmount(String(e.twd_amount), 2) : '',
+    forAmt: show(e.foreign_amount),
+    twdAmt: show(e.twd_amount),
     pay: e.payment_label ?? e.payment_method,
     payer: e.payer_member_id,
     kind: e.individual_member_id ? 'single' : (e.expense_type === 'individual' ? 'individual' : 'shared'),
@@ -419,6 +428,13 @@ function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_member
     onSpot: e.settled_on_spot, sponsor: e.is_sponsor,
     note: e.note ?? '',
   };
+  /* 台幣是系統用匯率換算的：跟新增時一樣留空、顯示「自動」。填成使用者打的，改了外幣台幣不會跟著變，
+     之後改匯率也不會重算。現在算出來的跟存著的不一樣（匯率清掉了）就照存著的，不追溯 */
+  if (e.twd_from_rate && e.twd_amount != null) {
+    const auto = { ...f, twdAmt: '' }, c = calc(formToExpense(auto, partsOfForm(auto)) as never, trip, members);
+    if (c.twdFromRate && c.twdTotal === Math.abs(e.twd_amount)) return auto;
+  }
+  return f;
 }
 
 export default function ExpenseFormSheet(props: Props) {
@@ -553,7 +569,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const opened = useRef<{ version: number; snap: string; row: CurrentExpense } | null>(null);
   useEffect(() => {
     if (!loaded || (opened.current && snapshot(latest.current) !== opened.current.snap)) return;
-    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members), loaded, trip, book) : fromExpense(loaded, base);
+    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members, trip), loaded, trip, book) : fromExpense(loaded, base, trip);
     opened.current = { version: loaded.version, snap: snapshot(next), row: loaded as CurrentExpense };
     setF(next);
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -604,7 +620,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     const errs: Record<string, string> = {};
     /* 「當場就清了」＝沒有人代墊，本來就不需要付款人 */
     if (book && !book.cards.some(c => c.id === f.cardId)) errs.payer = '先選是哪張卡刷的';
-    else if (!f.onSpot && !f.payer) errs.payer = '先選這筆是誰付的';
+    /* 贊助不算當場清，要知道錢在誰手上 */
+    else if ((!f.onSpot || f.sponsor) && !f.payer) errs.payer = '先選這筆是誰付的';
     /* R-10　0 人的帳存不進去（結算時錢算進付款人付出、卻沒有人分攤）。
        提示本身已經在參與者下方，這裡只負責擋住並把畫面帶過去。 */
     if (hasNoParts(f)) {

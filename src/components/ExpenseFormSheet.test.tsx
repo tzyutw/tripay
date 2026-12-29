@@ -364,6 +364,17 @@ describe('I-②　沒選付款人不可以靜默失敗', () => {
     fireEvent.click(screen.getByText('記下來'));
     expect(screen.queryByText('先選這筆是誰付的')).toBeNull();
     await waitFor(() => expect(captured.expenses.length).toBe(1));
+    /* 資料庫的付款人不能空：空著存，整筆會被擋下來 */
+    expect(captured.expenses[0]).toMatchObject({ settled_on_spot: true, payer_member_id: 'm0' });
+  });
+
+  it('當場就清了又標贊助：贊助要進結算，還是要選是誰代收的', async () => {
+    open();
+    fireEvent.click(screen.getByText('當場就清了'));
+    fireEvent.click(screen.getByText('贊助／回饋'));
+    fireEvent.click(screen.getByText('記下來'));
+    expect(screen.getByText('先選這筆是誰付的')).toBeInTheDocument();
+    expect(captured.expenses.length).toBe(0);
   });
 
   it('錯誤用現有的 .err 樣式，不是另寫一套', () => {

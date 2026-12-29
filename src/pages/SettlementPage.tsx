@@ -482,7 +482,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const view = settlementView(trip.status, settlement ? items : null, preview, t.members.map(m => m.id));
   const txNow = view.tx;
   /* 已結算之後帳又被改過：即時淨額與凍結值任一人差 > 1 元就算有變動。
-     只提示，指向既有的「重新計算」，不新做按鈕。 */
+     只提示不自動重算；重算都走同一顆「重新計算」。 */
   const staleSettlement = view.stale;
   /* 實-12　判斷與行程頁 `ExpenseListPage` 同一支（`deriveDisplayStatus`） */
   const displayNow   = deriveDisplayStatus(trip);
@@ -520,6 +520,16 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   ) : null;
 
   const DailyNote = <DailyPaidNote rows={dailyPaid} nameOf={id => memberMap[id]?.name ?? ''} />;
+
+  const StaleNote = staleSettlement ? (
+    <p className="note warn" style={{ margin: '0 14px 8px' }}>
+      <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
+    </p>
+  ) : null;
+  const Recalc = (
+    <button className="btn qt" disabled={reopenMutation.isPending}
+      onClick={() => reopenMutation.mutate('reopen')}>重新計算</button>
+  );
 
   const Nav = (
     <div className="bar">
@@ -666,7 +676,10 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         )}
 
         <div className="sec">誰付給誰</div>
-        <TransferView t={t} tx={tx} clearedIds={tx.map(x => `${x.from}>${x.to}`)} />
+        {/* 付清的是當時算好的那幾筆。之後又改了帳，新的金額還沒有人付，不能標成付清 */}
+        <TransferView t={t} tx={txNow} clearedIds={txNow.map(x => `${x.from}>${x.to}`)} />
+        {StaleNote}
+        {staleSettlement && !role.mate && <div className="btnrow">{Recalc}</div>}
         {DailyNote}
 
         {DetailsToggle}
@@ -724,15 +737,10 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       {/* 🔴 實作-AC-4　已結算之後帳又被改過。凍結值本身是對的（錢就是照它轉的），
           但使用者會拿它跟現在的帳對，對不起來又沒人說一聲。
           **只提示，指向下面既有的「重新計算」**，不新做按鈕。 */}
-      {staleSettlement && (
-        <p className="note warn" style={{ margin: '0 14px 8px' }}>
-          <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
-        </p>
-      )}
+      {StaleNote}
 
       {role.mate ? <div style={{ height: 18 }} /> : <div className="btnrow">
-        <button className="btn qt" disabled={reopenMutation.isPending}
-          onClick={() => reopenMutation.mutate('reopen')}>重新計算</button>
+        {Recalc}
         <button className="btn" disabled={archiveMutation.isPending}
           onClick={() => archiveMutation.mutate()}>{bill ? '封存帳單' : '封存行程'}</button>
       </div>}
