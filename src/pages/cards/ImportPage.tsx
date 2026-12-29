@@ -26,7 +26,7 @@ import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/writ
 
 type View = 'pick' | 'gmail' | 'paste' | 'pw' | 'read' | 'check' | 'done';
 interface Data { ev: Ev[]; shots: Ev[][]; ym: string; primaryId: string; secs: ImportSection[] }
-const TITLE = '匯入帳單';
+const TITLE = '匯入帳單', PICK_FILE = '選照片或 PDF';
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
 const num = (s: string) => { const n = parseFloat(s.normalize('NFKC').replace(/[,\s$]/g, '').replace('−', '-')); return Number.isFinite(n) ? n : null; };
 /** 前後各半年，加上讀出來的那個月 */
@@ -135,12 +135,10 @@ export default function ImportPage() {
     }
   };
   /* 一顆按鈕：同時收 PDF 和圖片，iPhone 才會跳出內建選單（照片圖庫、拍照、選擇檔案）。只收 PDF 會直接開「檔案」；加 capture 會直接開相機（Rozi 2026-12-29 指定要選單） */
-  const fileBtn = (label: string, add: boolean, ghost?: boolean) => (
-    <label className={`btn filebtn${ghost ? ' gh' : ''}`}><Icon name="add" size={16} /> {label}
-      <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; if (!add) mailId.current = null; void start(fs, add); }} /></label>
-  );
+  const fileIn = (add: boolean) =>
+    <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; if (!add) mailId.current = null; void start(fs, add); }} />;
 
-  if (view === 'gmail') return <GmailPick wrap={wrap} say={say} err={errLine} card={sp.get('card')} manual={(ghost = true) => fileBtn('自己選檔', false, ghost)}
+  if (view === 'gmail') return <GmailPick wrap={wrap} say={say} err={errLine} card={sp.get('card')} manual={(ghost = true) => <label className={`btn filebtn${ghost ? ' gh' : ''}`}>{PICK_FILE}{fileIn(false)}</label>}
     onBack={() => { setErr(''); setHome('pick'); setView('pick'); }} clearErr={() => setErr('')}
     onFile={(f, id) => { mailId.current = id; setHome('gmail'); setMsg({ text: '正在讀 PDF', slow: false }); setProg(0); setView('read'); void start([f], false, 'gmail'); }} />;
 
@@ -148,9 +146,9 @@ export default function ImportPage() {
     {say('選這個月的信用卡帳單', '帳單只在這支手機上讀，不會上傳。')}{errLine}
     <div className="fld">
       {GMAIL_CLIENT_ID && <button className="rowb" onClick={() => { setErr(''); setHome('gmail'); setView('gmail'); }}><span className="mid"><span className="t">從 Gmail 找</span><span className="s">自動列出銀行寄來的信用卡帳單</span></span><Icon name="next" size={16} /></button>}
-      <p className="hint">照片或截圖可以一次選好幾張，要拍到每張附卡的小計。</p>
-    </div></>,
-  <><button className="btn gh" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}>貼上文字</button>{fileBtn('選照片或 PDF', false)}</>);
+      <label className="rowb filebtn"><span className="mid"><span className="t">{PICK_FILE}</span><span className="s">照片可以選好幾張，要拍到附卡的小計</span></span><Icon name="next" size={16} />{fileIn(false)}</label>
+      <button className="rowb" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}><span className="mid"><span className="t">貼上文字</span><span className="s">從網路銀行複製明細，整段貼上</span></span><Icon name="next" size={16} /></button>
+    </div></>);
 
   if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
     <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
@@ -242,7 +240,7 @@ export default function ImportPage() {
       {gap === null && <SubInput key={i} onOk={v => up(x => { x[i].sub = v; })} />}
       <div className="fld"><button className="rowb" onClick={() => setAt(i)}><span className="mid"><span className="t">{canShot ? `看讀到的 ${n} 筆，自己改` : '看是哪一筆'}</span></span><Icon name="next" size={16} /></button>
         <button className="rowb" onClick={() => setSec(i, { on: false })}><span className="mid"><span className="t">這張附卡這次不記</span></span></button></div></>,
-    canShot ? fileBtn('補一張照片', true) : undefined);
+    canShot ? <label className="btn filebtn"><Icon name="add" size={16} />補一張照片{fileIn(true)}</label> : undefined);
   }
 
   // 2. 誰的卡

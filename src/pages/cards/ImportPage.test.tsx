@@ -22,7 +22,7 @@ const paste = async (t = BILL, prep = () => {}) => {
   await bootStub('p2=1'); prep();
   render(<ImportPage />, { route: '/bills/import' });
   await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
-  press('貼上文字');
+  press(/^貼上文字/);
   fireEvent.change(screen.getByLabelText('明細'), { target: { value: t } });
   press('讀這些明細');
 };
@@ -67,14 +67,14 @@ describe('匯入一份帳單', () => {
     press(/Rozi的卡/);
     while (screen.queryByText('這張附卡是誰在用？')) press(text().includes('4088') ? /小明/ : /小美/);
     pickMonth('2026-12'); await go();
-    press('再匯入一份'); press('貼上文字');
+    press('再匯入一份'); press(/^貼上文字/);
     fireEvent.change(screen.getByLabelText('明細'), { target: { value: BILL } }); press('讀這些明細');
     await waitFor(() => expect(text()).toContain('記在哪個月')); expect(text()).not.toContain('這是哪張卡的帳單？');
   });
 
   it('同一份再匯入一次：一筆都不會重複', async () => {
     await paste(); await ready(); await go();
-    press('再匯入一份'); press('貼上文字');
+    press('再匯入一份'); press(/^貼上文字/);
     fireEvent.change(screen.getByLabelText('明細'), { target: { value: BILL } }); press('讀這些明細');
     await waitFor(() => expect(text()).toContain('記在哪個月')); pickMonth('2026-12');
     expect(screen.getByRole('button', { name: '這些都記過了' })).toBeDisabled();
@@ -182,12 +182,13 @@ describe('記過的', () => {
     expect((await month('2026-12')).expenses.map(e => e.card_id).sort()).toEqual(['c-mei', 'c-mei8']);
   });
 
-  it('選檔頁：只有一顆選檔鈕，PDF 和圖片都收、不指定相機，iPhone 才會跳內建選單；沒有按了沒反應的列', async () => {
+  it('選檔頁：來源都是同一種列、底部沒有按鈕；選檔只有一個入口，PDF 和圖片都收、不指定相機，iPhone 才會跳內建選單；沒有按了沒反應的列', async () => {
     await bootStub('p2=1'); render(<ImportPage />, { route: '/bills/import' });
     await waitFor(() => expect(document.querySelector('.spin')).toBeNull());
     const all = [...document.querySelectorAll<HTMLInputElement>('input[type=file]')];
-    expect(all.map(i => [i.closest('label')!.textContent!.trim(), i.accept, i.multiple, i.hasAttribute('capture')])).toEqual([['選照片或 PDF', 'application/pdf,image/*', true, false]]);
-    expect(document.querySelectorAll('div.rowb')).toHaveLength(0);
+    expect(all.map(i => [i.closest('.rowb')!.querySelector('.t')!.textContent, i.accept, i.multiple, i.hasAttribute('capture')])).toEqual([['選照片或 PDF', 'application/pdf,image/*', true, false]]);
+    expect(document.querySelectorAll('div.rowb')).toHaveLength(0); expect(document.querySelectorAll('.btnrow')).toHaveLength(0);
+    expect([...document.querySelectorAll('.impmain .rowb .t')].map(e => e.textContent)).toContain('貼上文字');
   });
 
   it('一次選兩份 PDF：擋下來，不會併進同一個月', async () => {

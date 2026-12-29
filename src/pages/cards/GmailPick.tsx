@@ -1,5 +1,5 @@
 /* 匯入帳單的「從 Gmail 找」：連線 → 一家銀行一列 → 沒見過的問一次 → 下載那一份，交回 ImportPage 讀。
-   每一種狀況都留著「自己選檔」。 */
+   每一種狀況都留著「選照片或 PDF」。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Bar from './Bar';
 import { Icon } from '@/components/Icon';
@@ -87,7 +87,7 @@ export default function GmailPick({ wrap, say, err, clearErr, card, manual, onBa
   if (at.v === 'open') {
     const m = at.mail;
     if (m.fake) return wrap(bar(toList, false), <>{say('這封信可能是假的', `寄件地址寫的是 ${m.addr}，但 Google 查不出真的是它寄的，所以 Tripay 不會打開附件。先到銀行的 App 確認比較安全。`)}</>, manual(false));
-    if (!m.pdfs.length) return wrap(bar(toList, false), <>{say('這封信沒有附 PDF', '到 Gmail 打開那封信，照信裡的方式下載帳單，再回來自己選檔。')}
+    if (!m.pdfs.length) return wrap(bar(toList, false), <>{say('這封信沒有附 PDF', '到 Gmail 打開那封信，照信裡的方式下載帳單，再回來按「選照片或 PDF」。')}
       <div className="fld"><div className="rowb"><span className="mid"><span className="t">{m.subject}</span><span className="s">{day(m.at)} 寄的，{m.addr}</span></span></div></div></>, <>{manual()}{link(m)}</>);
     return wrap(bar(toList, false), <>{say('哪一份是帳單？', `這封信附了 ${m.pdfs.length} 份 PDF。`)}
       <div className="fld">{m.pdfs.map(p => <button className="rowb" key={p.id} onClick={() => void get(m, p)}><span className="mid"><span className="t">{p.name}</span></span><Icon name="next" size={16} /></button>)}</div></>, manual());
