@@ -56,6 +56,22 @@ describe('兩張截圖接起來', () => {
       expect(sec.sub).toBe(2535);
     }
   });
+  it('先拍一段、再補拍整份的：在開頭、中間、結尾都只算一次，順序反過來一樣', () => {
+    const all = parseText('11/16 11/18 甲 428 5521\n11/19 11/23 早餐 85 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521\n11/24 11/26 丙 890 5521\n附卡本期消費 2,535');
+    for (const [from, to] of [[0, 3], [1, 4], [1, 2], [2, 3], [3, 6], [0, 6]]) for (const s of [[all.slice(from, to), all], [all, all.slice(from, to)]]) {
+      const m = mergeShots(s), secs = toSections(m.ev);
+      expect([from, to, m.gaps, secs.length, sum(m.ev), rows(m.ev).length]).toEqual([from, to, 0, 1, 2535, 5]);
+    }
+  });
+  it('補拍的那張有一筆金額讀得不一樣：不多算一筆，湊不起小計就請人看', () => {
+    const all = parseText('11/16 11/18 甲 428 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521\n11/24 11/26 丙 890 5521\n11/25 11/27 丁 100 5521');
+    const part = all.slice(0, 4).map((e, i) => i === 2 ? { ...e, amt: 1041 } : e), m = mergeShots([part, all]);
+    expect(rows(m.ev)).toHaveLength(5); expect(toSections(m.ev)[0].rows[2].unsure).toBe(true);
+  });
+  it('日期對不上的不會被當成同一段', () => {
+    const all = parseText('11/16 11/18 甲 428 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521'), other = parseText('11/20 11/23 早餐 85 5521');
+    expect(rows(mergeShots([all, other]).ev)).toHaveLength(4);
+  });
   it('重疊處兩張讀到的金額不同：湊得起小計的那個才是對的；湊不起來就請人看', () => {
     /* 重疊的四筆裡只有一筆讀得不一樣，才認得出是同一段 */
     const L = parseText('11/16 11/18 甲 428 5521\n11/17 11/19 丁 356 5521\n11/19 11/23 早餐 85 5521\n11/22 11/24 乙 1,047 5521');

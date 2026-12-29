@@ -63,21 +63,25 @@ export function linesFromItems(items: PdfItem[]): string[] {
     比日期、入帳日、金額，不比店名與卡號（截圖的店名可能認錯字）。同一天同金額買兩次不會被吃掉。 */
 const same = (a: Ev, b: Ev): boolean => a.t === 'sub' ? b.t === 'sub' && a.amt === b.amt && a.kind === b.kind : b.t === 'row' && a.date === b.date && a.post === b.post && a.amt === b.amt;
 const close = (a: Ev, b: Ev): boolean => same(a, b) || (a.t === 'row' && b.t === 'row' && a.date === b.date && a.post === b.post);   // 日期一樣、金額有一張認錯
-function overlap(a: Ev[], b: Ev[]): number { for (let n = Math.min(a.length, b.length); n > 0; n--) { let hit = 0, ok = true;
-  for (let i = 0; i < n && ok; i++) { const x = a[a.length - n + i]; ok = close(x, b[i]); if (ok && same(x, b[i])) hit++; }
-  if (ok && hit >= Math.max(1, n * .7)) return n; } return 0; }
+/** b 接在 a 的第 k 筆：n＝重疊幾筆。b 比 a 早結束＝整段都在 a 裡（先拍半張、再補拍整份） */
+interface Lap { k: number; n: number }
+function overlap(a: Ev[], b: Ev[]): Lap | null { let best: Lap | null = null;
+  for (let k = 0; k < a.length; k++) { const n = Math.min(a.length - k, b.length); let hit = 0, ok = true;
+    if (best && n < best.n) break;
+    for (let i = 0; i < n && ok; i++) { const x = a[k + i]; ok = close(x, b[i]); if (ok && same(x, b[i])) hit++; }
+    if (ok && hit >= Math.max(1, n * .7)) best = { k, n }; } return best; }   // 一樣長的取最後面：接在尾巴的優先
 /** 重疊處兩張讀到的金額不同 → 標起來請使用者看 */
-const join = (a: Ev[], b: Ev[], n: number): Ev[] => a.slice(0, a.length - n).concat(a.slice(a.length - n).map((x, i) => {
+const join = (a: Ev[], b: Ev[], { k, n }: Lap): Ev[] => a.slice(0, k).concat(a.slice(k, k + n).map((x, i) => {
   const o = b[i];
   return same(x, o) ? x : x.amt === null ? o : o.amt === null || x.t === 'sub' ? x : { ...x, alt: o.amt };
-}), b.slice(n));
+}), a.slice(k + n), b.slice(n));
 export function mergeShots(shots: Ev[][]): { ev: Ev[]; gaps: number; dup: number } {
   const rest = shots.filter(s => s.length); if (!rest.length) return { ev: [], gaps: 0, dup: 0 };
   let runs = rest.map(s => s.slice()), dup = 0;
-  for (;;) { let best: { i: number; j: number; n: number } | null = null;                                   // 不管選的順序，重疊最多的先接
-    for (let i = 0; i < runs.length; i++) for (let j = 0; j < runs.length; j++) if (i !== j) { const n = overlap(runs[i], runs[j]); if (n && (!best || n > best.n)) best = { i, j, n }; }
+  for (;;) { let best: { i: number; j: number; lap: Lap } | null = null;                                   // 不管選的順序，重疊最多的先接
+    for (let i = 0; i < runs.length; i++) for (let j = 0; j < runs.length; j++) if (i !== j) { const lap = overlap(runs[i], runs[j]); if (lap && (!best || lap.n > best.lap.n)) best = { i, j, lap }; }
     if (!best) break;
-    const { i, j, n } = best as { i: number; j: number; n: number }, m = join(runs[i], runs[j], n); dup += n;
+    const { i, j, lap } = best as { i: number; j: number; lap: Lap }, m = join(runs[i], runs[j], lap); dup += lap.n;
     runs = runs.filter((_, k) => k !== i && k !== j); runs.splice(Math.min(i, runs.length), 0, m);
   }
   return { ev: runs.flat(), gaps: runs.length - 1, dup };
