@@ -51,6 +51,9 @@ export function pastFor(status: string, L: PastSettlement[]): { past: PastSettle
   return L[0].carries ? { past: L.slice(1), carry: true } : { past: [], carry: false };
 }
 
+/** 日常那次改回還沒之後，兩個人剛好抵掉：上面列的那筆不用轉（兩個方向都算） */
+export const skipIdsOf = (rows: { from: string; to: string; left: number | null; undone?: boolean }[] | null | undefined): string[] =>
+  (Array.isArray(rows) ? rows : []).flatMap(r => r.undone && r.left === 0 ? [`${r.from}>${r.to}`, `${r.to}>${r.from}`] : []);
 /** 標過付清、但在日常那邊還要再給的那幾筆（`付的人>收的人`）。left 正＝from 還要給 to、負＝to 要給 from。
  *  看差額的方向，不看之前付過誰：重算後方向可能反過來。多收的那一筆不算（錢確實付了），由說明那句講要退 */
 export const partIdsOf = (rows: { from: string; to: string; left: number | null }[] | null | undefined): string[] =>

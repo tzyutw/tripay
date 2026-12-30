@@ -11,6 +11,7 @@ import StatCard from './StatCard';
 import TransferView from './TransferView';
 import ExpenseGroups from './ExpenseGroups';
 import MoreSheet from './MoreSheet';
+import { skipIdsOf } from '@/lib/settlementView';
 import { DailyPaidNote } from '@/pages/SettlementPage';
 import MemberLedger from './MemberLedger';
 import Seg from './Seg';
@@ -151,6 +152,11 @@ describe('付款人和付清的說法要跟實際一樣', () => {
     expect(one([])).toContain('已付清');
     expect(one([k])).toContain('付了一部分');
     expect(one([k])).not.toContain('已付清');
+  });
+  it('跟日常剛好抵掉的那筆：寫「不用轉」，沒有「標記付清」可按', () => {
+    const row = { from: tx.to, to: tx.from, left: 0, undone: true }, one = (r: typeof row) => texts(<TransferView t={t} tx={[tx]} withClear skipIds={skipIdsOf([r])} />);
+    expect(one(row)).toContain('不用轉'); expect(one(row)).not.toContain('標記付清');
+    for (const r of [{ ...row, left: 210 }, { ...row, undone: false }]) expect(one(r)).toContain('標記付清');
   });
   it('日常那次改回還沒：講總共還差多少；剛好抵掉就說上面那筆不用轉；沒有要說的就不出現', () => {
     const say = (o: object, open = [tx]) => texts(<DailyPaidNote rows={[{ from: tx.from, to: tx.to, paid: 0, left: 1210, undone: true, ...o }]} open={open} nameOf={x => x} />);

@@ -14,7 +14,7 @@ import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpens
 import { gap, money, memberLabel } from '@/lib/format';
 import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgDailyUndone, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
 import { clearItem, freshWhen, useRole } from '@/lib/together';
-import { partIdsOf, pastFor, settlementView } from '@/lib/settlementView';
+import { partIdsOf, pastFor, settlementView, skipIdsOf } from '@/lib/settlementView';
 import { spaced } from '@/lib/household/ledger';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
@@ -738,6 +738,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         withClear
         clearedIds={clearedIds}
         partIds={partIdsOf(dailyPaid)}
+        skipIds={skipIdsOf(dailyPaid)}
         canClear={role.mate ? x => x.to === role.me : undefined}
         onClear={x => {
           const it = itemOf(x.from, x.to);
