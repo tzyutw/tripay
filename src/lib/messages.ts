@@ -1,3 +1,4 @@
+import { gap } from '@/lib/format';
 /* 實作-A-4　未定案狀態的文案：**同一句只准寫一次**。
  * 逐字搬自 Tripay_原型.html 第 1884–1886 行，不得在別處另寫一份。
  *
@@ -177,10 +178,11 @@ export function withWriteTimeout<T>(p: Promise<T>, ms = WRITE_TIMEOUT_MS): Promi
  */
 export function guardedWrite<A extends unknown[], R>(
   fn: (...args: A) => Promise<R>,
+  ms = WRITE_TIMEOUT_MS,
 ): (...args: A) => Promise<R> {
   return (...args: A) => {
     if (isDeviceOffline()) return Promise.reject(new Error('Failed to fetch'));
-    return withWriteTimeout(fn(...args));
+    return withWriteTimeout(fn(...args), ms);
   };
 }
 
@@ -191,6 +193,23 @@ export function guardedWrite<A extends unknown[], R>(
 export const MSG_NO_PARTS = '一個人都沒勾。這筆只算某一個人的話：';
 /** 上面那句提示旁的按鈕 */
 export const LABEL_TO_SINGLE = '改成只算一個人';
+
+/* Phase 2 A：卡片管理、帳單、首頁「帳單」分段共用。逐字同原型 MSG_NO_CARD */
+export const MSG_ARCHIVED_TAP_BILL = '這個月封存了。要改的話，先按下面的「重新開啟帳單」';
+export const MSG_NO_CARD_T = '還沒有卡片。';
+export const MSG_NO_CARD_B = '加一張主卡，記一筆時就能選它';
+/* 改結帳日做到一半斷線。東西都還在，要說怎麼接著做完 */
+export const MSG_REHOME_HALF = '帳都還在，只搬了一部分。再按一次「存起來」就會接著搬完';
+export const MSG_REHOME_ROW = '改結帳日只做到一半，點進來再存一次';
+export const MSG_READ_FAIL_MYCARDS_T = '讀不到你的副卡。';
+export const MSG_READ_FAIL_LINK_T = '讀不到帳號的連結狀態。';
+export const MSG_READ_FAIL_INVITE_T = '讀不到這條邀請。';
+export const MSG_CARDS_UNREAD = '讀不到卡片資料。連上網路後再試一次。';
+export const MSG_NO_BILL_T = '還沒有帳單。';
+export const MSG_NO_BILL_B = '記一筆時選一張卡，就會記進那個月的帳單';
+export const MSG_READ_FAIL_PEOPLE_T = '現在讀不到通訊錄';
+export const MSG_READ_FAIL_CARDS_T = '現在讀不到你的卡片';
+export const MSG_READ_FAIL_BILLS_T = '現在讀不到你的帳單';
 
 /* 從 LINE 點進來的登入頁。LINE 裡面的瀏覽器會被 Google 擋下來，要換手機自己的瀏覽器 */
 export const MSG_LINE_T = 'LINE 裡面不能用 Google 登入';
@@ -208,4 +227,24 @@ export const MSG_SAVED_LATE = '剛剛那筆存好了';
 export const MSG_USAGE_UNKNOWN = '還沒讀到這位有沒有消費紀錄，先不能移除。連上網路後再試一次。';
 
 /** 沒有任何人要轉帳。結算頁與複製的文字摘要共用 */
+/* 結算頁：這兩個人在「日常」一起結過這一趟。left 正＝from 還要給 to；null＝重新打開了、還沒再結算 */
+export const msgDailyPaid = (from: string, to: string, paid: string, left: string | null) => left
+  ? `${from}和${to}在「日常」結過 ${paid}。帳改過之後${from}還要給${to} ${left}，記在日常「跟家人的帳」裡`
+  : `${from}在「日常」給過${to} ${paid} 了，再結算時只會算差的`;
 export const MSG_EVEN = '大家剛好打平';
+
+/** 產生了連結，但瀏覽器不給自動複製。連結會印在畫面上 */
+export const MSG_COPY_MANUAL = '這支手機不讓我們複製。長按下面這行，自己複製。';
+
+/* 多人一起記。owner＝開行程的人叫什麼 */
+/** 旅伴在結算後點帳、或存檔時剛好被結算 */
+export const msgSettledMate = (owner: string) => gap(`這趟已經結算了。要改的話，跟${owner}說一聲`);
+export const msgArchivedMate = (owner: string) => gap(`這趟封存了。要改的話，跟${owner}說一聲`);
+/** 匯率只有開行程的人能設 */
+export const msgRateByOwner = (owner: string) => gap(`匯率請${owner}設定`);
+export const msgWaitSettle = (owner: string) => gap(`等${owner}按結算，你這邊就看得到要付多少`);
+/** 結算算到一半旅伴改了帳，資料庫不收，要重算 */
+export const MSG_SETTLE_RACE = '旅伴剛剛改了帳，過幾秒再按一次結算';
+/** 刪掉之後，分帳裡的人被移出名單了 */
+export const MSG_SPLITS_GONE = '分帳的人有變，還原不了，要重新記一筆';
+export const MSG_RESTORE_FAIL = '還原不了，再試一次';

@@ -1,0 +1,1 @@
+[{"open":"screen=bills&p2=1","wait":1300},{"sel":".stmtrow","wait":1500},{"shot":"05_帳單明細.png"},{"tap":"總花費","wait":1500},{"scroll":350,"wait":900},{"tap":"結算","wait":1500},{"tap":"結算這個月","wait":1500},{"shot":"05_結算.png"},{"tap":"標記付清","wait":900},{"tap":"標記付清","wait":1600},{"open":"screen=s06&p2=1&token=tok-st-c-main-2026-09","wait":1600},{"shot":"05_分享頁.png"}]

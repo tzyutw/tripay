@@ -15,7 +15,7 @@ import ExpenseFormSheet, { switchKind, hasNoParts, type FormState } from './Expe
 import { MSG_NO_PARTS, LABEL_TO_SINGLE } from '@/lib/messages';
 import type { TripWithMembers } from '@/types/database';
 
-const { members, oldZero, oldEach } = vi.hoisted(() => {
+const { members, oldZero, oldEach, oldSpot } = vi.hoisted(() => {
   const members = [
   { emoji: '🐵', name: 'Rozi' }, { emoji: '🐱', name: '小美' }, { emoji: '🍋', name: '阿明' },
 ].map((m, i) => ({
@@ -40,7 +40,10 @@ const { members, oldZero, oldEach } = vi.hoisted(() => {
 
   const oldEach = { ...oldZero, id: 'e-old-each', title: '舊的各付各的 0 人帳', expense_type: 'individual',
     expense_splits: oldZero.expense_splits.map(x => ({ ...x, expense_id: 'e-old-each' })) };
-  return { members, oldZero, oldEach };
+  /* 當場清、沒選付款人：資料庫裡的付款人是系統帶的第一位 */
+  const oldSpot = { ...oldZero, id: 'e-spot', title: '當場清的帳', payer_member_id: 'm0', settled_on_spot: true,
+    expense_splits: oldZero.expense_splits.map(x => ({ ...x, expense_id: 'e-spot', is_participating: true })) };
+  return { members, oldZero, oldEach, oldSpot };
 });
 
 const trip = {
@@ -55,7 +58,7 @@ const trip = {
 const captured = vi.hoisted(() => ({ expenses: [] as never[], splits: [] as never[] }));
 vi.mock('@/lib/supabaseClient', async () => {
   const { makeSupabaseMock: mk } = await import('@/test/utils');
-  const base = mk({ expenses: [oldZero, oldEach] as never[] });
+  const base = mk({ expenses: [oldZero, oldEach, oldSpot] as never[] });
   return {
     supabase: {
       ...base,
@@ -67,18 +70,16 @@ vi.mock('@/lib/supabaseClient', async () => {
           const eq0 = chain.eq as (...a: unknown[]) => unknown;
           chain.eq = vi.fn((col: string, v: string) => { if (col === 'id') wantId = v; return eq0(col, v); });
           const single0 = () => Promise.resolve({
-            data: [oldZero, oldEach].find(x => x.id === wantId) ?? null, error: null });
-          chain.insert = vi.fn((r: never) => {
-            captured.expenses.push(r);
-            chain.single = vi.fn(() => Promise.resolve({ data: { id: 'new-exp' }, error: null }));
-            return chain;
-          });
-          chain.update = vi.fn((r: never) => { captured.expenses.push(r); return chain; });
+            data: [oldZero, oldEach, oldSpot].find(x => x.id === wantId) ?? null, error: null });
           chain.single = single0;
         }
-        if (table === 'expense_splits')
-          chain.insert = vi.fn((r: never[]) => { captured.splits.push(...r); return chain; });
         return chain;
+      },
+      /* 存檔走資料庫函式（024）：消費和分帳一起送 */
+      rpc: (fn: string, a: { p_row: never; p_splits: never[] }) => {
+        if (fn === 'save_expense') { captured.expenses.push(a.p_row); captured.splits.push(...a.p_splits); }
+        const r = Promise.resolve({ data: { status: 'saved' }, error: null });
+        return Object.assign(r, { abortSignal: () => r });
       },
     },
   };
@@ -276,5 +277,29 @@ describe('R-10 ④　打開舊的 0 人帳', () => {
     fireEvent.click(screen.getByText('記下來'));
     await waitFor(() => expect(captured.splits.length).toBe(1));
     expect((captured.splits[0] as Record<string, unknown>).member_id).toBe('m0');
+  });
+});
+
+describe('存著的「當場就清了」改成要進結算的帳', () => {
+  const ready = () => waitFor(() => expect(screen.getByDisplayValue('當場清的帳')).toBeInTheDocument());
+  const save = () => fireEvent.click(screen.getByRole('button', { name: /^(儲存|記下來|存起來)/ }));
+
+  for (const [what, tap] of [['標成贊助', '贊助／回饋'], ['取消當場就清了', '當場就清了']]) {
+    it(`${what}：付款人是系統帶的，要重新選，不能默默算給第一位`, async () => {
+      open('e-spot'); await ready();
+      fireEvent.click(screen.getByRole('button', { name: tap }));
+      save();
+      expect(screen.getByText('先選這筆是誰付的')).toBeInTheDocument();
+      expect(captured.expenses.length).toBe(0);
+      pickPayer(members[1].name); save();
+      await waitFor(() => expect(captured.expenses.length).toBe(1));
+      expect(captured.expenses[0]).toMatchObject({ payer_member_id: 'm1', settled_on_spot: false });
+    });
+  }
+
+  it('沒動付款人直接再存，不變', async () => {
+    open('e-spot'); await ready(); save();
+    await waitFor(() => expect(captured.expenses.length).toBe(1));
+    expect(captured.expenses[0]).toMatchObject({ payer_member_id: 'm0', settled_on_spot: true, twd_amount: 900 });
   });
 });

@@ -26,7 +26,7 @@ function buildHarness(cwd = ROOT) {
   execSync('npx vite build --mode harness --logLevel error', { cwd, stdio: 'inherit' });
 }
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css',
   '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 
@@ -105,6 +105,10 @@ async function clickSel(page, sel, wait = 250) {
  * `steps` 是更複雜的觸發（例如點下去才出現的就地編輯輸入框）。
  * 新增畫面或狀態時加在這裡，四條檢查會一起涵蓋。
  * ───────────────────────────────────────────────────────────────────────── */
+/* 匯入帳單：用貼上文字走到後面幾頁（讀 PDF、截圖另外在 實作_讀帳單測試.cjs） */
+const BILL_TXT = fs.readFileSync(path.join(__dirname, '../../src/test/fixtures/bills/示範帳單.txt'), 'utf8');
+const TWIN_TXT = '03/14 03/16 海鮮餐廳 3,000 5521\n附卡本期消費 3,000';
+const pasteBill = t => [{ text: '貼上文字' }, { fill: ['#billtext', t] }, { text: '讀這些明細' }];
 const SCAN = [
   { q: 'screen=s00',                       name: 'S-00 登入' },
   { q: 'screen=s00&line=1',                name: 'S-00 登入（在 LINE 裡）' },
@@ -112,6 +116,9 @@ const SCAN = [
   { q: 'screen=s08',                       name: 'S-08 隱私權' },
   { q: 'screen=s09',                       name: 'S-09 條款' },
   { q: 'screen=s01',                       name: 'S-01 行程列表' },
+  { q: 'screen=home',                      name: '主功能選擇頁' },
+  { q: 'screen=s01',                       name: '首頁選單（旅遊）', steps: [{ sel: '[aria-label="選單"]' }] },
+  { q: 'screen=s01&p2=1&tab=bill',         name: '首頁選單（帳單）', steps: [{ sel: '[aria-label="選單"]' }] },
   { q: 'screen=s01&expenses=none',         name: 'S-01 行程列表（0 筆消費）' },
   { q: 'screen=s02',                       name: 'S-02 建立行程 sheet' },
   { q: 'screen=s02',                       name: 'S-02 建立行程（新增成員輸入中）', steps: [{ text: '新增成員' }] },
@@ -137,6 +144,9 @@ const SCAN = [
   { q: 'screen=s05&state=settled',         name: 'S-05 結算（已結算、部分付清）', expand: ['查看計算依據'] },
   { q: 'screen=s05&state=done',            name: 'S-05 帳算清楚了', expand: ['查看計算依據'] },
   { q: 'screen=s05&state=stale',           name: 'S-05 已結算後又改帳', expand: ['查看計算依據'] },
+  { q: 'screen=s05&state=done&stale=1',    name: 'S-05 全部付清後又改帳', expand: ['查看計算依據'] },
+  { q: 'screen=s05&daily=1',               name: 'S-05 重新打開，之前在日常結過', expand: ['查看計算依據'] },
+  { q: 'screen=s05&state=settled&daily=1&members=long', name: 'S-05 重新結算後，差額在日常（長名字）' },
   { q: 'screen=s05&settle=hub',            name: 'S-05 結算（中心人模式）', expand: ['查看計算依據'] },
   { q: 'screen=s06',                       name: 'S-06 分享頁', expand: ['總花費', '查看計算依據'] },
   { q: 'screen=s06&member=0',              name: 'S-06 分享頁・某人的帳' },
@@ -146,6 +156,124 @@ const SCAN = [
   { q: 'screen=s06&ledger=long',           name: 'S-06 計算依據展開某一行（長帳本）', expand: ['查看計算依據'],
     steps: [{ sel: '[data-settle-row] .partrow[data-part="shared"]' }] },
   { q: 'screen=s07',                       name: 'S-07 設定' },
+  /* ── 副卡記帳（2026-12-24）。資料要帶 p2＝；long 是人名、卡名都很長 ── */
+  { q: 'screen=people&p2=1',               name: '通訊錄' },
+  { q: 'screen=people&p2=long',            name: '通訊錄（長名字）' },
+  { q: 'screen=people&p2=empty',           name: '通訊錄（沒有人）' },
+  { q: 'screen=people&p2=1',               name: '通訊錄（加人，名字空白被擋）', steps: [{ sel: '[aria-label="加人"]' }, { text: '加進來' }] },
+  { q: 'screen=people&p2=long',            name: '通訊錄（改名中）', steps: [{ sel: '.gap .rowb' }] },
+  { q: 'screen=cards&p2=1',                name: '卡片管理' },
+  { q: 'screen=cards&p2=long',             name: '卡片管理（長卡名、長人名）' },
+  { q: 'screen=cards&p2=nocard',           name: '卡片管理（還沒有卡）' },
+  { q: 'screen=cards&p2=long',             name: '卡片管理（加主卡，被擋）', steps: [{ sel: '[aria-label="加一張主卡"]' }, { text: '存起來' }] },
+  { q: 'screen=cards&p2=long',             name: '卡片管理（加副卡）', steps: [{ sel: '.addsub' }] },
+  { q: 'screen=cards&p2=empty',            name: '卡片管理（通訊錄沒有人時加卡）', steps: [{ sel: '[aria-label="加一張主卡"]' }] },
+  { q: 'screen=cards&p2=long',             name: '卡片管理（刪主卡確認框）', steps: [{ sel: '.cardgrp > .rowb' }, { text: '刪除這張卡' }] },
+  { q: 'screen=cards&p2=long',             name: '卡片管理（刪副卡確認框，長卡名）', steps: [{ sel: '.subs .rowb' }, { text: '刪除這張卡' }] },
+  { q: 'screen=bills&p2=1',                name: '帳單列表' },
+  { q: 'screen=bills&p2=long',             name: '帳單列表（長卡名、長人名）' },
+  { q: 'screen=bills&p2=1&members=noemoji', name: '帳單列表（全員沒 emoji）' },
+  { q: 'screen=bills&p2=nocard',           name: '帳單列表（還沒有卡）' },
+  { q: 'screen=bills&p2=nobill',           name: '帳單列表（還沒有帳單）' },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（選檔案）' },
+  { q: 'screen=import&p2=1&gm=1', name: '匯入帳單（選檔案，有 Gmail 入口）' },
+  { q: 'screen=import&p2=1&gm=1', name: '匯入帳單（Gmail，還沒連）', steps: [{ text: '從 Gmail 找' }] },
+  { q: 'screen=import&p2=1&gm=list', name: '匯入帳單（Gmail，三家新的）' },
+  { q: 'screen=import&p2=1&gm=known', name: '匯入帳單（Gmail，記得的銀行，展開更早的）', steps: [{ text: '更早的' }] },
+  { q: 'screen=import&p2=1&gm=long', name: '匯入帳單（Gmail，長名字）' },
+  { q: 'screen=import&p2=1&gm=long', name: '匯入帳單（Gmail，這是你的銀行嗎，長名字）', steps: [{ sel: '.gmailrows .rowb' }] },
+  { q: 'screen=import&p2=1&gm=long', name: '匯入帳單（Gmail，兩份 PDF 選一份，長檔名）', steps: [{ sel: '.gmailrows .rowb' }, { text: '是我的銀行' }] },
+  { q: 'screen=import&p2=1&gm=list', name: '匯入帳單（Gmail，沒附 PDF）', steps: [{ text: 'Harbor' }, { text: '是我的銀行' }] },
+  { q: 'screen=import&p2=1&gm=many', name: '匯入帳單（Gmail，可能是假的）', steps: [{ text: '可能是假的' }] },
+  { q: 'screen=import&p2=1&gm=empty', name: '匯入帳單（Gmail，沒找到）' },
+  { q: 'screen=import&p2=1&gm=denied', name: '匯入帳單（Gmail，按了取消）' },
+  { q: 'screen=import&p2=1&gm=noscope', name: '匯入帳單（Gmail，沒勾讀信）' },
+  { q: 'screen=import&p2=1&gm=failed', name: '匯入帳單（Gmail，沒連上）' },
+  { q: 'screen=import&p2=1&gm=expired', name: '匯入帳單（Gmail，到期了）' },
+  { q: 'screen=import&p2=1&gm=setup', name: '匯入帳單（Gmail，後台沒開好）' },
+  { q: 'screen=import&p2=1&gm=net', name: '匯入帳單（Gmail，沒網路）' },
+  { q: 'screen=import&p2=nocard',          name: '匯入帳單（還沒有卡）' },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（貼上，讀不到明細）', steps: [...pasteBill('今天天氣很好')] },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（少一筆，對不上）', steps: pasteBill(BILL_TXT.replace('1,620', '1,020')) },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（看明細，改一筆）', steps: [...pasteBill(BILL_TXT.replace('1,620', '1,020')), { sel: '.impmain .rowb' }, { sel: '.exprow' }] },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（沒有小計）', steps: pasteBill(BILL_TXT.replace(/附卡本期.*$/gm, '')) },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（末四碼不認得，問是哪張主卡）', steps: pasteBill(BILL_TXT.replace(/5521|3821|4417|4088/g, m => `9${m.slice(1)}`)) },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（這是誰的卡）', steps: pasteBill(BILL_TXT) },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（確認）', steps: [...pasteBill(BILL_TXT), { text: '小明' }] },
+  { q: 'screen=import&p2=long',            name: '匯入帳單（確認，長人名）', steps: [...pasteBill(BILL_TXT), { text: '名字特別特別長' }] },
+  /* 日常已經記過同一筆（2026-12-25） */
+  { q: 'screen=import&p2=1&daily=1',       name: '匯入帳單（日常好像記過）', steps: pasteBill(TWIN_TXT) },
+  { q: 'screen=import&p2=long&daily=1',    name: '匯入帳單（確認，日常算過的，長名字）', steps: [...pasteBill(TWIN_TXT), { text: '是同一筆' }, { text: '選好了' }] },
+  { q: 'screen=import&p2=1',               name: '匯入帳單（記好了）', steps: [...pasteBill(BILL_TXT), { text: '小明' }, { text: '沒錯，記進' }] },
+  { q: 'screen=bills&p2=1',                name: '帳單記一筆', steps: [{ sel: '.addrow' }] },
+  { q: 'screen=bills&p2=long',             name: '帳單記一筆（長名字，一起分）', steps: [{ sel: '.addrow' }, { text: '一起分' }, { text: '要排除誰' }] },
+  { q: 'screen=bills&p2=long',             name: '帳單記一筆（長名字，各付各的）', steps: [{ sel: '.addrow' }, { text: '各付各的' }] },
+  { q: 'screen=bill&p2=1&expense=e-sb',    name: '帳單改一筆（不用還）' },
+  { q: 'screen=bills&p2=1&daily=1',        name: '帳單記一筆（日常好像記過）', steps: [{ sel: '.addrow' }, { text: '5521' }, { fill: ['[aria-label="花費"]', '海鮮餐廳'] }, { fill: ['#e-twd', '3000'] }, { text: '記下來' }] },
+  { q: 'screen=mine&p2=1&mine=1',               name: '我的副卡' },
+  { q: 'screen=mine&p2=1&mine=two',             name: '我的副卡（跨兩年）' },
+  { q: 'screen=mine&p2=1&mine=long',            name: '我的副卡（長名字）' },
+  { q: 'screen=mine',                      name: '我的副卡（還沒連）' },
+  { q: 'screen=mine&p2=1&mine=1',               name: '我的副卡（9 月，有不用還的）', steps: [{ text: '9 月帳單' }] },
+  { q: 'screen=mine&p2=1&mine=long',            name: '我的副卡（11 月，有一起分的）', steps: [{ text: '11 月帳單' }] },
+  { q: 'screen=s01&mine=1&tab=bill',       name: '首頁帳單（只有我的副卡）' },
+  { q: 'screen=s01&p2=1&mine=1&tab=bill',  name: '首頁帳單（自己的卡和我的副卡都有）' },
+  { q: 'screen=account&p2=1',              name: '讓小美自己看（還沒連）' },
+  { q: 'screen=account&p2=long',           name: '讓小美自己看（換新連結）', steps: [{ text: '複製邀請連結' }] },
+  { q: 'screen=account&p2=1&linked=1',     name: '小美的帳號（已連上）' },
+  { q: 'screen=invite&p2=1&inv=anon',           name: '副卡邀請（還沒登入）' },
+  { q: 'screen=invite&p2=1&inv=anon&line=1',    name: '副卡邀請（在 LINE 裡）' },
+  { q: 'screen=invite&p2=1&inv=ok',             name: '副卡邀請（你是小美嗎）' },
+  { q: 'screen=invite&p2=1&inv=ok',             name: '副卡邀請（不是我）', steps: [{ text: '不是我' }] },
+  { q: 'screen=invite&p2=1&inv=bad',            name: '副卡邀請（失效）' },
+  { q: 'screen=people&p2=1',               name: '通訊錄（改名，有副卡的人）', steps: [{ text: '小美' }] },
+  { q: 'screen=s01&p2=1&tab=bill',         name: '首頁帳單' },
+  /* ── 多人一起記（2026-12-25）。as=xiaomei 是小美的手機；members=long 名字很長、沒 emoji ── */
+  { q: 'screen=tghome&as=xiaomei',                       name: '一起記・小美的首頁' },
+  { q: 'screen=tghome&as=xiaomei&owner=long',            name: '一起記・小美的首頁（開的人名字很長）' },
+  { q: 'screen=tgtrip&as=xiaomei',                       name: '一起記・小美看行程', expand: ['總花費'] },
+  { q: 'screen=tgtrip&as=xiaomei&state=archived',        name: '一起記・小美看行程（封存）' },
+  { q: 'screen=tgmore&tg=1',                             name: '一起記・更多（開的人）' },
+  { q: 'screen=tgmore&as=xiaomei',                       name: '一起記・更多（小美）' },
+  { q: 'screen=tgmore&as=xiaomei&owner=long',            name: '一起記・退出這趟', steps: [{ text: '退出這趟' }] },
+  { q: 'screen=tginvite&tg=alone',                       name: '一起記・找旅伴（還沒有人）' },
+  { q: 'screen=tginvite&tg=1&members=long',              name: '一起記・找旅伴（長名字、複製了）', steps: [{ text: '複製邀請連結' }] },
+  { q: 'screen=tginvite&tg=1',                           name: '一起記・找旅伴（停用了）', steps: [{ text: '停用連結' }] },
+  { q: 'screen=tginvite&tg=1&members=long',              name: '一起記・移出', steps: [{ text: '移出' }, { text: '之前傳出去的' }] },
+  { q: 'screen=join&join=anon&tripname=名字很長很長很長的一趟濟州島四寶團員工旅遊', name: '一起記・點開邀請（還沒登入）' },
+  { q: 'screen=join&join=anon&line=1',                   name: '一起記・點開邀請（在 LINE 裡）' },
+  { q: 'screen=join&join=ok',                            name: '一起記・你是哪一位' },
+  { q: 'screen=join&join=ok&members=long&owner=long',    name: '一起記・你是哪一位（選好、長名字）', steps: [{ text: 'Christophe' }] },
+  { q: 'screen=join&join=ok&owner=long',                 name: '一起記・上面沒有我', steps: [{ text: '上面沒有我' }] },
+  { q: 'screen=join&join=empty',                         name: '一起記・名單沒有人可選' },
+  { q: 'screen=join&join=bad',                           name: '一起記・邀請失效' },
+  { q: 'screen=tgtrip&tg=1&expense=e4',                  name: '一起記・改一筆（誰記的）' },
+  { q: 'screen=tgtrip&as=xiaomei&expense=e6',            name: '一起記・小美改一筆（沒有匯率）' },
+  { q: 'screen=tgtrip&as=xiaomei&expense=e4',            name: '一起記・刪一筆', steps: [{ text: '刪除這筆' }] },
+  { q: 'screen=tgtrip&tg=1&expense=e4&clash=edit',       name: '一起記・兩個人改到同一筆', steps: [{ text: '記下來' }] },
+  { q: 'screen=tgtrip&tg=1&expense=e5&clash=edit&members=long', name: '一起記・兩個人改到同一筆（長名字）', steps: [{ text: 'Linepay' }, { text: '一起分' }, { text: '記下來' }] },
+  { q: 'screen=tgtrip&tg=1&expense=e4&clash=gone',       name: '一起記・要改的被刪掉了', steps: [{ text: '記下來' }] },
+  { q: 'screen=tgtrip&tg=1&twin=1',                      name: '一起記・是同一筆嗎', steps: [{ text: '記一筆' }, { text: '記下來' }] },
+  { q: 'screen=tgtrip&tg=1&twin=2&members=long',         name: '一起記・是其中一筆嗎（長名字）', steps: [{ text: '記一筆' }, { text: '記下來' }] },
+  { q: 'screen=tgtrip&tg=1&twin=for&rate=none',          name: '一起記・是同一筆嗎（只有外幣）', steps: [{ text: '記一筆' }, { text: '記下來' }] },
+  { q: 'screen=tgmore&tg=1',                             name: '一起記・刪除行程', steps: [{ text: '刪除行程' }] },
+  { q: 'screen=tglog&tg=1&log=rate',                     name: '一起記・最近的變動' },
+  { q: 'screen=tglog&tg=1&log=rate&members=long',        name: '一起記・最近的變動（長名字）' },
+  { q: 'screen=tglog&tg=alone&log=none',                 name: '一起記・最近的變動（空的）' },
+  { q: 'screen=tgsettle&as=xiaomei&owner=long',          name: '一起記・小美看結算（還沒結算）', expand: ['查看計算依據'] },
+  { q: 'screen=tgsettle&as=xiaomei&state=settled',       name: '一起記・小美看結算（標記付清）' },
+  { q: 'screen=tgsettle&as=xiaomei&state=done',          name: '一起記・小美看結算（算清楚了）' },
+  { q: 'screen=s01&p2=nocard&tab=bill',    name: '首頁帳單（還沒有卡）' },
+  { q: 'screen=bill&p2=1',                 name: '帳單明細' },
+  { q: 'screen=bill&p2=long',              name: '帳單明細（長卡名、長人名，展開）', steps: [{ sel: '.statcard button' }] },
+  { q: 'screen=bill&p2=1&members=noemoji', name: '帳單明細（全員沒 emoji）' },
+  { q: 'screen=bill&p2=1&st=st-c-home-2026-03', name: '帳單明細（沒有消費）' },
+  { q: 'screen=bill&p2=1',                 name: '帳單明細（結算分頁）', steps: [{ text: '結算' }] },
+  { q: 'screen=bill&p2=long',              name: '帳單明細（結算後，等收錢）', steps: [{ text: '結算' }, { text: '結算這個月' }] },
+  { q: 'screen=bill&p2=1',                 name: '帳單明細（全部付清）', steps: [{ text: '結算' }, { text: '結算這個月' }, { text: '標記付清' }, { text: '標記付清' }] },
+  { q: 'screen=bill&p2=1',                 name: '帳單明細（分享選單）', steps: [{ sel: '[aria-label="分享"]' }] },
+  { q: 'screen=s06&p2=1&token=tok-st-c-main-2026-09', name: '帳單分享頁' },
+  { q: 'screen=s06&p2=long&token=tok-st-c-main-2026-09', name: '帳單分享頁（長人名，展開）', steps: [{ sel: '.statcard button' }] },
   /* ── C10 補上的三種假資料（2026-11-05）：長名字、組合字名字、沒有回程日 ── */
   { q: 'screen=s02b&members=long',         name: 'S-02b 編輯行程（10 字長名字）' },
   { q: 'screen=s03&members=long',          name: 'S-03 消費列表（10 字長名字，展開）', expand: ['總花費'] },
@@ -164,6 +292,7 @@ const SCAN = [
   { q: 'admin:/admin/trips',               name: '後台 行程列表', admin: true },
   { q: 'admin:/admin&view=crash',          name: '整頁壞掉', admin: true },
   { q: 'admin:/admin&view=report',         name: '回報問題 sheet', admin: true },
+  { q: 'admin:/admin&view=settings',       name: 'S-07 設定（管理者，有紅點）', admin: true },
   { q: 'admin:/admin&view=readfail',       name: '讀不到（有回報問題）', admin: true },
   { q: 'admin:/admin/trips/t1',            name: '後台 B 行程詳情', admin: true },
   { q: 'admin:/admin/trips/t2',            name: '後台 B 已結算行程', admin: true },
@@ -171,6 +300,10 @@ const SCAN = [
   { q: 'admin:/admin/errors',              name: '後台 D 錯誤紀錄', admin: true },
   { q: 'admin:/admin/people',              name: '後台 E 用人查（未選）', admin: true },
   { q: 'admin:/admin/people/u2',           name: '後台 E 用人查（已選）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home',    name: '後台 E 日常（塞滿）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home&data=trips', name: '後台 E 日常（平常）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home&data=none', name: '後台 E 日常（沒記過）', admin: true },
+  { q: 'admin:/admin/people/u2?k=home&data=old', name: '後台 E 日常（資料庫還沒更新）', admin: true },
 ];
 
 /** 準備一個 SCAN 狀態：開頁 → 展開 → 跑 steps。回傳實際展開了什麼。 */
@@ -181,6 +314,10 @@ async function prepare(page, base, sc, opt = {}) {
   for (const s of sc.steps || []) {
     if (s.sel && await clickSel(page, s.sel, 350)) stepped.push(s.sel);
     if (s.text) stepped.push(...await clickByText(page, [s.text], 350));
+    if (s.fill) {                                   // { fill: [CSS, 內容] }：React 的輸入框要走原生 setter 才收得到
+      await page.$eval(s.fill[0], (e, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }, s.fill[1]);
+      await sleep(200); stepped.push(s.fill[0]);
+    }
   }
   return { expanded, stepped };
 }
@@ -190,10 +327,13 @@ function startAdminServer(cwd = ROOT) {
   const { spawn } = require('child_process');
   return new Promise((res, rej) => {
     const port = 5200 + Math.floor(Math.random() * 500);
+    /* 每次起一份自己的打包快取，收掉時刪除：同時跑好幾份檢查才不會互相覆蓋、害頁面中途重新載入 */
+    const cache = path.join(cwd, 'node_modules', `.vite-harness-${process.pid}-${port}`);
+    const stop = () => { p.kill(); fs.rmSync(cache, { recursive: true, force: true }); };
     const p = spawn(path.join(cwd, 'node_modules', '.bin', 'vite'), ['--mode', 'harness', '--port', String(port), '--strictPort'],
-      { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VITE_SUPABASE_URL: 'http://stub', VITE_SUPABASE_ANON_KEY: 'stub' } });
-    const t = setTimeout(() => { p.kill(); rej(new Error('後台開發伺服器 30 秒沒起來')); }, 30000);
-    p.stdout.on('data', d => { if (String(d).includes('Local')) { clearTimeout(t); res({ base: `http://localhost:${port}`, stop: () => p.kill() }); } });
+      { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VITE_SUPABASE_URL: 'http://stub', VITE_SUPABASE_ANON_KEY: 'stub', HARNESS_CACHE_DIR: cache } });
+    const t = setTimeout(() => { stop(); rej(new Error('後台開發伺服器 30 秒沒起來')); }, 30000);
+    p.stdout.on('data', d => { if (String(d).includes('Local')) { clearTimeout(t); res({ base: `http://localhost:${port}`, stop }); } });
   });
 }
 

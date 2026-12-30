@@ -13,7 +13,7 @@
  */
 import type { Tx } from './summary';
 
-export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number }
+export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number; via_household?: boolean }
 
 export interface SettlementView {
   /** 這一次顯示的是凍結值 */
@@ -42,3 +42,8 @@ export function settlementView(
   const stale = memberIds.some(id => Math.abs((live.net[id] ?? 0) - (net[id] ?? 0)) > 1);
   return { frozen, tx, net, stale };
 }
+
+/** 標過付清、但在日常那邊還要再給的那幾筆（`付的人>收的人`）。left 正＝from 還要給 to、負＝to 要給 from。
+ *  看差額的方向，不看之前付過誰：重算後方向可能反過來。多收的那一筆不算（錢確實付了），由說明那句講要退 */
+export const partIdsOf = (rows: { from: string; to: string; left: number | null }[] | null | undefined): string[] =>
+  (Array.isArray(rows) ? rows : []).flatMap(r => !r.left ? [] : r.left > 0 ? [`${r.from}>${r.to}`] : [`${r.to}>${r.from}`]);

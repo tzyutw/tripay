@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { bootAuthError } from '@/lib/authError';
@@ -10,7 +10,7 @@ import { MSG_LINE_T, MSG_LINE_B, MSG_LINE_MANUAL, LABEL_OPEN_BROWSER } from '@/l
 
 /* 裝飾用的三條航線，不是使用者的行程 */
 const SHOW = ['東京', '濟州島', '沖繩'].map(name => ({ id: name, name }));
-const PAD = { x: 62, t: 380, b: 370 };
+const PAD = { x: 62, t: 56, b: 36 };
 
 /* 實作-B-2　S-00 登入（4 項）
  *   S-00-1 App icon — 已移除：App 未設計 logo，不放代用圖示
@@ -20,12 +20,24 @@ const PAD = { x: 62, t: 380, b: 370 };
  *   S-00-6 G-02 幽靈卡 — 已移除：不可點卻長得可點，稀釋唯一動作
  * 版面（.s00*）定義在 src/index.css，整段搬自原型。
  */
-export default function LoginPage() {
+export default function LoginPage({ tag, external }: { /** 在 LINE 裡要改用手機瀏覽器打開哪個網址 */ external?: string; /** 從副卡邀請點進來時，中間那句換成誰邀的 */ tag?: React.ReactNode }) {
   /* 🔴 實作-登-1　開機時抓下來的 OAuth 錯誤（見 `lib/authError.ts`）。
      `signInWithOAuth` 自己回的 error 也走同一個區塊。 */
   const [authErr, setAuthErr] = useState<AuthError | null>(bootAuthError);
 
   const line = inLine();
+  /* 地圖跟著中間那塊剩下的高度畫：LINE 版的提示框比較高，矮手機也要看得到台灣 */
+  const mapBox = useRef<HTMLDivElement>(null);
+  const [mapH, setMapH] = useState(420);
+  useLayoutEffect(() => {
+    const el = mapBox.current!;
+    const measure = () => { if (el.clientHeight) setMapH(el.clientHeight); };
+    measure();
+    if (!window.ResizeObserver) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   /* 登不進去的人還沒有身分，後台原本完全看不到。只記原因，不記是誰。 */
   useEffect(() => {
@@ -48,11 +60,11 @@ export default function LoginPage() {
         <div className="s00slogan">每一趟，都記得</div>
         {/* 標語與登入鈕共用同一欄，單行不折 */}
         <div className="s00col">
-          <div className="s00tag">大家一起出發，帳交給 Tripay。</div>
+          <div className={`s00tag${tag && typeof tag !== 'string' ? ' wrap' : ''}`}>{tag ?? '大家一起出發，帳交給 Tripay。'}</div>
         </div>
       </div>
 
-      <div className="s00map"><HomeMap trips={SHOW} H={1000} pad={PAD} zoom={0.8} dx={26} /></div>
+      <div className="s00map" ref={mapBox}><HomeMap trips={SHOW} H={mapH} pad={PAD} zoom={0.8} dx={26} /></div>
 
       <div className="s00col s00act">
         {/* 🔴 實作-登-1　訊息在按鈕**上方**、同一欄之內。
@@ -74,7 +86,7 @@ export default function LoginPage() {
               {/* 已經帶著參數還留在 LINE 裡＝自動跳轉沒有成功，才需要教手動的方法 */}
               {line === 'stuck' && <p className="loginerr-b">{MSG_LINE_MANUAL}</p>}
             </div>
-            <a href={externalLoginUrl()} className="gbtn active:scale-[0.97] transition-transform duration-100">
+            <a href={external ?? externalLoginUrl()} className="gbtn active:scale-[0.97] transition-transform duration-100">
               {LABEL_OPEN_BROWSER}
             </a>
           </>

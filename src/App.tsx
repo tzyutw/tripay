@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Outlet, useLocation } from 'react-router-dom';
+import { useState, lazy, Suspense } from 'react';
+import { pendingInvitePath } from '@/lib/myCards';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { logClientError } from '@/lib/errorLog';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -9,6 +10,7 @@ import PrivacyPage from '@/pages/PrivacyPage';
 import TermsPage from '@/pages/TermsPage';
 import LoginPage from '@/pages/LoginPage';
 import TripListPage from '@/pages/TripListPage';
+import HomePage from '@/pages/HomePage';
 import ExpenseListPage from '@/pages/ExpenseListPage';
 import SettlementPage from '@/pages/SettlementPage';
 import SettingsPage from '@/pages/SettingsPage';
@@ -17,6 +19,21 @@ import SharePage from '@/pages/SharePage';
 /* 後台-0　後台頁**延遲載入**：家人開 app 時不會下載這一包，主程式大小不變。
    能不能看到資料由資料庫的 `admin_*` 函式決定，不是靠這裡藏起來。 */
 const AdminPage = lazy(() => import('@/pages/admin/AdminPage'));
+
+/* 副卡記帳的三頁也是點進去才下載 */
+const PeoplePage = lazy(() => import('@/pages/cards/PeoplePage'));
+const CardsPage  = lazy(() => import('@/pages/cards/CardsPage'));
+const BillsPage  = lazy(() => import('@/pages/cards/BillsPage'));
+const MyCardsPage = lazy(() => import('@/pages/cards/MyCardsPage'));
+const InvitePage = lazy(() => import('@/pages/cards/InvitePage'));
+const PersonAccountPage = lazy(() => import('@/pages/cards/PersonAccountPage'));
+/* 多人一起記 */
+const JoinPage = lazy(() => import('@/pages/together/JoinPage'));
+const TripInvitePage = lazy(() => import('@/pages/together/TripInvitePage'));
+const TripLogPage = lazy(() => import('@/pages/together/TripLogPage'));
+const ImportPage = lazy(() => import('@/pages/cards/ImportPage'));
+/* 日常（家用＋個人）：自己一包，只用旅遊的人不會下載 */
+const DailyPage = lazy(() => import('@/pages/daily/DailyPage'));
 
 /* 後台-D　存檔／讀取失敗時記一筆給後台看。
    掛在 React Query 的全域 cache 上——**各頁面原本的 onError 一行都沒動**，
@@ -45,11 +62,17 @@ function PageSlide({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** 用到才下載的頁面 */
+const Later = ({ children }: { children: React.ReactNode }) =>
+  <Suspense fallback={<div className="spin"><i /></div>}>{children}</Suspense>;
+
 function ProtectedLayout() {
+  const [invite] = useState(pendingInvitePath);
   return (
     <AuthLayout>
       <PageSlide>
-        <Outlet />
+        {/* 從邀請點進來、剛登入完：Google 只會送回首頁，接回邀請那一頁 */}
+        {invite ? <Navigate to={invite} replace /> : <Outlet />}
       </PageSlide>
     </AuthLayout>
   );
@@ -68,11 +91,14 @@ export default function App() {
             {/* 🔴 實作-登-2／登-3　**掛在 ProtectedLayout 之外**：
                 Google Cloud Console 的「品牌」頁面要填這兩個連結，
                 而且必須在**未登入狀態**直接開得起來，否則發布不了正式版。 */}
+            <Route path="/card-invite/:code" element={<Later><InvitePage /></Later>} />
+            <Route path="/daily-invite/:code" element={<Later><InvitePage kind="daily" /></Later>} />
+            <Route path="/join/:code" element={<Later><JoinPage /></Later>} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms"   element={<TermsPage />} />
             <Route element={<ProtectedLayout />}>
               {/* /trips/new auto-opens TripFormSheet in TripListPage */}
-              <Route path="/"          element={<TripListPage />} />
+              <Route path="/"          element={<HomePage />} />
               <Route path="/trips/new" element={<TripListPage />} />
               <Route path="/trips/:id"           element={<ExpenseListPage />} />
               <Route path="/trips/:id/edit"       element={<ExpenseListPage />} />
@@ -87,8 +113,17 @@ export default function App() {
               <Route path="/trips/:id/share"      element={<ExpenseListPage />} />
               <Route path="/trips/:id/copy"       element={<ExpenseListPage />} />
               <Route path="/trips/:id/delete"     element={<ExpenseListPage />} />
+              <Route path="/trips/:id/invite" element={<Later><TripInvitePage /></Later>} />
+              <Route path="/trips/:id/log"    element={<Later><TripLogPage /></Later>} />
               <Route path="/trips/:id/settlement" element={<SettlementPage />} />
               <Route path="/settings"             element={<SettingsPage />} />
+              <Route path="/people" element={<Later><PeoplePage /></Later>} />
+              <Route path="/people/:id/account" element={<Later><PersonAccountPage /></Later>} />
+              <Route path="/my-cards" element={<Later><MyCardsPage /></Later>} />
+              <Route path="/cards"  element={<Later><CardsPage /></Later>} />
+              <Route path="/bills"  element={<Later><BillsPage /></Later>} />
+              <Route path="/bills/import" element={<Later><ImportPage /></Later>} />
+              <Route path="/daily/*" element={<Later><DailyPage /></Later>} />
               <Route path="/admin/*" element={
                 <Suspense fallback={<div className="spin"><i /></div>}><AdminPage /></Suspense>
               } />

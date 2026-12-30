@@ -12,10 +12,14 @@ import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense } from '@/lib/summary';
 import { money, memberLabel } from '@/lib/format';
-import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, guardedWrite } from '@/lib/messages';
-import { settlementView } from '@/lib/settlementView';
+import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
+import { clearItem, freshWhen, useRole } from '@/lib/together';
+import { settlementView, partIdsOf } from '@/lib/settlementView';
+import { spaced } from '@/lib/household/ledger';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
+import { billsBack } from '@/lib/cards';
+import { call } from '@/lib/myCards';
 import TransferView from '@/components/shared/TransferView';
 import TripMap from '@/components/map/TripMap';
 import { placeOf } from '@/lib/map/places';
@@ -189,6 +193,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     },
     enabled: Boolean(tripId),
   });
+  const role = useRole(trip), fresh = freshWhen(role.shared);
 
   /* 要整列（含 expense_splits）——預覽的淨額與轉帳是前端用同一支引擎算的 */
   const { data: expenses = [], isLoadingError: expError,
@@ -205,8 +210,11 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       if (error) throw error;
       return (data ?? []) as ExpenseWithSplits[];
     },
-    enabled: Boolean(tripId),
+    enabled: Boolean(tripId), ...fresh,
   });
+
+  /* 帳單（副卡）用同一頁，只換掉旅遊的說法 */
+  const bill = trip?.kind === 'statement';
 
   const { data: settlement, isLoadingError: settleError, refetch: refetchSettlement } = useQuery<SettlementWithItems | null>({
     queryKey: ['settlement', tripId],
@@ -224,7 +232,14 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       if (error) throw error;
       return data as SettlementWithItems | null;
     },
-    enabled: Boolean(tripId),
+    enabled: Boolean(tripId), ...fresh,
+  });
+
+  /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算 */
+  const { data: dailyPaid } = useQuery<DailyPaid[] | null>({
+    queryKey: ['trip-household-paid', tripId], retry: false,
+    queryFn: () => call<DailyPaid[] | null>('trip_household_paid', { p_trip: tripId }),
+    enabled: Boolean(tripId), ...fresh,
   });
 
   // UX-2：從已確認的 settlement_items 反推每人淨額。
@@ -333,19 +348,31 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       const { error: confirmErr } = await supabase.functions.invoke(
         'confirm-settlement', { body: { settlement_id: (cd as CalcData).settlement_id } }
       );
-      if (confirmErr) throw new Error(confirmErr.message ?? '確認結算失敗');
+      if (confirmErr) {
+        /* 錯在哪裡寫在回應的內容裡，message 只有「不是 2xx」 */
+        const why = await (confirmErr as { context?: Response }).context?.json?.().catch(() => null) as { error?: string } | null | undefined;
+        throw new Error(why?.error === 'settlement_superseded' ? why.error : confirmErr.message ?? '確認結算失敗');
+      }
 
       return cd as CalcData;
     }),
     onSuccess: (data: CalcData) => {
       setCalcData(data);
       setShowWarnSheet(false);
+      qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
     onError: (err: Error) => {
       const msg = err.message ?? '';
-      if (msg.includes('archived'))             showToast('行程已封存，請先解除封存再結算');
+      if (msg === 'settlement_superseded') {
+        showToast(role.shared ? MSG_SETTLE_RACE : MSG_SETTLE_FAIL);
+        void refetchExpenses();
+      }
+      else if (msg.includes('archived'))             showToast(bill ? '帳單已封存，請先解除封存再結算' : '行程已封存，請先解除封存再結算');
       else if (msg.includes('invalid_amount'))  showToast('有消費金額有誤，請確認後再試');
       else if (msg.includes('invalid_expense')) showToast('有費用未設定分攤成員');
       /* 🔴 實作-文-1　只改這個 fallback；上面三個分支已經有具體資訊，不動。 */
@@ -355,6 +382,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
   const clearItemMutation = useMutation({
     mutationFn: async (itemId: string) => {
+      if (role.mate) { if (!await clearItem(itemId)) throw new Error('標記沒有生效'); return; }
       const { error } = await supabase
         .from('settlement_items')
         .update({ is_cleared: true, cleared_at: new Date().toISOString() })
@@ -362,8 +390,13 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       if (error) throw error;
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       refetchSettlement();
     },
+    onError: (e: Error) => { console.error(e); showToast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); void refetchSettlement(); },
   });
 
   const reopenMutation = useMutation({
@@ -375,6 +408,10 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
     },
     onSuccess: (_, mode) => {
       if (mode === 'unarchive') showToast('重新開啟了，繼續記吧');
+      qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
@@ -387,10 +424,14 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       if (error) throw error;
     },
     onSuccess: () => {
-      showToast('這趟封存了。下次再出發！');
+      showToast(bill ? '這個月封存了' : '這趟封存了。下次再出發！');
       qc.invalidateQueries({ queryKey: ['trips'] });
+      qc.invalidateQueries({ queryKey: ['statements'] });
+      qc.invalidateQueries({ queryKey: ['household'] });
+      qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
-      setTimeout(() => navigate('/'), 1500);
+      setTimeout(() => navigate(bill ? billsBack() : '/'), 1500);
     },
   });
 
@@ -445,7 +486,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const view = settlementView(trip.status, settlement ? items : null, preview, t.members.map(m => m.id));
   const txNow = view.tx;
   /* 已結算之後帳又被改過：即時淨額與凍結值任一人差 > 1 元就算有變動。
-     只提示，指向既有的「重新計算」，不新做按鈕。 */
+     只提示不自動重算；重算都走同一顆「重新計算」。 */
   const staleSettlement = view.stale;
   /* 實-12　判斷與行程頁 `ExpenseListPage` 同一支（`deriveDisplayStatus`） */
   const displayNow   = deriveDisplayStatus(trip);
@@ -461,7 +502,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       {/* 🔴 實-12　明細點一筆 → 那一筆的編輯。已封存唯讀（同 `ExpenseListPage` 的 `openEdit()`），
           不傳 `onOpenExpense`，明細就不是按鈕、沒有可點的樣子 */}
       <SettleBreakdown t={t} tx={txNow} net={net} breakdownOf={breakdownOf}
-        onOpenExpense={isArchived ? undefined : setEditExpenseId} />
+        onOpenExpense={isArchived ? undefined
+          : role.mate && isSettledNow ? () => showToast(msgSettledMate(role.owner)) : setEditExpenseId} />
       {/* S-05-14。S-05-12（Excel 正負號提醒）已移除 */}
       <p className="hint">待填的筆不進結算，所以這裡的數字可能小於總花費</p>
       {/* 實-12　同行程頁的掛法（`ExpenseListPage` 的 `ExpenseFormSheet`）。關掉或存檔後
@@ -474,12 +516,24 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           onClose={(saved?: boolean) => {
             setEditExpenseId(null);
             /* 已結算的行程改了帳，結算數字就過期了——同行程頁，講出來但不自動重算 */
-            if (saved && isSettledNow) showToast(MSG_SETTLED_STALE);
+            if (saved && isSettledNow && !role.mate) showToast(MSG_SETTLED_STALE);
           }}
         />
       )}
     </div>
   ) : null;
+
+  const DailyNote = <DailyPaidNote rows={dailyPaid} nameOf={id => memberMap[id]?.name ?? ''} />;
+
+  const StaleNote = staleSettlement ? (
+    <p className="note warn" style={{ margin: '0 14px 8px' }}>
+      <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
+    </p>
+  ) : null;
+  const Recalc = (
+    <button className="btn qt" disabled={reopenMutation.isPending}
+      onClick={() => reopenMutation.mutate('reopen')}>重新計算</button>
+  );
 
   const Nav = (
     <div className="bar">
@@ -493,7 +547,8 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
   /* S-05-31　代墊集中時的引導：**只給連結不給設定**，
      設定的唯一入口是 S-02b-13（一個設定只有一個入口）。 */
-  const HubHint = suggestHub && prepaid?.top ? (
+  /* 帳單每一筆都是主卡人先付的，本來就都轉給他一個人，不用建議 */
+  const HubHint = !bill && !role.mate && suggestHub && prepaid?.top ? (
     <div className="fld" style={{ paddingTop: 12 }}>
       {/* 實作-V-3　圖示與內文之間包一層：不包的話圖示與文字是兩個 flex item，
           文字放不下時**整個 item 換行**，圖示就孤零零留在上一行（Rozi 截圖到的）。
@@ -561,40 +616,44 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           <div className="txsub">還會變 —— 之後記帳會影響這裡</div>
           <TransferView t={t} tx={tx} approx={nUn > 0} />
         </div>
+        {DailyNote}
         {HubHint}
         {/* 實作-AB-1　位置：轉帳卡片下面、「結算行程」按鈕上面 */}
         {DetailsToggle}
         {DetailsBlock}
-        <div className="btnrow" style={{ flexDirection: 'column', gap: 6 }}>
+        {role.mate ? <p className="hint midhint" style={{ paddingTop: 14 }}>{msgWaitSettle(role.owner)}</p>
+        : <div className="btnrow" style={{ flexDirection: 'column', gap: 6 }}>
           <button className="btn" disabled={calculateMutation.isPending}
             onClick={() => (nUn > 0 ? setShowWarnSheet(true) : calculateMutation.mutate())}>
-            {calculateMutation.isPending ? '計算中…' : '結算行程'}
+            {calculateMutation.isPending ? '計算中…' : bill ? '結算這個月' : '結算行程'}
           </button>
           <p className="hint" style={{ textAlign: 'center', margin: 0 }}>
             結算後金額固定，可以逐筆標記付清
           </p>
-        </div>
+        </div>}
       </div>
     );
   }
 
   // ── 狀態 3　全員付清：摺紙 signature（S-05-16）＋ 回顧卡 ──────────────────────
   if (pageState === 'done') {
-    const place = placeOf(trip);
+    const place = bill ? null : placeOf(trip);
     const DoneText = (
       <>
         <div className="donetitle">帳算清楚了</div>
-        <div className="donesub">下次去哪？</div>
+        {!bill && <div className="donesub">下次去哪？</div>}
       </>
     );
     return (
       <div className="min-h-screen bg-bg flex flex-col">
         {Nav}
         {place && !inTab ? (
-          <div className="donemap">
-            <TripMap place={place} H={170} at={[0.67, 104]} zoom={1.4} avoid={[180, 90]} />
-            <div className="plate">{DoneText}</div>
-          </div>
+          <>
+            <div className="doneplate" style={{ paddingTop: 16 }}>{DoneText}</div>
+            <div className="donemap">
+              <TripMap place={place} H={140} at={[0.67, 72]} zoom={1.4} />
+            </div>
+          </>
         ) : inTab ? <div className="doneplate" style={{ paddingTop: 16 }}>{DoneText}</div> : (
           <div className="empty" style={{ padding: '30px 22px' }}>
             <FoldSignature />
@@ -607,7 +666,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
           <div className="fld">
             <div className="recap">
               {([
-                [String(highlights.days), '天', '出遊'],
+                bill ? [String(t.members.length), '人', '一起分'] : [String(highlights.days), '天', '出遊'],
                 [String(highlights.count), '筆', '共記了'],
                 [money(highlights.maxAmount), '', '最大手筆'],
               ] as const).map(([n, u, l]) => (
@@ -621,7 +680,11 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         )}
 
         <div className="sec">誰付給誰</div>
-        <TransferView t={t} tx={tx} clearedIds={tx.map(x => `${x.from}>${x.to}`)} />
+        {/* 付清的是當時算好的那幾筆。之後又改了帳，新的金額還沒有人付，不能標成付清 */}
+        <TransferView t={t} tx={txNow} clearedIds={txNow.map(x => `${x.from}>${x.to}`)} />
+        {StaleNote}
+        {staleSettlement && !role.mate && <div className="btnrow">{Recalc}</div>}
+        {DailyNote}
 
         {DetailsToggle}
         {DetailsBlock}
@@ -633,9 +696,9 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
               **接既有的那一個，不另寫分享畫面**。 */}
           <button className="btn" onClick={() => navigate(`/trips/${tripId}/share`)}>分享給大家</button>
           <div className="flex gap-2 w-full">
-            <button className="btn qt" onClick={() => navigate('/')}>建立新行程</button>
-            <button className="btn qt" disabled={archiveMutation.isPending}
-              onClick={() => archiveMutation.mutate()}>封存行程</button>
+            {!bill && <button className="btn qt" onClick={() => navigate('/')}>建立新行程</button>}
+            {!role.mate && <button className="btn qt" disabled={archiveMutation.isPending}
+              onClick={() => archiveMutation.mutate()}>{bill ? '封存帳單' : '封存行程'}</button>}
           </div>
         </div>
       </div>
@@ -664,11 +727,14 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         tx={txNow}
         withClear
         clearedIds={clearedIds}
+        partIds={partIdsOf(dailyPaid)}
+        canClear={role.mate ? x => x.to === role.me : undefined}
         onClear={x => {
           const it = itemOf(x.from, x.to);
           if (it) clearItemMutation.mutate(it.id);
         }}
       />
+      {DailyNote}
 
       {DetailsToggle}
       {DetailsBlock}
@@ -676,20 +742,32 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       {/* 🔴 實作-AC-4　已結算之後帳又被改過。凍結值本身是對的（錢就是照它轉的），
           但使用者會拿它跟現在的帳對，對不起來又沒人說一聲。
           **只提示，指向下面既有的「重新計算」**，不新做按鈕。 */}
-      {staleSettlement && (
-        <p className="note warn" style={{ margin: '0 14px 8px' }}>
-          <Icon name="warn" size={14} />{' '}{MSG_SETTLE_CHANGED}
-        </p>
-      )}
+      {StaleNote}
 
-      <div className="btnrow">
-        <button className="btn qt" disabled={reopenMutation.isPending}
-          onClick={() => reopenMutation.mutate('reopen')}>重新計算</button>
+      {role.mate ? <div style={{ height: 18 }} /> : <div className="btnrow">
+        {Recalc}
         <button className="btn" disabled={archiveMutation.isPending}
-          onClick={() => archiveMutation.mutate()}>封存行程</button>
-      </div>
+          onClick={() => archiveMutation.mutate()}>{bill ? '封存帳單' : '封存行程'}</button>
+      </div>}
     </div>
   );
+}
+
+/** 正＝from 給 to。left 空的＝這一趟重新打開了、還沒再結算 */
+interface DailyPaid { from: string; to: string; paid: number; left: number | null }
+/** 只有會讓人多付或少付時才說：還差錢，或重新打開後上面寫的是全額 */
+function DailyPaidNote({ rows, nameOf }: { rows: DailyPaid[] | null | undefined; nameOf: (id: string) => string }) {
+  if (!Array.isArray(rows)) return null;
+  const L = rows.filter(r => r.left === null ? r.paid !== 0 : r.left !== 0);
+  return <>{L.map(r => {
+    const flip = (r.left ?? r.paid) < 0, [from, to] = (flip ? [r.to, r.from] : [r.from, r.to]).map(nameOf).map(spaced);
+    return (
+      <p className="note calm" key={`${r.from}>${r.to}`} style={{ margin: '10px 14px 0' }}>
+        <Icon name="warn" size={14} />{' '}
+        <span className="notebody">{msgDailyPaid(from, to, money(Math.abs(r.paid)), r.left === null ? null : money(Math.abs(r.left))).trim()}</span>
+      </p>
+    );
+  })}</>;
 }
 
 /* S-05-16　摺紙 signature：三拍、總長 1.4s、**只播一次**、forwards 停在最終畫面。

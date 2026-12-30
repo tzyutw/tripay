@@ -24,7 +24,9 @@ export function md(iso: string): string {
 /** 行程卡的日期區間：3/14 – 3/18 · 2026；單日則 3/14 · 2026（單日） */
 export function dateRange(start: string, end?: string | null): string {
   if (!start) return '';
-  const y = start.slice(0, 4);
+  const y = start.slice(0, 4), y2 = end?.slice(0, 4);
+  /* 跨年（12 月的帳單、跨年的行程）兩個年份都寫，只寫一個會看成同一年 */
+  if (y2 && y2 !== y) return `${md(start)} – ${md(end!)} · ${y}–${y2}`;
   return end && end !== start ? `${md(start)} – ${md(end)} · ${y}` : `${md(start)} · ${y}（單日）`;
 }
 
@@ -51,6 +53,9 @@ export function money(
   return `$ ${(Math.round(v) || 0).toLocaleString()}`;
 }
 
+/** 帳單的日期標題：沒有「第幾天」「出發前」，只有日期與星期 */
+export const billDayLabel = (d: string) => `${md(d)}（${weekday(d)}）`;
+
 /** 日期分組標題：出發前 ／ 第 N 天 · 3/14（六） */
 export function dayLabel(tripStart: string, d: string): string {
   if (d < tripStart) return '出發前';
@@ -62,3 +67,7 @@ export function dayLabel(tripStart: string, d: string): string {
 export function memberLabel(m: { name: string; emoji?: string | null }): string {
   return `${m.emoji || firstGrapheme(m.name)} ${m.name}`;
 }
+
+/** 句子裡夾名字時，中文和英文數字之間空一格：「把 Mei 移出」「把小美移出」 */
+export const gap = (s: string): string =>
+  s.replace(/([\u3400-\u9fff])([A-Za-z0-9])/g, '$1 $2').replace(/([A-Za-z0-9])([\u3400-\u9fff])/g, '$1 $2');

@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import { installUpdater, installChunkRecovery } from '@/lib/swUpdate';
 import { installErrorLogFlush } from '@/lib/errorLog';
+import { openLinkedPage } from '@/lib/deepLink';
 import { installReportFlush } from '@/lib/report';
 import './index.css';
 import './map-theme.css';
@@ -17,6 +18,9 @@ installChunkRecovery(window as never);
 installErrorLogFlush();
 /* 後台第一批　補送上次離線時沒送出的回報。永不拋錯。 */
 installReportFlush();
+
+/* 測試版的分享與邀請連結：換到要去的那一頁，要在路由讀網址之前 */
+openLinkedPage();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -16,6 +16,8 @@ export interface SharedTrip {
   members: SharedMember[];
   settleMode?: 'direct' | 'hub';
   hubMember?: string | null;     // settleMode='hub' 時的中心人 id
+  /** 這是信用卡帳單，不是旅程：畫面不講「第幾天」「這趟」，不用還的照一般支出顯示 */
+  bill?: boolean;
 }
 
 /** 一筆消費，已經算完的樣子 */

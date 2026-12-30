@@ -10,7 +10,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import '@/index.css';
 import '@/map-theme.css';
@@ -20,8 +20,11 @@ import { trip, expenses, members, settlementItems, allSettlementItems, settlemen
 /* 樁必須在任何畫面模組被 evaluate 之前掛上 window——
    所以它住在獨立的模組裡，並且排在所有畫面 import 之前。 */
 import './installStub';
+import './gmailStart';
 
 import LoginPage from '@/pages/LoginPage';
+import HomePage from '@/pages/HomePage';
+import { rememberHome, type Home } from '@/lib/home';
 import TripListPage from '@/pages/TripListPage';
 import TripFormSheet from '@/components/TripFormSheet';
 import ExpenseListPage from '@/pages/ExpenseListPage';
@@ -31,6 +34,16 @@ import SharePage from '@/pages/SharePage';
 import SettingsPage from '@/pages/SettingsPage';
 import PrivacyPage from '@/pages/PrivacyPage';
 import TermsPage from '@/pages/TermsPage';
+import PeoplePage from '@/pages/cards/PeoplePage';
+import CardsPage from '@/pages/cards/CardsPage';
+import BillsPage from '@/pages/cards/BillsPage';
+import MyCardsPage from '@/pages/cards/MyCardsPage';
+import InvitePage from '@/pages/cards/InvitePage';
+import PersonAccountPage from '@/pages/cards/PersonAccountPage';
+import JoinPage from '@/pages/together/JoinPage';
+import TripInvitePage from '@/pages/together/TripInvitePage';
+import TripLogPage from '@/pages/together/TripLogPage';
+import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
    先前是 `retry:false, gcTime:0`——快取等於不存在，
@@ -51,6 +64,8 @@ const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTim
 function RouteProbe() {
   const loc = useLocation();
   (window as unknown as { __ROUTE__: string }).__ROUTE__ = loc.pathname;
+  /* 換一個身分接著走同一趟時，不能重新載入（假資料會回到原樣） */
+  (window as unknown as { __GO__: (to: string) => void }).__GO__ = useNavigate();
   return null;
 }
 
@@ -66,6 +81,15 @@ interface ScreenDef {
   /** 一個畫面掛多個不同元件時用（S-05 會導回 S-03） */
   routes?: { path: string; el: React.ReactNode }[];
 }
+const P2_ROUTES = [
+  { path: '/settings', el: <SettingsPage /> }, { path: '/people', el: <PeoplePage /> },
+  { path: '/people/:id/account', el: <PersonAccountPage /> }, { path: '/my-cards', el: <MyCardsPage /> }, { path: '/card-invite/:code', el: <InvitePage /> },
+  { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> }, { path: '/bills/import', el: <ImportPage /> },
+  ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
+];
+/* 多人一起記：從邀請、加入到結算都互相連得到 */
+const TG_ROUTES = [{ path: '/', el: <TripListPage /> }, { path: '/join/:code', el: <JoinPage /> }, { path: '/trips/:id/invite', el: <TripInvitePage /> },
+  { path: '/trips/:id/log', el: <TripLogPage /> }, { path: '/trips/:id/settlement', el: <SettlementPage /> }, ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> }))];
 const Q0 = new URLSearchParams(location.search);
 
 /* `?line=1`：假裝在 LINE 的內建瀏覽器裡 */
@@ -73,6 +97,11 @@ if (Q0.get('line')) Object.defineProperty(navigator, 'userAgent', { value: `${na
 /* `?draft=1`：上次「記一筆」記到一半。沒給就清掉，免得上一個畫面打的字留到下一個 */
 if (Q0.get('draft')) localStorage.setItem(`tripay.draft.${TRIP_ID}`, JSON.stringify({ id: 'd1', sent: false, f: { title: '晚餐', twdAmt: '1,200' } }));
 else localStorage.removeItem(`tripay.draft.${TRIP_ID}`);
+/* `?twin=`：正要記的這一筆，小美已經記過了（黑豬肉晚餐）。配 `tg=1`，畫面在 togetherStub */
+if (Q0.get('twin')) localStorage.setItem(`tripay.draft.${TRIP_ID}`, JSON.stringify({ id: 'd2', sent: null,
+  f: { title: '晚餐吃烤肉', date: '2026-03-14', payer: M[2], ...(Q0.get('twin') === 'for' ? { forAmt: '108,000' } : { twdAmt: '2,480' }) } }));
+
+if (Q0.get('screen') === 'home') { const h = Q0.get('home'); if (h) rememberHome(h as Home); else localStorage.removeItem('tripay.home.local'); }
 
 const SCREENS: Record<string, ScreenDef> = {
   s00:  { route: '/login',    el: <LoginPage /> },
@@ -83,7 +112,9 @@ const SCREENS: Record<string, ScreenDef> = {
         根本沒有 AuthLayout。那兩條要用正式模式建置驗（見 `_停點.md`）。 */
   s08:  { route: '/privacy',  el: <PrivacyPage /> },
   s09:  { route: '/terms',    el: <TermsPage /> },
-  s01:  { route: '/',         el: <TripListPage /> },
+  /* 首頁真正的入口：`&home=daily` 之類＝上次用的是哪一個，不帶＝第一次打開 */
+  home: { route: '/', routes: [{ path: '/', el: <HomePage /> }, { path: '/daily', el: <div>日常</div> }, ...P2_ROUTES] },
+  s01:  { route: '/',         routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   s02:  { route: '/',         el: <TripFormSheet onClose={() => {}} onCreated={() => {}} /> },
   s02b: { route: '/',         el: <TripFormSheet tripId={TRIP_ID} onClose={() => {}} onCreated={() => {}} /> },
   s03:  { route: T, paths: TRIP_PATHS, el: <ExpenseListPage /> },
@@ -97,8 +128,25 @@ const SCREENS: Record<string, ScreenDef> = {
   s05:  { route: `${T}/settlement`,
           routes: [{ path: '/trips/:id/settlement', el: <SettlementPage /> },
                    ...TRIP_PATHS.map(pt => ({ path: pt, el: <ExpenseListPage /> }))] },
-  s06:  { route: '/share/tok', path: '/share/:token', el: <SharePage /> },
-  s07:  { route: '/settings', el: <SettingsPage /> },
+  s06:  { route: `/share/${new URLSearchParams(location.search).get('token') ?? 'tok'}`, path: '/share/:token', el: <SharePage /> },
+  s07:  { route: '/settings', routes: P2_ROUTES },
+  /* 副卡記帳。編號 s08／s09 被隱私權與條款用掉了，這三頁用名字。
+     四頁互相連得到，所以路徑一起註冊；資料要加 `&p2=1` 才有 */
+  people: { route: '/people', routes: P2_ROUTES },
+  cards:  { route: '/cards',  routes: P2_ROUTES },
+  bills:  { route: '/bills',  routes: P2_ROUTES },
+  import: { route: '/bills/import', routes: P2_ROUTES },
+  mine:    { route: '/my-cards', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
+  account: { route: '/people/p-mei/account', routes: P2_ROUTES },
+  invite:  { route: '/card-invite/demo', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
+  bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? 'st-c-main-2026-09'}`, routes: P2_ROUTES },
+  tghome:   { route: '/', routes: TG_ROUTES },
+  tgtrip:   { route: T, routes: TG_ROUTES },
+  tgmore:   { route: `${T}/more`, routes: TG_ROUTES },
+  tginvite: { route: `${T}/invite`, routes: TG_ROUTES },
+  tglog:    { route: `${T}/log`, routes: TG_ROUTES },
+  tgsettle: { route: `${T}/settlement`, routes: TG_ROUTES },
+  join:     { route: '/join/demo-trip-code-1234567890', routes: TG_ROUTES },
   /* 實作-L-4　「⋯」改成獨立頁面之後要能單獨量它 */
   s03more: { route: `${T}/more`, paths: TRIP_PATHS, el: <ExpenseListPage /> },
 };
@@ -117,7 +165,7 @@ const s  = SCREENS[id] ?? SCREENS.s01;
 /* MemoryRouter 的 location 與 window.location 是兩回事——
    `useSearchParams()` 讀的是前者。量測靶的 `?unsettled=all` 這類參數
    要轉進 router 的初始路徑，不然元件根本收不到（第 1 項就是因此從沒被掃過）。 */
-const ROUTER_PARAMS = ['unsettled', 'expense', 'member'];
+const ROUTER_PARAMS = ['unsettled', 'expense', 'member', 'tab'];
 const carried = new URLSearchParams();
 for (const k of ROUTER_PARAMS) { const v = Q0.get(k); if (v != null) carried.set(k, v); }
 /* `?member=<索引>` 寫索引比寫 uuid 好記；元件收到的仍是成員 id */
@@ -158,6 +206,9 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+/* `實作_讀帳單測試.cjs` 用：在真的瀏覽器裡讀檔（要畫圖、要認字，jsdom 做不到） */
+(window as unknown as { __bill: unknown }).__bill = async () => ({ ...await import('@/lib/billImport/reader'), ...await import('@/lib/billImport/engine') });
 
 function renderScreen(s: ScreenDef) {
   return (

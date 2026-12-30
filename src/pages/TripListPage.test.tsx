@@ -4,7 +4,7 @@
  * 原型是規格，所以比對對象是原型，不是「上一版的自己」。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import screens from '@/test/fixtures/screens.json';
 import { render, makeSupabaseMock, visibleTexts } from '@/test/utils';
 
@@ -40,16 +40,16 @@ const want = (screens as Record<string, { list: string[]; text: string }>).s01;
 const flat = () => (document.body.textContent ?? '').replace(/\s+/g, '');
 
 describe('測試環境：S-01 行程列表', () => {
-  it('render 得起來，而且畫面上有「Tripay」', async () => {
+  it('render 得起來，而且標題寫著「旅遊」', async () => {
     render(<TripListPage />, { route: '/trips' });
-    await waitFor(() => expect(screen.getByText('Tripay')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: '旅遊' })).toBeInTheDocument());
   });
 
   it('資料真的畫出來了——不是只剩一個空殼', async () => {
     render(<TripListPage />, { route: '/trips' });
     await waitFor(() => expect(screen.getByText('2026 濟州島四寶團')).toBeInTheDocument());
     const texts = visibleTexts();
-    expect(texts).toContain('Tripay');
+    expect(texts).toContain('旅遊');
     expect(texts.length).toBeGreaterThan(3);   // 目標不存在時不得算通過
   });
 });
@@ -105,18 +105,17 @@ describe('B-2　S-01 首頁', () => {
     expect(creators.length, '建立入口不只一個').toBe(1);
   });
 
-  it('S-01-15：設定入口在標題列右上，而且是頂部列唯一的按鈕', async () => {
+  /* Rozi 2026-12-29：主功能改用左上角選單切換，設定一起收進去（右上角的齒輪拿掉） */
+  it('S-01-15：頂部列只有選單一顆，設定在選單裡、只有這一個入口', async () => {
     const { container } = render(<TripListPage />, { route: '/trips' });
     await waitFor(() => expect(screen.getByText('2026 濟州島四寶團')).toBeInTheDocument());
-
-    const gear = container.querySelector('button[aria-label="設定"]') as HTMLElement;
-    expect(gear, '找不到設定入口').not.toBeNull();
-    /* 第一層「畫面層級的動作」＝ .ic2，不是裸 icon 也不是第二層 */
-    expect(gear.className).toContain('ic2');
-
     const bar = container.querySelector('.topbar') as HTMLElement;
     expect(bar, '找不到頂部列').not.toBeNull();
-    expect([...bar.querySelectorAll('button')].length, '頂部列應該只剩設定那一顆').toBe(1);
+    expect([...bar.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['選單']);
+    expect(bar.querySelector('button')!.className).toContain('ic2');
+    expect(screen.queryByText('設定')).toBeNull();
+    fireEvent.click(bar.querySelector('button')!);
+    expect(screen.getAllByText('設定')).toHaveLength(1);
   });
 
   it('S-01-6：狀態徽章三態都對，而且「已結算」不帶 ✅', async () => {

@@ -60,7 +60,8 @@ export default function MemberLedger(
          逐筆列出來的是 −12,500、小計卻多算 25,000（＝12,500 × 2）。
          **段小計 ＝ 底下逐筆金額的加總**，贊助照它實際的負數算。 */
       return { e, mine: raw,
-               paid: !e.sponsor && e.payer === memberId ? S.calcOf(e).twdTotal : null };
+               /* 「當場就清了」沒有人代墊，資料庫的付款人只是帶第一位，不能寫成他付的 */
+               paid: !e.sponsor && !e.onSpot && e.payer === memberId ? S.calcOf(e).twdTotal : null };
     });
 
   const any = SEGS.some(x => rowsOf(x.key).length);
@@ -97,7 +98,7 @@ export default function MemberLedger(
                       {mine == null
                         ? <span style={{ color: 'var(--out)' }}>還沒算清楚</span>
                         /* 贊助＝收入，與 S-03 同一套語彙：負號＋ --in */
-                        : e.sponsor
+                        : e.sponsor && !S.t.bill
                           /* 先取絕對值再決定符號——贊助的原值本來就是負的，
                              `-mine` 之後再加負號就會印出 `−$ -50,000` */
                           ? <span className="money" style={{ color: 'var(--in)' }}>

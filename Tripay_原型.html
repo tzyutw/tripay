@@ -898,14 +898,14 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
     <div class="ph"><div class="ui" id="scr-s01"></div></div>
     <div class="rig"><div class="t">原型控制（不是產品的一部分）</div>
       <div class="row" id="s01state">
-        <button data-s="list">有行程</button><button data-s="empty">空狀態</button><button data-s="loading">載入中</button>
+        <button data-s="pick">第一次打開</button><button data-s="list">有行程</button><button data-s="empty">空狀態</button><button data-s="loading">載入中</button>
       </div>
       <div class="t" style="margin-top:10px">示範資料的形狀</div>
       <div class="row" id="s01dataset">
         <button data-d="demo">打磨用（有 emoji · 8 筆）</button><button data-d="real">真實形狀（無 emoji · 0 筆）</button><button data-d="places">各種地點（認不認得出目的地）</button>
       </div></div>
   </div>
-  <div><p class="cnt">編號清單 · 15 項（2 項已移除、2 項隱形）</p><div class="idx" id="idx-s01"></div></div>
+  <div><p class="cnt">編號清單 · 首頁、選單與選擇頁</p><div class="idx" id="idx-s01"></div></div>
 </section>
 
 <!-- ══════════ S-02 ══════════ -->
@@ -1007,7 +1007,7 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
     <div class="rig"><div class="t">原型控制</div>
       <div class="row" id="s05rig">
         <button data-p="pending">未結算</button><button data-p="check">檢查層</button>
-        <button data-p="partial">部分付清</button><button data-p="done">全員付清</button>
+        <button data-p="partial">部分付清</button><button data-p="done">全員付清</button><button data-p="doneStale">付清後又改帳</button>
       </div>
       <div class="t" style="margin-top:10px">示範資料（原-12 計算依據用）</div>
       <div class="row" id="s05data">
@@ -1018,7 +1018,7 @@ footer{padding:32px 0 0;margin-top:32px;border-top:1px solid var(--pgrule);
         <button data-ts="planned">結算前</button><button data-ts="settled">已結算</button><button data-ts="archived">已封存</button>
       </div></div>
   </div>
-  <div><p class="cnt">編號清單 · 30 項</p><div class="idx" id="idx-s05"></div></div>
+  <div><p class="cnt">編號清單 · 31 項</p><div class="idx" id="idx-s05"></div></div>
 </section>
 
 
@@ -1500,7 +1500,8 @@ function statusOf(t) {
 }
 const STATUS_LABEL = { planned:'出發前', active:'旅途中', settled:'已結算', archived:'已封存' };
 function dateRange(s, e) {
-  const y = s.slice(0,4);
+  const y = s.slice(0,4), y2 = (e || s).slice(0,4);
+  if (y2 !== y) return `${md(s)} – ${md(e)} · ${y}–${y2}`;
   return e && e !== s ? `${md(s)} – ${md(e)} · ${y}` : `${md(s)} · ${y}（單日）`;
 }
 
@@ -1585,7 +1586,7 @@ function renderS00() {
           ${b('S-00-4', `<div class="s00tag">大家一起出發，帳交給 Tripay。</div>`)}
         </div>
       </div>
-      <div class="s00map">${homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'濟州島',start:'2000-01-01',status:'settled'},{id:'c',name:'沖繩',start:'2000-01-01',status:'settled'}],800,{still:1,padT:380,padB:170,zoom:.8,dx:26})}</div>
+      <div class="s00map">${homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'濟州島',start:'2000-01-01',status:'settled'},{id:'c',name:'沖繩',start:'2000-01-01',status:'settled'}],420,{still:1,padT:56,padB:36,zoom:.8,dx:26})}</div>
       <div class="s00col s00act">
         ${b('S-00-5', `<button id="s00login" class="gbtn" style="width:100%">${GOOGLE_G} 用 Google 繼續</button>`)}
       </div>
@@ -1595,18 +1596,39 @@ function renderS00() {
 /* ═══════════════════════════════════════════════════════════
    S-01 首頁
    ═══════════════════════════════════════════════════════════ */
+/* 選擇頁和選單共用這一份，文字與 src/lib/home.ts 相同 */
+const HOMES = [
+  { id:'trip', name:'旅遊', desc:'一起出去玩，算好誰要給誰多少' },
+  { id:'daily', name:'日常', desc:'吃飯、房租，看這個月付了多少' },
+  { id:'bill', name:'帳單', desc:'家人刷你的副卡，算好每個人要還多少' },
+];
+function homePick() {
+  const pic = {
+    trip: () => homeMap([{id:'a',name:'東京',start:'2000-01-01',status:'settled'},{id:'b',name:'沖繩',start:'2000-01-01',status:'settled'}],150,{still:1,padT:36,padB:28}),
+    daily: () => `<svg viewBox="55 24 290 82" aria-hidden="true"><path class="way" d="M-400 76H800"/>${[[85,'🍜','吃飯'],[162,'🛒','採買'],[238,'🏠','房租'],[315,'🚇','交通']].map(([x,e,t],i) =>
+      `<g text-anchor="middle"><circle class="${i===3?'nowdot':'homedot'}" cx="${x}" cy="76" r="${i===3?7:5}"/><text x="${x}" y="54" font-size="27">${e}</text><text class="pictxt" x="${x}" y="99" font-size="13">${t}</text></g>`).join('')}</svg>`,
+    bill: () => `<svg viewBox="58 11 276 90" aria-hidden="true"><path class="way" d="M150 56C205 56 205 32 262 32M150 56C205 56 205 80 262 80"/><rect class="cardbox" x="66" y="29" width="84" height="54" rx="8"/><path class="cardline" d="M66 44H150"/><text class="pictxt" x="78" y="70" font-size="13">你的卡</text>${[[32,'🐱','小美'],[80,'🐻','阿哲']].map(([y,e,n]) =>
+      `<circle class="cardbox" cx="276" cy="${y}" r="15"/><text x="276" y="${y+6}" font-size="17" text-anchor="middle">${e}</text><text class="pictxt" x="299" y="${y+5}" font-size="13">${n}</text>`).join('')}</svg>` };
+  return b('S-01-19', `<div class="homepick"><div class="pkhd"><p class="brand">Tripay</p><h1>你想先記什麼？</h1><p class="hint">這頁只會出現一次，之後按左上角的選單就能換。</p></div>
+    ${HOMES.map(h => `<button class="door" data-s01tab="${h.id}"><span class="pic ${h.id}">${pic[h.id]()}</span>
+      <span class="cap"><span class="mid"><span class="t">${h.name}</span><span class="s">${h.desc}</span></span>${ic('next',16)}</span></button>`).join('')}</div>`);
+}
+function homeMenu(now) {
+  return b('S-01-20', `<div class="homemenu"><div class="scrim" data-s01menu=""></div><div class="drawer" role="dialog" aria-label="選單">
+    <div class="dhd"><span>Tripay</span><button class="ic2" aria-label="關閉" data-s01menu="">${ic('close',20)}</button></div>
+    ${HOMES.map(h => `<button class="ditem${h.id===now?' on':''}" data-s01tab="${h.id}"><span class="t">${h.name}</span><span class="s">${h.desc}</span></button>`).join('')}
+    <div class="dline"></div>${b('S-01-15', `<button class="ditem one" data-go="s07">${ic('settings',20)}<span class="t">設定</span></button>`)}</div></div>`);
+}
 function renderS01() {
-  const head = `${b('S-01-1', `<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 14px 11px;border-bottom:1px solid var(--ln)">
-      <span style="font-size:var(--fs-title);font-weight:700;letter-spacing:-.02em;color:var(--wi)">Tripay</span>
-      <span style="display:flex;align-items:center;gap:8px">
-        ${b('S-01-15', `<button class="ic2" aria-label="設定">${ic('settings',20)}</button>`)}
-      </span>
-    </div>`)}`;
-
-  /* Phase 2 A（D7）：頂部分段「旅遊｜帳單」，與 S-03「消費｜結算」同一個 .seg 元件。 */
-  const seg = b('S-01-16', `<div class="fld homeseg"><div class="seg">
-    <button class="${store.s01Tab!=='bill'?'on':''}" data-s01tab="trip">旅遊</button>
-    <button class="${store.s01Tab==='bill'?'on':''}" data-s01tab="bill">帳單</button></div></div>`);
+  /* Rozi 2026-12-29：「第一次進來有主選頁，但之後做成漢堡選單切換」。
+     標題寫現在在哪一個；設定收進選單，右上角不再放齒輪。 */
+  document.querySelectorAll('#s01state button').forEach(x => x.classList.toggle('on', x.dataset.s === store.s01));
+  if (store.s01 === 'pick') { $('#scr-s01').innerHTML = homePick() + `<div id="s01sheet"></div>`; return; }
+  const now = store.s01Tab === 'bill' ? 'bill' : 'trip';
+  const head = (store.s01Menu ? homeMenu(now) : '') + b('S-01-1', `<div class="homebar">
+      ${b('S-01-18', `<button class="ic2" aria-label="選單" data-s01menu="1">${ic('menu',20)}</button>`)}
+      <span class="where">${HOMES.find(h => h.id === now).name}</span></div>`);
+  const seg = '';
   if (store.s01Tab === 'bill' && typeof billListHTML === 'function') {
     $('#scr-s01').innerHTML = head + seg + billListHTML('S-01-17', true) + `<div id="s01sheet"></div>`;
     document.querySelectorAll('#s01state button').forEach(x => x.classList.toggle('on', x.dataset.s === store.s01));
@@ -1964,7 +1986,7 @@ const INDEX = {
     ['S-00-7','G-01 登入後跳轉','inv','無行程時自動開 S-02。看不見的行為，無區塊'],
   ],
   s01: [
-    ['S-01-1','標題列','st','Tripay 字標，不吸頂'],
+    ['S-01-1','標題列','st','<b>改（Rozi 2026-12-29）</b>：左邊選單、旁邊寫現在在旅遊、日常還是帳單。字標移進選單'],
     ['S-01-2','頂部列的建立入口','del','<b>移除（Rozi 2026-09-10）</b>：「如果幽靈卡都有辦法做點選的話，那為什麼要增加右上的新增行程？」同一個動作只留一個入口（全站 UX 檢查第 6 條），改由 S-01-8 的幽靈卡承擔。編號保留、不回收'],
     ['S-01-3','載入中','st','置中轉圈（用右側原型控制切換）'],
     ['S-01-4','空狀態','op','「還沒有行程」＋<b>已補上 CTA</b>（讀碼發現 #11）'],
@@ -1978,7 +2000,7 @@ const INDEX = {
     ['S-01-12','列表過濾','inv','只顯示 kind=trip，帳單週期不混進來'],
     ['S-01-13','成員識別的適用範圍','inv','僅首頁不顯示成員；其他頁照常'],
     ['S-01-14','行程 emoji 全站退場','inv','卡片右上角 emoji 已拿掉，欄位保留'],
-    ['S-01-15','設定入口','op','<b>新（#28-6c）</b>：從 S-03 行程頁移過來。那是 <b>App 設定</b>（登入帳號、我的資料），不是這趟行程的設定，掛在行程頁是層級錯位。放標題列右上、「新增行程」之後——設定的使用頻率比新增行程低'],
+    ['S-01-15','設定入口','op','<b>改（Rozi 2026-12-29）</b>：收進左上角選單，右上角的齒輪拿掉。<br><b>新（#28-6c）</b>：從 S-03 行程頁移過來。那是 <b>App 設定</b>（登入帳號、我的資料），不是這趟行程的設定，掛在行程頁是層級錯位。放標題列右上、「新增行程」之後——設定的使用頻率比新增行程低'],
   ],
   s02: [
     ['S-02-1','遮罩','st','黑 45%，點擊關閉'],
@@ -2897,6 +2919,7 @@ store.p2 = JSON.parse(JSON.stringify(P2_SEED));
 store.statements = [];
 store.p2Drafts = {};
 store.s01Tab = 'trip';
+store.s01Menu = false;
 const personOf = id => store.p2.people.find(x => x.id === id);
 const cardOf = id => store.p2.cards.find(x => x.id === id);
 const primaryOf = c => (c && c.parentId) ? cardOf(c.parentId) : c;
@@ -3263,6 +3286,8 @@ function s03MoreSheet(st) {
   const rule = `<div class="mrule"></div>`;
   let body = '';
   if (st !== 'archived') body += item('S-03-3', 'edit', '編輯行程');
+  /* 結算後才想到漏記一筆：已結算的底部沒有「記一筆」，從這裡補 */
+  if (st === 'settled') body += item('S-03-38', 'add', '補記一筆');
   body += item('S-03-5', 'share', '分享') + rule + item('S-03-4', 'copy', '複製成新的一趟') + rule;
   if (st === 'settled') body += item(null, 'archive', '封存行程');
   body += item('S-03-25', 'del', '刪除行程', true);
@@ -3420,7 +3445,8 @@ const pm4 = !cm && placeOf(t);
       <span class="v tnum" id="e-dateval">${md(g.date)}（${'日一二三四五六'[new Date(g.date).getDay()]}）</span>
       ${ic('calendar',16)}
       <input type="date" id="e-date" value="${g.date}"></div></div>`);
-  h += pm4 ? `<div class="formmap">${tripMap(t, 84, { cx:286, cy:44, zoom:2.1, pb:4, avoid:[[0,0,220,84]] })}${date4}</div>` : date4;
+  /* 日期自己一列，不疊在地圖上（Rozi 2026-12-25） */
+  h += date4 + (pm4 ? `<div class="formmap">${tripMap(t, 72, { cx:286, cy:34, zoom:2.1, pb:4 })}</div>` : '');
   if (!cm) h += dayPick(t, g.date);
 
   h += b('S-04-2', `<div class="fld"><div class="fieldrow">
@@ -3508,7 +3534,7 @@ function paintS04() {
     note.innerHTML = c.needRateLink
       ? b('S-04-38', `<div class="note warn">${ic('warn',14)} ${MSG_NO_RATE}
           <a href="#s02b" class="ratelink">去設定 ${ic('next',13)}</a></div>`)
-      : c.twdPending
+      : c.twdPending && Number.isFinite(parseFloat(g.forAmt))   // 兩欄都還沒填：還沒記，不說「先記著了」
         ? `<div class="note warn">${ic('warn',14)} ${MSG_TWD_PENDING}</div>`
         /* 教學句已經常駐在標題右側，這裡不再重複——同一句寫兩份遲早會走鐘 */
         : '';
@@ -3793,8 +3819,8 @@ function renderS05() {
       + b('S-05-15', `<div class="btnrow"><span class="btn qt">重新計算</span><span class="btn">${bill ? '封存帳單' : '封存行程'}</span></div>`);
   } else {
     const pm5 = placeOf(t);
-    h = nav + (pm5 ? b('S-05-16', `<div class="donemap">${tripMap(t, 170, { cx:262, cy:104, zoom:1.4, pb:8, avoid:[[0,0,180,90]] })}
-      <div class="plate"><p style="font-size:var(--fs-title);font-weight:700">帳算清楚了</p><p>下次去哪？</p></div></div>`) : b('S-05-16', `<div class="empty" style="padding:30px 22px">
+    h = nav + (pm5 ? b('S-05-16', `<div class="donemap"><div class="plate"><p style="font-size:var(--fs-title);font-weight:700">帳算清楚了</p><p>下次去哪？</p></div>
+      ${tripMap(t, 140, { cx:262, cy:72, zoom:1.4, pb:8 })}</div>`) : b('S-05-16', `<div class="empty" style="padding:30px 22px">
       <svg class="anim fold" viewBox="0 -6 102 82" style="width:86px;height:69px" aria-label="一疊帳摺起來寄出去">
         <g class="sheetline">
           <path d="M14 10 h54 l18 18 v40 h-72 z" fill="#fff" stroke="var(--wi)" stroke-width="1.6" stroke-linejoin="round"/>
@@ -3814,6 +3840,9 @@ function renderS05() {
             <div style="font-size:var(--fs-sub);color:var(--gr);margin-top:2px">${l}</div></div>`).join('')}
       </div></div>`)
       + b('S-05-18', `<div class="fld"><span class="lbl">誰付給誰</span>${(tx.length ? `<div style="margin:0 -14px;width:calc(100% + 28px);max-width:none">${flow(t, tx, { paid: () => true })}</div>` : '') || '<div class="empty"><p>沒有人欠誰。</p></div>'}</div>`)
+      /* 付清之後又改了帳：上面仍是當時付過的金額，提示數字變了，按「重新計算」才會算出還差多少 */
+      + (store.s05 === 'doneStale' ? b('S-05-32', `<div class="fld"><p class="note warn">${ic('warn',14)} 這次結算之後帳有變動，數字跟現在的帳不一樣了</p></div>
+        <div class="btnrow"><span class="btn qt">重新計算</span></div>`) : '')
       + b('S-05-29', `<div class="fld"><button class="btn">把結果傳給大家</button>
         <p class="hint" style="text-align:center">任何人免登入可看</p></div>`)
       + b('S-05-19', `<div class="btnrow">${bill ? '' : `<span class="btn qt">${ic('add',16)} 建立新行程</span>`}<span class="btn qt">${bill ? '封存帳單' : '封存行程'}</span></div>`);
@@ -3991,6 +4020,7 @@ Object.assign(INDEX, {
     ['S-05-17','G-08 回顧卡','st','天數／筆數／最大手筆。<b>改（#27-4b）</b>：第三欄的錢字符號原本被搬到標籤尾巴（「50,000」配「最大手筆 $」），改回數字帶符號、標籤純文字，三欄結構才一致'],
     ['S-05-18','誰付給誰','st',''],
     ['S-05-19','建立新行程／封存','st',''],
+    ['S-05-32','付清後又改帳','op','全部付清之後又改了帳才出現：提示帳有變動，附「重新計算」。上面的金額仍是當時付過的；帳沒變就不出現。旅伴只看得到提示'],
     ['S-05-20','狀態判定','inv','四態由 trip status 與 items 推導'],
     ['S-05-21','錯誤處理','inv','四種 toast'],
     ['S-05-22','導覽列','inv',''],
@@ -4240,6 +4270,7 @@ render();
    ═══════════════════════════════════════════════════════════ */
 store.s03bView = 'share';
 store.s07dlg = false;
+store.s07rep = false;
 
 /* ── S-02c 成員識別（行為在批一，這裡並排各狀態）── */
 function renderS02c() {
@@ -4390,11 +4421,19 @@ function renderS07() {
      依 CLAUDE.md 版位層級第 1 條「依賴優先」排：通訊錄 → 卡片管理 → 帳單。 */
   const go = (id, scr, txt) => b(id, `<button class="rowb" data-go="${scr}"><span style="flex:1;font-size:var(--fs-body);font-weight:600">${txt}</span>${ic('next',16)}</button>`);
   h += `<div class="gap" style="margin:16px 14px 0">${go('S-07-9','s08','通訊錄')}${go('S-07-10','s09','卡片管理')}${go('S-07-11','s10','帳單')}</div>`;
-  h += b('S-07-6', `<div style="margin:16px 14px 0"><button class="btn qt" id="s07logout2" style="color:var(--md)">登出</button></div>`);
+  /* S-07-12 家人看到的。管理者（Rozi）自己這裡沒有這一顆，登出下面改成「後台（只有你看得到）」，有要處理的會有紅點 */
+  h += b('S-07-12', `<div style="margin:16px 14px 0"><button class="btn gh" id="s07rep">回報問題</button></div>`);
+  h += b('S-07-6', `<div style="margin:10px 14px 0"><button class="btn qt" id="s07logout2" style="color:var(--md)">登出</button></div>`);
   h += b('S-07-7', `<div style="padding:14px;text-align:center;font-size:var(--fs-sub);color:var(--gr)">Tripay · 每一趟，都記得</div>`);
   if (store.s07dlg) h += b('S-07-8', `<div class="scrim" style="padding:20px 0"><div class="dlg">
       <p style="margin:0 0 14px;font-size:var(--fs-strong);font-weight:700;text-align:center">確定要登出嗎？</p>
       <div style="display:flex;gap:8px"><button class="btn qt" id="s07no">取消</button><button class="btn gh">登出</button></div>
+    </div></div>`);
+  if (store.s07rep) h += b('S-07-13', `<div class="scrim" style="padding:20px 0 0"><div class="sheet" role="dialog" aria-label="回報問題">
+      <div class="shd" style="padding-top:14px"><h3>回報問題</h3><button class="ic2" id="s07repx" aria-label="關閉">${ic('close',20)}</button></div>
+      <div style="padding:0 14px 16px"><textarea id="s07text" maxlength="500" aria-label="發生什麼事" placeholder="發生什麼事？" style="display:block;width:100%;min-height:104px;padding:10px 14px;border:1.5px solid var(--fl);border-radius:var(--r-base);font:inherit;font-size:16px;background:#fff"></textarea>
+      <p class="hint" style="margin:10px 0 12px">Rozi 會看到這段話，還有你剛才停在哪一頁：設定。</p>
+      <button class="btn" id="s07send">送出</button></div>
     </div></div>`);
   $('#scr-s07').innerHTML = h;
 }
@@ -4475,6 +4514,8 @@ document.addEventListener('click', ev => {
   if (o) { store.s03bView = o.dataset.o; store.delText=''; renderS03b(); return; }
   if (t.closest('#s06stat')) { store.s06StatOpen = !store.s06StatOpen; renderS06(); return; }
   if (t.closest('#s07logout') || t.closest('#s07logout2')) { store.s07dlg = true; renderS07(); return; }
+  if (t.closest('#s07rep')) { store.s07rep = true; renderS07(); return; }
+  if (t.closest('#s07repx') || t.closest('#s07send')) { store.s07rep = false; renderS07(); return; }
   if (t.closest('#s07no')) { store.s07dlg = false; renderS07(); return; }
 });
 document.addEventListener('input', ev => {
@@ -4749,15 +4790,21 @@ Object.assign(INDEX, {
     ['S-10-13','記一筆','op','<b>新</b>：底部主鈕，開帳單模式的 S-04（預設第一張主卡、今天）'],
   ],
 });
-INDEX.s01.push(['S-01-16','旅遊｜帳單','op','<b>新（D7）</b>：與 S-03「消費｜結算」同一個 <code>.seg</code> 元件。放在標題列正下方——它切換的是整頁內容']);
+INDEX.s01.push(['S-01-16','旅遊｜帳單','del','<b>移除（Rozi 2026-12-29）</b>：改用左上角選單切換（S-01-18）。<br><b>新（D7）</b>：與 S-03「消費｜結算」同一個 <code>.seg</code> 元件。放在標題列正下方——它切換的是整頁內容']);
+INDEX.s01.push(['S-01-18','選單鈕','op','<b>新（Rozi 2026-12-29）</b>：「第一次進來有主選頁，但之後做成漢堡選單切換」']);
+INDEX.s01.push(['S-01-19','主功能選擇頁','op','<b>新（Rozi 2026-12-29）</b>：第一次打開才出現；選過之後，打開直接回到上次用的那一個。從邀請連結進來的人不出現']);
+INDEX.s01.push(['S-01-20','選單','op','<b>新（Rozi 2026-12-29）</b>：旅遊、日常、帳單，標出現在這一個；下面是設定。點旁邊、✕ 都能關']);
 INDEX.s01.push(['S-01-17','帳單分段的內容','op','<b>新</b>：與 S-10 同一份（<code>billListHTML()</code>），但<b>不顯示金額</b>——決策 22 首頁不顯示任何金額，D7 沒有推翻它。只列月份、起訖、筆數；金額與誰要還多少點進去看，或從設定 → 帳單（S-10）看']);
 INDEX.s03.push(['S-03-36','帳單頂列','op','<b>新（Phase 2 A）</b>：帳單不套旅遊封面色調，改用純色 <code>.bar</code>＋<code>.ic2</code>。標題「9 月帳單」；右上直接是分享（帳單沒有「編輯行程／複製成新的一趟」）']);
+INDEX.s03.push(['S-03-38','補記一筆','op','<b>新</b>：只有已結算時出現在 ⋯ 裡，開 S-04。存了之後結算頁提示要重新計算。旅伴看不到']);
 INDEX.s03.push(['S-03-37','哪張卡 · 哪幾天','st','<b>新</b>：主卡識別＋起訖日。日期分組在帳單裡只寫日期與星期，不寫「第 N 天」']);
 INDEX.s04.push(['S-04-40','哪張卡？','op','<b>新（D1）</b>：只在帳單裡出現，<b>旅遊行程的記一筆沒有這一列</b>。取代「怎麼付的？」的位置（同一件事：用什麼付的），排在分帳方式之前——選了卡才知道預設算誰。選了卡：誰付的固定是主卡人（「誰付的？」整列不畫）、預設只算持卡人（D2）']);
 INDEX.s04.push(['S-04-41','記在 N 月帳單','st','<b>新（D5）</b>：依日期與主卡結帳日即時算出這筆會記在哪個月；存檔提示也會說「已存，記在 9 月帳單。」']);
 INDEX.s07.push(['S-07-9','通訊錄','op','<b>新（D7）</b>：→ S-08']);
 INDEX.s07.push(['S-07-10','卡片管理','op','<b>新（D7）</b>：→ S-09']);
 INDEX.s07.push(['S-07-11','帳單','op','<b>新（D7）</b>：→ S-10。三列排在帳號卡之後、登出之前；依「依賴優先」排成通訊錄 → 卡片管理 → 帳單']);
+INDEX.s07.push(['S-07-12','回報問題','op','<b>新（2026-12-25）</b>：家人看得到。管理者看不到這一顆，登出下面是「後台（只有你看得到）」，有要處理的多一個紅點']);
+INDEX.s07.push(['S-07-13','回報問題的視窗','op','<b>新（2026-12-25）</b>：寫一句話就能送出；沒寫會提醒「寫一句發生什麼事」']);
 
 DEV_SCREENS.push(['s08','通訊錄'], ['s09','卡片管理'], ['s10','帳單']);
 Object.assign(DEV_BACK, { s08: 's07', s09: 's07', s10: 's07' });
@@ -4768,7 +4815,11 @@ renderBatch2 = function () { _renderBatch3(); renderP2(); };
 document.addEventListener('click', ev => {
   const t = ev.target, hit = a => t.closest('[' + a + ']');
   const gt = hit('data-go'); if (gt) { go(gt.dataset.go); return; }
-  const st1 = hit('data-s01tab'); if (st1) { store.s01Tab = st1.dataset.s01tab; renderS01(); return; }
+  const st1 = hit('data-s01tab'); if (st1) {
+    /* 日常有自己的一份原型，這裡點了只提示 */
+    if (st1.dataset.s01tab === 'daily') { store.s01Menu = false; renderS01(); toast('#s01sheet', '日常在另一份原型'); return; }
+    store.s01Tab = st1.dataset.s01tab; store.s01Menu = false; if (store.s01 === 'pick') store.s01 = 'list'; renderS01(); return; }
+  const sm = hit('data-s01menu'); if (sm) { store.s01Menu = !!sm.dataset.s01menu; renderS01(); return; }
   const os = hit('data-openst');
   if (os) {
     store.s03Trip = os.dataset.openst; store.s03Tab = 'exp'; store.s03OnlyShared = false;
@@ -5122,8 +5173,47 @@ html.dev,html.dev body{background:#fff!important}
 .ui .lbl{color:var(--md)}
 .ui .btn,.ui .btnrow .btn{min-height:46px}
 /* 首頁 */
-.ui .homeseg{padding:0 14px!important}
-.ui .homeseg .seg{border-bottom:0}
+/* ── 首頁頂部列與選單 ── */
+.ui .homebar{ display: flex; align-items: center; gap: 4px; padding: 16px 14px 6px 4px }
+.ui .homebar .where{ margin: 0; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
+.ui .homemenu{ position: absolute; inset: 0; z-index: 70; overflow: hidden }
+.ui .drawer{ position: absolute; z-index: 71; left: 0; top: 0; bottom: 0; width: min(304px, 84%); box-sizing: border-box; background: #fff; outline: none;
+  padding: calc(12px + 0px) 10px calc(12px + 0px); display: flex; flex-direction: column; gap: 4px; overflow-y: auto; animation: menu-in .22s ease-out }
+@keyframes menu-in { from { transform: translateX(-100%) } }
+.ui .dhd{ display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px 14px; flex: none; font-size: var(--fs-title); font-weight: 500; color: var(--wi) }
+.ui .ditem{ flex: none; display: block; width: 100%; min-height: 48px; padding: 11px 14px; border-radius: var(--r-base); text-align: left }
+.ui .ditem .t{ display: block; font-size: var(--fs-strong); font-weight: 500; line-height: 24px; color: var(--ink) }
+.ui .ditem .s{ display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-sub); line-height: 19px; color: var(--gr) }
+.ui .ditem.on{ background: var(--btn) }
+.ui .ditem.on .t,.ui .ditem.on .s{ color: var(--btnfg) }
+.ui .ditem.one{ display: flex; align-items: center; gap: 10px; color: var(--md) }
+.ui .dline{ flex: none; height: 1px; margin: 8px 14px; background: var(--ln) }
+/* ── 主功能選擇頁 ── */
+.ui .homepick{ min-height: 760px; box-sizing: border-box; background: #fff; display: flex; flex-direction: column; gap: 12px; padding: calc(16px + 0px) 14px calc(16px + 0px) }
+.ui .pkhd{ flex: none }
+.ui .pkhd .brand{ font-size: var(--fs-title); font-weight: 500; line-height: 40px; color: var(--wi) }
+.ui .pkhd h1{ margin: 6px 0 2px; font-size: 26px; font-weight: 500; line-height: 34px; color: var(--ink) }
+.ui .pkhd .hint{ margin: 0 0 4px; line-height: 20px }
+.ui .door{ flex: 1 0 auto; max-height: 260px; display: flex; flex-direction: column; padding: 0; text-align: left; background: #fff; border: 1px solid var(--fl); border-radius: 14px; overflow: hidden }
+.ui .door:active{ background: var(--btn) }
+.ui .pic{ position: relative; display: block; flex: 1 1 76px; min-height: 76px; overflow: hidden; background: var(--sea) }
+.ui .pic.daily{ background: #EAF8F2 }
+.ui .pic.bill{ background: var(--pl) }
+.ui .pic > svg,.ui .pic .homemap{ position: absolute; inset: 0 }
+.ui .pic > svg{ width: 100%; height: 100%; overflow: visible }
+.ui .pic .mapsvg{ -webkit-mask-image: none; mask-image: none }
+.ui .pictxt{ fill: var(--ink) }
+.ui .nowdot{ fill: var(--now); stroke: var(--halo); stroke-width: 8 }
+.ui .cardbox{ fill: #fff; stroke: var(--line); stroke-width: 1.75 }
+.ui .cardline{ stroke: var(--line); stroke-width: 5 }
+.ui .cap{ flex: none; display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 18px 11px; color: var(--md) }
+.ui .cap .mid{ flex: 1; min-width: 0 }
+.ui .cap .t{ display: block; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
+.ui .cap .s{ display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 21px; color: var(--gr) }
+@media (prefers-reduced-motion: reduce) { .ui .drawer { animation: none } }.ui .homemenu .scrim{position:absolute;inset:0;padding:0}
+.ui .pic .way{fill:none;stroke:var(--line);stroke-width:1.75}.ui .pic .homedot{fill:#fff;stroke:var(--line);stroke-width:2.5}.ui .pic.trip{min-height:112px}html.lite .ui .pic .homemap .mapsvg{-webkit-mask-image:none;mask-image:none}
+#scr-s01{position:relative;min-height:560px}
+#scr-s01 .b:has(>.homemenu){position:static}
 .ui .tcard{margin:0;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--ln);padding:0;background:none}
 .ui .tcard .img{height:auto;padding:14px 14px 10px;border-radius:0;background:none!important;overflow:visible}
 .ui .tcard .stamp{border:0;padding:0;letter-spacing:0;color:var(--w)!important;font-size:var(--fs-sub)}
@@ -5165,11 +5255,7 @@ html.dev,html.dev body{background:#fff!important}
 .ui .exprow .s .avatar{border:0}
 /* 記一筆 */
 .ui .formmap{position:relative;overflow:hidden;background:var(--sea)}
-.ui .formmap .mapsvg{height:84px}
-.ui .formmap>.b{position:absolute;left:14px;top:14px}.ui .formmap .fld{padding:0}
-.ui .formmap .fieldrow.datefield{background:#fff;border:0;border-radius:var(--r-base);padding:0 12px;height:var(--h-field);box-shadow:none}
-.ui .formmap .fieldrow.datefield>.lbl{width:auto}
-.ui .formmap .fieldrow.datefield>.v{flex:none}
+.ui .formmap .mapsvg{height:72px}
 .ui .fieldrow.datefield>input[type=date]{height:100%}
 .ui .daypick{background:var(--tint);overflow-x:auto;scrollbar-width:none;margin-bottom:14px}
 .ui .daypick::-webkit-scrollbar{display:none}
@@ -5210,9 +5296,9 @@ html.dev,html.dev body{background:#fff!important}
 .ui .fnode .avatar.letter{font-size:18px;border:0}
 .ui .fnode .trunc{max-width:100%}
 .ui .flow .avatar{background-color:#fff}
-.ui .donemap{position:relative;height:170px;overflow:hidden}
-.ui .donemap .mapsvg{height:170px}
-.ui .donemap .plate{position:absolute;left:14px;top:16px}
+.ui .donemap{position:relative;overflow:hidden}
+.ui .donemap .mapsvg{height:140px}
+.ui .donemap .plate{display:block;width:fit-content;margin:16px 0 0;box-shadow:none!important}
 .ui .donemap .plate p{margin:0}.ui .donemap .plate p+p{font-size:var(--fs-sub);color:var(--gr)}
 .ui #s03settlepane .donemap{height:auto;padding:16px 0 0}.ui #s03settlepane .donemap .mapsvg{display:none}.ui #s03settlepane .donemap .plate{position:static;padding:7px 14px 9px}
 .ui .progbox{background:none!important;border:0!important;padding:0!important}
@@ -5223,19 +5309,18 @@ html.dev,html.dev body{background:#fff!important}
 /* 登入 */
 .ui .s00wrap{background:var(--sea)!important;padding:0!important;align-items:stretch}
 .ui .s00brand{padding:72px 26px 0}
-.ui .s00wrap{position:relative}.ui .s00map{flex:1;min-height:146px}.ui .s00brand,.ui .s00act{position:relative;z-index:1}
+.ui .s00wrap{position:relative}.ui .s00map{flex:1;min-height:146px;position:relative;overflow:hidden}.ui .s00brand,.ui .s00act{position:relative;z-index:1}
 .ui .s00map .homemap{position:absolute;inset:0;aspect-ratio:auto!important}
 .ui .s00wrap .s00col{width:min(280px,100%)}
-.ui .s00act{padding:0 0 calc(34px + var(--sab));align-self:center}
+.ui .s00act{padding:12px 0 calc(34px + var(--sab));align-self:center}
 .ui .s00tag{margin-top:18px;color:var(--md)!important}
 .ui .s00brand .b:nth-child(2)>div[style]{color:var(--md)!important}
 @media(prefers-reduced-motion:no-preference){.ui .flow path{transition:stroke-dasharray .3s}}
 .ui .rowb[data-payrow]{padding:10px 0!important}
-.ui .formmap .fieldrow.datefield>svg{position:static}
 .ui .mrule{width:calc(100% + 28px)}
 .ui .exprow:not(.rt-row){border:0;border-bottom:1px solid var(--ln);border-radius:0;background:none;padding:12px 0;margin:0 14px}
 .ui .exprow.pend:not(.rt-row){box-shadow:inset 2px 0 var(--out);padding-left:10px}
-.ui .plate,.ui .formmap .fieldrow.datefield{box-shadow:0 0 0 1px var(--pl)!important}
+.ui .plate{box-shadow:0 0 0 1px var(--pl)!important}
 .ui .hero.mapped .ic2{background:rgba(255,255,255,.9);box-shadow:0 0 0 1px var(--pl)}
 .ui .hero .stamp{box-shadow:0 0 0 1px var(--pl)}
 .ui .mrule{max-width:none}
@@ -5250,7 +5335,6 @@ html.dev,html.dev body{background:#fff!important}
 .ui .plate .tt{font-size:17px!important;line-height:1.35}
 .ui .hero.mapped .pv-strip,.ui .hero.plain .pv-strip{padding:11px 14px 5px}
 .ui .hero .pv-strip .lb{margin-top:3px;line-height:16px}
-.ui .formmap>.b{top:20px}
 .ui .dprow button{height:54px}.ui .dprow i{margin:12px 0 7px}.ui .dprow button.on i{margin:9px 0 4px}.ui .dprow button::before{top:17px}
 .ui .statcard .tot{padding:10px 14px 0}
 .ui .statcard .tot b{font-size:30px}
@@ -5333,10 +5417,10 @@ html.lite .ui .homemap,html.lite .ui .herowrap,html.lite .ui .hero,html.lite .ui
 html.lite .ui .mapsvg{background:var(--sea)}
 html.lite .ui .homemap .mapsvg{-webkit-mask-image:linear-gradient(#000 91%,transparent);mask-image:linear-gradient(#000 91%,transparent)}
 html.lite .ui .hero.mapped .mapsvg,html.lite .ui .placemap .mapsvg,html.lite .ui .formmap .mapsvg{-webkit-mask-image:linear-gradient(#000 84%,transparent);mask-image:linear-gradient(#000 84%,transparent)}
-html.lite .ui .s00map .mapsvg{-webkit-mask-image:linear-gradient(transparent,#000 24%);mask-image:linear-gradient(transparent,#000 24%)}
+html.lite .ui .s00map .mapsvg{-webkit-mask-image:linear-gradient(transparent,#000 24%,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(transparent,#000 24%,#000 calc(100% - 24px),transparent)}
 html.lite .ui .mapsvg path[stroke="var(--w)"],html.lite .ui .flow path{stroke:var(--line);stroke-width:1.75}
 html.lite .ui .mapsvg circle[stroke]{stroke:var(--line);stroke-width:2.5}
-html.lite .ui .plate,html.lite .ui .formmap .fieldrow.datefield,html.lite .ui .hero.mapped .ic2,html.lite .ui .hero .stamp{box-shadow:0 2px 10px rgba(40,90,110,.08)!important}
+html.lite .ui .plate,html.lite .ui .hero.mapped .ic2,html.lite .ui .hero .stamp{box-shadow:0 2px 10px rgba(40,90,110,.08)!important}
 /* 路線：細、淡，只有今天是飽和色 */
 html.lite .ui .pv-strip s{background:var(--line);height:1.5px}
 html.lite .ui .pv-strip s.todo{background:none;height:0;border-top:1.5px dotted var(--line)}

@@ -3,17 +3,20 @@ import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
+import { linkTo } from '@/lib/deepLink';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { getCurrencySymbol } from '@/lib/currencies';
 import TripCover from '@/components/map/TripCover';
-import { money } from '@/lib/format';
+import { gap, money } from '@/lib/format';
 import { tripSummary, tripRate } from '@/lib/summary';
 import { settleText } from '@/lib/settleText';
 import type { FrozenItem } from '@/lib/settlementView';
 import { useToast } from '@/contexts/ToastContext';
-import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_DELETE_FAIL,
+import { MSG_SETTLED_STALE, MSG_ARCHIVED_TAP, MSG_ARCHIVED_TAP_BILL, MSG_DELETE_FAIL,
          MSG_READ_FAIL_EXP_T, guardedWrite,
-         isDeviceOffline, MSG_SAVE_OFFLINE } from '@/lib/messages';
+         isDeviceOffline, isOffline, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgArchivedMate, msgRateByOwner, msgSettledMate } from '@/lib/messages';
+import { billsBack } from '@/lib/cards';
+import StatementHeader from '@/pages/cards/StatementHeader';
 import ReadError from '@/components/shared/ReadError';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import type { TripWithMembers, ExpenseWithSplits } from '@/types/database';
@@ -23,6 +26,8 @@ import SettlementPage from '@/pages/SettlementPage';
 import { Icon } from '@/components/Icon';
 import Seg from '@/components/shared/Seg';
 import MoreSheet from '@/components/shared/MoreSheet';
+import Dialog from '@/components/shared/Dialog';
+import { freshWhen, leaveTrip, useRole } from '@/lib/together';
 import NotFound from '@/components/shared/NotFound';
 import ExpenseGroups from '@/components/shared/ExpenseGroups';
 import MemberLedger from '@/components/shared/MemberLedger';
@@ -59,9 +64,9 @@ function ShareSheet({
     staleTime: 30_000,
   });
 
-  // BASE_URL 在 production 是 '/tripay/'、dev 是 '/'（結尾一定有斜線）。
+  // linkTo 會帶上 BASE_URL（production 是 '/tripay/'、dev 是 '/'）。
   // 原本漏掉它，複製出去的連結變成 tzyutw.github.io/share/… 少了 /tripay，開起來是空白頁。
-  const shareUrl = `${window.location.origin}${import.meta.env.BASE_URL}share/${trip.share_token}`;
+  const shareUrl = linkTo(`share/${trip.share_token}`);
 
   function copySummary() {
     /* 已結算卻拿不到那次結算，跟還沒讀到一樣：寧可不給，也不給錯的金額 */
@@ -137,6 +142,7 @@ export default function ExpenseListPage() {
   const [currencyMode,    setCurrencyMode]    = useState<'TWD' | 'FOR'>(
     () => (new URLSearchParams(window.location.search).get('view') === 'foreign' ? 'FOR' : 'TWD'));
   const [deleteConfirm,   setDeleteConfirm]   = useState('');
+  const [leaving,         setLeaving]         = useState(false);
   /* S-03-33 分段控制：切換檢視不是動作。「結算」分頁的內容就是 S-05 整頁 */
   const [tab,             setTab]             = useState<'exp' | 'settle'>('exp');
   const [statOpen,        setStatOpen]        = useState(false);   // #17-2 每人分擔預設收合
@@ -163,13 +169,17 @@ export default function ExpenseListPage() {
   });
   /* 摘要行點進去的那一頁：被收起來的那幾筆 */
   const selfView = sp.get('self') === '1';
-  const formOpen      = newOpen || Boolean(qExpense);
+  /* 從「⋯」補記：那是另一個 route，state 帶不過來，跟編輯一樣走 query */
+  const adding = sp.get('add') === '1';
+  const formOpen      = newOpen || adding || Boolean(qExpense);
   const editExpenseId = qExpense ?? undefined;
   const setUnsettledView = (v: string | null) => setSp(v ? { unsettled: v } : {}, { replace: true });
   const openMember = (id: string) => setSp({ member: id }, { replace: true });
   const { toast: showToast } = useToast();
 
   // ── Queries ──────────────────────────────────────────────────────────────────
+  /* 有旅伴一起記的行程，切回來就重讀 */
+  const role = useRole(qc.getQueryData<TripWithMembers>(['trip', tripId]));
   const { data: trip, isLoading: tripLoading,
           isLoadingError: tripError, refetch: refetchTrip } = useQuery<TripWithMembers | null>({
     queryKey: ['trip', tripId],
@@ -188,6 +198,7 @@ export default function ExpenseListPage() {
       return (data as TripWithMembers) ?? null;
     },
     enabled: Boolean(tripId),
+    ...freshWhen(role.shared),
   });
 
   const { data: expData, isLoading: expLoading,
@@ -206,6 +217,7 @@ export default function ExpenseListPage() {
       return (data ?? []) as ExpenseWithSplits[];
     },
     enabled: Boolean(tripId),
+    ...freshWhen(role.shared),
   });
 
   const expenses = useMemo(() => expData ?? [], [expData]);
@@ -239,6 +251,12 @@ export default function ExpenseListPage() {
     onError: (e: Error) => { console.error(e); showToast(MSG_DELETE_FAIL); },
   });
 
+  const leaveMutation = useMutation({
+    mutationFn: guardedWrite(async () => { if (!await leaveTrip(tripId!)) throw new Error('退出沒有生效'); }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trips'] }); navigate('/', { replace: true }); },
+    onError: (e: Error) => { console.error(e); showToast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
+  });
+
   const archiveMutation = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.from('trips').update({ status: 'archived' }).eq('id', tripId!);
@@ -261,6 +279,7 @@ export default function ExpenseListPage() {
     },
     onSuccess: () => {
       showToast('重新開啟了，繼續記吧');
+      qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
     },
   });
@@ -307,6 +326,8 @@ export default function ExpenseListPage() {
      這一條**必須排在「載入中」之後**——不然載入期間會先閃一下「找不到」。 */
   if (!trip || !S) return <NotFound onBack={() => navigate('/')} />;
 
+  /* 副卡帳單用同一頁：換掉封皮與旅遊的說法，沒有外幣可切、沒有 ⋯ 選單 */
+  const bill       = trip.kind === 'statement';
   const isArchived = display === 'archived';
   const isSettled  = display === 'settled';
   const symbol     = getCurrencySymbol(trip.currency);
@@ -325,7 +346,7 @@ export default function ExpenseListPage() {
   ).length;
 
   // /trips/:id/edit → 開啟行程編輯
-  const tripFormOpen = location.pathname.endsWith('/edit');
+  const tripFormOpen = !bill && !role.mate && location.pathname.endsWith('/edit');
   /* 🔴「分享」「複製成新的一趟」「刪除行程」按了完全沒反應的根因：
      它們原本是 `back(); setXxxOpen(true)`，而 `/trips/:id` 與 `/trips/:id/more`
      是兩個各自帶 element 的 sibling `<Route>`——React Router 會**卸載一個、
@@ -333,12 +354,12 @@ export default function ExpenseListPage() {
      新實例起來時全部回到 false。
      一律改走 route：裝置的返回鍵也才會如預期。 */
   const shareSheetOpen = location.pathname.endsWith('/share');
-  const copyOpen       = location.pathname.endsWith('/copy');
-  const deleteOpen     = location.pathname.endsWith('/delete');
+  const copyOpen       = !bill && location.pathname.endsWith('/copy');
+  const deleteOpen     = !bill && !role.mate && location.pathname.endsWith('/delete');
   const backToTrip = () => navigate(`/trips/${tripId}`, { replace: true });
   /* S-03-31「⋯」是**獨立頁面**（Rozi 2026-09-06），不是彈層——所以看 route 不看 state。
      按裝置返回鍵也就自然回到 S-03。 */
-  const menuOpen = location.pathname.endsWith('/more');
+  const menuOpen = !bill && location.pathname.endsWith('/more');
   const setMenuOpen = (v: boolean) =>
     v ? navigate(`/trips/${tripId}/more`) : navigate(`/trips/${tripId}`, { replace: true });
   function openTripEdit() { navigate(`/trips/${tripId}/edit`); }
@@ -354,6 +375,8 @@ export default function ExpenseListPage() {
      是實作把正確行為當成 bug 修掉了。封存維持唯讀（決策 B）。 */
   function openEdit(eid: string) {
     if (isArchived) return;
+    /* 結算後只有開行程的人能改 */
+    if (role.mate && isSettled) { showToast(msgSettledMate(role.owner)); return; }
     setSp({ expense: eid }, { replace: true });
   }
 
@@ -362,10 +385,14 @@ export default function ExpenseListPage() {
      用 route 而不是 state，所以裝置的返回鍵也會回到 S-03。 */
   if (menuOpen) {
     const back = backToTrip;
-    return (
+    return (<>
       <MoreSheet
+        onInvite={role.mate || role.off ? undefined : () => navigate(`/trips/${tripId}/invite`)}
+        onLog={role.off ? undefined : () => navigate(`/trips/${tripId}/log`)}
+        onLeave={role.mate ? () => setLeaving(true) : undefined}
         status={display as 'planned' | 'active' | 'settled' | 'archived'}
         onEdit={openTripEdit}
+        onAdd={role.mate ? undefined : () => navigate(`/trips/${tripId}?add=1`, { replace: true })}
         onShare={() => navigate(`/trips/${tripId}/share`)}
         onCopy={() => navigate(`/trips/${tripId}/copy`)}
         /* 封存走的是 mutation 不是彈層，本來就會動——不要跟著改成 route */
@@ -373,7 +400,10 @@ export default function ExpenseListPage() {
         onDelete={() => { setDeleteConfirm(''); navigate(`/trips/${tripId}/delete`); }}
         onClose={back}
       />
-    );
+      {leaving && <Dialog title="退出這趟？" sub={gap(`你記過的帳會留著。要再加入，跟${role.owner}拿新的連結。`)} onClose={() => setLeaving(false)} actions={<>
+        <button className="btn gh" onClick={() => setLeaving(false)}>先不要</button>
+        <button className="btn" disabled={leaveMutation.isPending} onClick={() => leaveMutation.mutate()}>{leaveMutation.isPending ? '退出中…' : '退出'}</button></>} />}
+    </>);
   }
 
   const backBtn = (
@@ -453,7 +483,7 @@ export default function ExpenseListPage() {
             ⚠️ 自己這一頁的「你付的」文案這一輪**維持原樣**（Rozi 還沒拍板
             ——她的行程 `owner_member_id` 是 null，系統分不出哪一位是她本人）。 */}
         <MemberLedger S={S} memberId={memberView}
-          onRowTap={id => (isArchived ? showToast(MSG_ARCHIVED_TAP) : openEdit(id))}
+          onRowTap={id => (isArchived ? showToast(bill ? MSG_ARCHIVED_TAP_BILL : role.mate ? msgArchivedMate(role.owner) : MSG_ARCHIVED_TAP) : openEdit(id))}
           footer={/* 實作-X-2　開關開著的時候這一頁也少了幾筆，
                      不說一聲的話三段加總跟剛剛點的那個數字就對不起來 */
             onlyShared && selfBucket.list.length > 0 ? selfSummaryRow : null} />
@@ -509,7 +539,9 @@ export default function ExpenseListPage() {
       {/* S-03-1　封皮：標題列＋目的地的地圖＋路線（與 S-06 共用 `TripCover`）。
           標題列從頭到尾是同一條，捲動時留在上緣、地圖從底下滑走——不切換、不聽捲動。
           #28-6b 右上只留「⋯」。編輯／複製／分享／封存／刪除全部在 ⋯ 裡 */}
-      <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} pinned />
+      {bill
+        ? <StatementHeader st={trip} onBack={() => navigate(billsBack())} onShare={() => navigate(`/trips/${tripId}/share`)} />
+        : <TripCover trip={trip} status={display} left={backBtn} right={moreBtn} pinned />}
 
       {/* S-03-33　分段控制；S-03-12　整頁金額可切外幣，放在同一列的右邊。
           結算恆為台幣，所以只在「消費」分頁出現（既有決策） */}
@@ -519,7 +551,7 @@ export default function ExpenseListPage() {
           value={tab}
           onChange={setTab}
         />
-        {tab === 'exp' && (
+        {tab === 'exp' && !bill && (
           <div className="curswitch">
             <Seg
               options={[
@@ -558,13 +590,14 @@ export default function ExpenseListPage() {
           )}
           {/* #30-6　只填了外幣的那幾筆。上面已經說了「有 N 筆」就接著講是其中幾筆，
               不然兩個筆數並排，看不出是包含還是相加 */}
-          {nGap > 0 && (
+          {nGap > 0 && !bill && (
             <div className={`gaphint${showUn ? ' sub' : ''}`}>
               <p className="hint">
                 {showUn
                   ? `其中 ${nGap} 筆只填了外幣，還沒算進總花費。`
                   : `總花費還少了 ${nGap} 筆，它們只填了外幣。`}
-                {!rateNow && (
+                {!rateNow && role.mate && msgRateByOwner(role.owner)}
+                {!rateNow && !role.mate && (
                   <button className="ratelink" onClick={openTripEdit}>
                     設現金匯率 <Icon name="next" size={13} />
                   </button>
@@ -598,11 +631,14 @@ export default function ExpenseListPage() {
                不然看起來像資料不見了。 */
             onlyShared && selfBucket.list.length > 0 ? (
               <div className="empty">
-                <p style={{ marginTop: 10 }}>這趟還沒有共同的帳。</p>
+                <p style={{ marginTop: 10 }}>{bill ? '這個月' : '這趟'}還沒有共同的帳。</p>
                 <p>記的每一筆都是自己買給自己的</p>
               </div>
             ) : (
-              <div className="empty">
+              bill ? <div className="empty">
+                <p style={{ marginTop: 10 }}>這個月還沒有消費。</p>
+                <p>記一筆時選這張卡，就會記在這裡</p>
+              </div> : <div className="empty">
                 <p style={{ marginTop: 10 }}>第一筆從哪裡開始？</p>
                 <p>早餐、計程車、門票，都可以記</p>
               </div>
@@ -630,12 +666,12 @@ export default function ExpenseListPage() {
               清單底部要留白，否則最後一筆會被蓋住；留白跟著 `.btnrow` 存不存在走
               （已結算態沒有主鈕，那時不需要留白）。
               #28-6b 底部只留一顆主鈕，且依狀態變。 */}
-          {(isArchived || !isSettled) && <div className="btnpad" />}
-          {isArchived && (
+          {(isArchived ? !role.mate : !isSettled) && <div className="btnpad" />}
+          {isArchived && !role.mate && (
             <div className="btnrow sticky">
               <button className="btn gh" disabled={unarchiveMutation.isPending}
                 onClick={() => unarchiveMutation.mutate()}>
-                {unarchiveMutation.isPending ? '處理中…' : '重新開啟行程'}
+                {unarchiveMutation.isPending ? '處理中…' : bill ? '重新開啟帳單' : '重新開啟行程'}
               </button>
             </div>
           )}
@@ -664,6 +700,7 @@ export default function ExpenseListPage() {
                 <li>{trip.trip_members.length} 位成員</li>
                 <li>結算結果與分享連結</li>
               </ul>
+              {trip.trip_members.some(m => m.user_id && m.user_id !== trip.owner_id) && <p className="dlgs">旅伴也會看不到這趟</p>}
               <p className="dlgs">請輸入「刪除」兩個字</p>
               <input
                 type="text" className="dlginput" value={deleteConfirm}
@@ -703,17 +740,17 @@ export default function ExpenseListPage() {
         />
       )}
 
-      {formOpen && trip && (
+      {formOpen && trip && !(adding && (role.mate || !isSettled)) && (
         <ExpenseFormSheet
           tripId={tripId!}
           trip={trip}
           expenseId={editExpenseId}
           onClose={(saved?: boolean) => {
             setNewOpen(false);
-            if (qExpense) setSp({}, { replace: true });
+            if (qExpense || adding) setSp({}, { replace: true });
             /* 已結算的行程改了帳，結算數字就過期了——講出來，但**不自動重算**：
                自動作廢會抹掉已經「標記付清」的紀錄，而且不可逆。 */
-            if (saved && isSettled) showToast(MSG_SETTLED_STALE);
+            if (saved && isSettled && !role.mate) showToast(MSG_SETTLED_STALE);
           }}
         />
       )}

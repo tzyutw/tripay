@@ -1,9 +1,10 @@
-/* 人：點一個人，旅遊、副卡、家用各一區，每一筆都看得到 */
+/* 人：點一個人，旅遊、副卡、日常各一區，每一筆都看得到 */
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Seg from '@/components/shared/Seg';
 import { accountStats, ago, fmtTime, type BookKind } from '@/lib/admin/model';
 import { useAudit, useErrors } from './data';
-import type { Model } from './model';
+import { dailyOf, type Model } from './model';
+import { DailyBooks } from './DailyBooks';
 import { BookRows, TripLine } from './BookPage';
 import { errorLine } from './TodoPage';
 import { AuditList, AuditStart, Head, Kv, Line, None, Sec, UserFace } from './ui';
@@ -18,14 +19,12 @@ export function PeoplePage({ model }: { model: Model }) {
       {users.map(u => {
         const s = accountStats(model.byKind.trip, u.id, model.knownUser);
         const recorded = accountStats(model.books, u.id, model.knownUser).recorded;
-        const other = [['card', '份帳單'], ['home', '個月家用']] as const;
+        const cards = model.byKind.card.filter(b => b.trip.owner_id === u.id).length;
+        const daily = dailyOf(model, u.id)?.live.length ?? 0;
         return (
           <Line key={u.id} icon={<UserFace model={model} id={u.id} />} title={u.display_name || u.email}
             onClick={() => go(`/admin/people/${u.id}`)}
-            sub={[`開了 ${s.created.length} 趟`, ...other.map(([k, t]) => {
-              const n = model.byKind[k].filter(b => b.trip.owner_id === u.id).length;
-              return n ? `${n} ${t}` : '';
-            }), `記了 ${recorded} 筆`, `最後使用 ${ago(u.last_active_at)}`].filter(Boolean).join(' · ')} />
+            sub={[`開了 ${s.created.length} 趟`, cards && `${cards} 份帳單`, `記了 ${recorded} 筆`, daily && `日常 ${daily} 筆`, `最後使用 ${ago(u.last_active_at)}`].filter(Boolean).join(' · ')} />
         );
       })}
     </>
@@ -33,7 +32,7 @@ export function PeoplePage({ model }: { model: Model }) {
 }
 
 const KINDS: { value: BookKind; label: string }[] =
-  [{ value: 'trip', label: '旅遊' }, { value: 'card', label: '副卡' }, { value: 'home', label: '家用' }];
+  [{ value: 'trip', label: '旅遊' }, { value: 'card', label: '副卡' }, { value: 'home', label: '日常' }];
 
 export function PersonPage({ model }: { model: Model }) {
   const { userId = '' } = useParams<{ userId: string }>();
@@ -59,8 +58,8 @@ export function PersonPage({ model }: { model: Model }) {
       <div className="adm-tabs">
         <Seg options={KINDS} value={kind} onChange={k => setQ(k === 'trip' ? {} : { k }, { replace: true })} />
       </div>
-      {mine.length === 0 && <None title={{ trip: '沒有開過行程', card: '沒有副卡帳單', home: '沒有記過家用' }[kind]} />}
-      {kind === 'trip'
+      {kind !== 'home' && mine.length === 0 && <None title={{ trip: '沒有開過行程', card: '沒有副卡帳單' }[kind]} />}
+      {kind === 'home' ? <DailyBooks key={u.id} model={model} userId={u.id} /> : kind === 'trip'
         ? mine.map(b => <TripLine key={b.trip.id} model={model} b={b} />)
         : mine.map(b => (
           <section key={b.trip.id} aria-label={b.trip.name}>

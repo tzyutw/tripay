@@ -67,7 +67,9 @@ const canon = v => Array.isArray(v) ? v.map(canon)
     console.log(`   設定 → ${word}：${now}`);
   }
   await page.evaluate(() => { devScreen = 's01'; renderDevBar(); });
-  await page.click('#scr-s01 [data-s01tab="bill"]');
+  await page.click('#scr-s01 [data-s01menu="1"]');
+  await page.click('#scr-s01 .drawer [data-s01tab="bill"]');
+  ok(!(await page.$('#scr-s01 .drawer')), '選了之後選單要收起來');
   const s01 = await text('#scr-s01');
   ok(s01.includes('9 月帳單') && s01.includes('8 月帳單'), 'S-01 點「帳單」後應列出 9 月與 8 月帳單');
   ok((await text('#scr-s10')).includes('2,080'), 'S-10 帳單列表應看得到「小美 要還 2,080」');

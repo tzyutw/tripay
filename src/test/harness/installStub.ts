@@ -1,7 +1,17 @@
 /* 實作-C-3　量測靶的 supabase 樁：量版面不連網路，回傳形狀與真實查詢一致。
    這個檔要在任何畫面模組 evaluate 之前跑完，所以獨立成一個 import。 */
+import { myRpc } from './myCardsRows';
+import { isTogether, makeTogether, nowUid, raceOnSettle, session, tgAny, tgOn } from './togetherStub';
+import { settleTrip } from '@/lib/summary';
+import { localToday } from '@/lib/tripDays';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
-         CONFIRMED_ID, noExpenses, tripMissing } from './fixtures';
+         CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
+import { p2Rows } from './phase2Rows';
+
+/* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
+const MY_RPC = ['my_card_books', 'person_link_state', 'create_person_invite', 'unlink_person', 'accept_person_invite', 'peek_person_invite'];
+const linkState = { linked: new URLSearchParams(location.search).get('linked') === '1' };
+const P2 = p2Rows(new URLSearchParams(location.search).get('p2'), !membersHaveEmoji);
 
 /* `?state=settled`：讓 S-05 走到「已結算、逐筆標記付清」那一態，
    才畫得出「查看計算依據」的逐人列。預設維持 active，不動既有版面基準。 */
@@ -63,12 +73,22 @@ function recordRpc<T extends { data: { trip?: unknown } | null }>(r: T): T {
 const rows = {
   /* `?trip=missing`：查不到任何列——`.maybeSingle()` 會回 null，畫面要走「找不到」 */
   trips: tripMissing ? [] : [settled ? { ...trip, status: 'settled' }
-                           : archived ? { ...trip, status: 'archived' } : trip],
-  expenses: tripMissing ? [] : expenses2, trip_members: tripMissing ? [] : members,
+                           : archived ? { ...trip, status: 'archived' } : trip, ...P2.trips],
+  expenses: tripMissing ? [] : [...expenses2, ...P2.expenses],
+  trip_members: tripMissing ? [] : [...members, ...P2.trip_members],
+  people: P2.people, cards: P2.cards,
+  /* 與消費裡巢狀的那一份是**同一批物件**，改一邊兩邊都看得到 */
+  expense_splits: P2.expenses.flatMap(e => e.expense_splits),
   /* 直接查表的路徑（S-05／ShareSheet）只會拿 confirmed 那一筆 */
   settlements: noExpenses ? [] : [{ id: CONFIRMED_ID, trip_id: 't1', status: 'confirmed',
                   created_at: '2026-03-20', settlement_items: allCleared(settlementItems) }],
 };
+/* `?daily=1`：日常裡已經有同一筆（小美的 3,000，今天和 03/14 各一筆），匯入帳單、記一筆都會先問 */
+if (new URLSearchParams(location.search).get('daily')) Object.assign(rows, {
+  household_members: [{ id: 'h-rozi', name: 'Rozi', user_id: 'u1', person_id: 'p-rozi' }, { id: 'h-mei', name: '小美', user_id: null, person_id: 'p-mei' }],
+  household_entries: [localToday(), '2026-03-14'].map((entry_date, i) => ({ id: `d${i}`, kind: 'out', entry_date, title: '全家一起吃的海鮮餐廳', amount: 3000, payer_member_id: 'h-rozi',
+    household_shares: ['h-rozi', 'h-mei'].map(member_id => ({ member_id, amount: 1500 })) })),
+});
 /* 記下有沒有真的送出寫入。「必填沒填就不該送出」這種斷言，
    光看畫面沒變是不夠的——畫面沒變也可能是送出了但回來的資料一樣。 */
 const writes: string[] = [];
@@ -94,6 +114,70 @@ function detachSplit(r: Record<string, unknown>) {
   if (i >= 0) arr.splice(i, 1);
 }
 
+type Row = Record<string, unknown>;
+type DbError = { code: string; message: string };
+const all = (t: string) => ((rows as unknown as Record<string, Row[]>)[t] ??= []);
+
+/* ── 副卡用到的那幾張表，樁要跟資料庫一樣嚴 ──────────────────────────────────
+   樁比資料庫寬，畫面的錯就會在這裡假通過、上線才炸。規則出自 supabase/migrations：
+   006（people）、007／019（cards、帳單）、001／012（消費與成員的外鍵）。 */
+
+/** 欄位預設值——新增時前端沒給的，讀回來要有 */
+const DEFAULTS: Record<string, Row> = {
+  people: { emoji: '🙂' },
+  cards: { last4: null, is_primary: false, parent_card_id: null, holder_person_id: null, sort_order: 0, statement_day: 31, card_issuer: null },
+  trip_members: { emoji: '', sort_order: 0, person_id: null, user_id: null, linked_profile_id: null, role: null },
+};
+const EXPENSE_DEFAULTS: Row = { foreign_amount: null, twd_amount: null, exchange_rate: null, foreign_pending: false,
+  twd_pending: false, expense_type: 'shared', card_id: null, deleted_at: null, settled_on_spot: false,
+  is_sponsor: false, split_fill_currency: 'TWD', individual_member_id: null, payment_label: null, category_emoji_manual: false,
+  updated_by: null, version: 1, twd_from_rate: false, note: null, category_emoji: '➕' };
+DEFAULTS.expenses = EXPENSE_DEFAULTS;
+DEFAULTS.expense_splits = { is_participating: true, split_amount: null, split_amount_foreign: null, split_pending: false };
+const STATEMENT_DEFAULTS: Row = { emoji: '✈️', currency: 'TWD', status: 'planned', owner_member_id: null, collab_enabled: false, cover_path: null, settlement_mode: 'direct',
+  hub_member_id: null, payment_methods: null, cash_rate_twd: null, cash_rate_foreign: null, tone_seq: null };
+
+/** 整張表照新內容檢查一次；有錯就回資料庫會回的那個錯 */
+function violates(table: string, next: Row[]): DbError | null {
+  const dup = (rs: Row[], keys: string[], name: string): DbError | null => {
+    const seen = new Set<string>();
+    for (const r of rs) {
+      const k = JSON.stringify(keys.map(x => r[x]));
+      if (seen.has(k)) return { code: '23505', message: `duplicate key value violates unique constraint "${name}"` };
+      seen.add(k);
+    }
+    return null;
+  };
+  const bad = (name: string): DbError => ({ code: '23514', message: `violates check constraint "${name}"` });
+  if (table === 'people') return dup(next, ['owner_id', 'name', 'emoji'], 'people_owner_name_emoji_uniq');
+  if (table === 'cards') return next.some(c => !(Number(c.statement_day) >= 1 && Number(c.statement_day) <= 31)) ? bad('cards_statement_day_chk') : null;
+  if (table === 'trips') {
+    if (next.some(t => (t.kind === 'statement') !== (t.card_id != null))) return bad('trips_kind_card_chk');
+    return dup(next.filter(t => t.kind === 'statement'), ['card_id', 'start_date'], 'trips_statement_card_start_uniq');
+  }
+  return null;
+}
+/** 還有消費指著他的成員刪不掉 */
+function blocksDelete(table: string, hit: Row[]): DbError | null {
+  if (table !== 'trip_members') return null;
+  const ids = new Set(hit.map(m => m.id));
+  return all('expenses').some(e => ids.has(e.payer_member_id) || ids.has(e.individual_member_id))
+    ? { code: '23503', message: 'update or delete on table "trip_members" violates foreign key constraint' } : null;
+}
+/** 刪除的連帶：刪主卡會帶走副卡與帳單；刪帳單會帶走成員、消費、結算；刪副卡只清掉消費上的卡 */
+function cascade(table: string, r: Row) {
+  const kill = (t: string, hit: (x: Row) => boolean) => {
+    const a = all(t);
+    for (const g of a.filter(hit)) { a.splice(a.indexOf(g), 1); if (t === 'expense_splits') detachSplit(g); cascade(t, g); }
+  };
+  const clear = (t: string, col: string) => { for (const x of all(t)) if (x[col] === r.id) x[col] = null; };
+  if (table === 'people') { clear('cards', 'holder_person_id'); clear('trip_members', 'person_id'); }
+  if (table === 'cards') { kill('trips', x => x.card_id === r.id); kill('cards', x => x.parent_card_id === r.id); clear('expenses', 'card_id'); }
+  if (table === 'trips') for (const t of ['expenses', 'trip_members', 'settlements']) kill(t, x => x.trip_id === r.id);
+  if (table === 'expenses') kill('expense_splits', x => x.expense_id === r.id);
+  if (table === 'trip_members') { kill('expense_splits', x => x.member_id === r.id); clear('trips', 'owner_member_id'); }
+}
+
 function chain(table: string) {
   /* ⚠️ `rows[table]` 會被寫入改動，所以**每次取用都要重讀**，
      不能在函式開頭抓一份快照——抓了快照就等於寫進去也讀不到。 */
@@ -104,13 +188,49 @@ function chain(table: string) {
   /* `.eq()` 要真的過濾——不然「編輯第 N 筆」永遠拿到第一筆（U-1-b 差點驗在錯的資料上），
      而 `delete().eq('expense_id', …)` 會把整張表清掉。所以記下**每一個**條件，不只 id。 */
   const conds: [string, unknown][] = [];
-  const hits = () => list().filter(x => conds.every(([k, v]) => String(x[k]) === String(v)));
+  /* `.in()`／`.neq()`／`.is(欄, null)` 也要真的過濾 */
+  const tests: ((x: Record<string, unknown>) => boolean)[] = [];
+  const sorts: [string, boolean][] = [];
+  const hits = () => {
+    const a = list().filter(x => (table !== 'trips' || TG.sees(x)) &&
+      conds.every(([k, v]) => String(x[k]) === String(v)) && tests.every(t => t(x)));
+    return sorts.length ? a.sort((x, y) => {
+      for (const [k, up] of sorts) {
+        const p = x[k] as string | number, q = y[k] as string | number;
+        if (p == null || q == null || p === q) continue;
+        return (p < q ? -1 : 1) * (up ? 1 : -1);
+      }
+      return 0;
+    }) : a;
+  };
   const one = () => hits()[0] ?? null;
   /* 🔴 讀出去要**複製一份**。回傳同一個陣列／物件參考的話，
      react-query 的 structural sharing 會判定「沒變」→ 畫面不重繪，
      於是「改了資料但清單沒更新」看起來像快取沒清（V-1 的斷言就這樣卡住過）。
      真實的網路回應本來就是新物件。 */
-  const copy = (a: Record<string, unknown>[]) => a.map(x => ({ ...x }));
+  const copy = (a: Record<string, unknown>[]) => a.map(embed);
+  /* 帳單的成員與消費**有在 select 裡要才給**，刪掉的消費也**有篩才會少**——
+     跟真的查詢一樣，漏寫就會在這裡看出來。旅遊那一趟沿用 fixtures 自己帶的成員 */
+  let cols = '';
+  let liveOnly = false;
+  const embed = (x: Row): Row => {
+    const o = { ...x };
+    if (table === 'expenses' && !/\bexpense_splits\b/.test(cols)) delete o.expense_splits;
+    if (table === 'expenses' && /\btrips!/.test(cols)) {
+      const t = all('trips').find(y => y.id === x.trip_id);
+      o.trips = t && { ...t, trip_members: t.trip_members ?? all('trip_members').filter(m => m.trip_id === t.id) };
+    }
+    if (table === 'settlements' && !x.settlement_items && /\bsettlement_items\b/.test(cols))
+      o.settlement_items = all('settlement_items').filter(i => i.settlement_id === x.id).map(i => ({ ...i }));
+    if (table !== 'trips' || (x.kind !== 'statement' && !/\bexpenses\(\*/.test(cols))) return o;
+    if (x.kind === 'statement' && /\btrip_members\b/.test(cols)) o.trip_members = all('trip_members').filter(m => m.trip_id === x.id).map(m => ({ ...m }));
+    if (/\bexpenses\(/.test(cols)) o.expenses = all('expenses').filter(e => e.trip_id === x.id && (!liveOnly || e.deleted_at == null))
+      .map(e => { const { expense_splits: sp, ...rest } = e;
+        return /\bexpense_splits\b/.test(cols) ? { ...rest, expense_splits: ((sp ?? []) as Row[]).map(s => ({ ...s })) } : rest; });
+    if (/\bsettlements\(/.test(cols)) o.settlements = all('settlements').filter(s => s.trip_id === x.id)
+      .map(s => ({ ...s, settlement_items: all('settlement_items').filter(i => i.settlement_id === s.id).map(i => ({ ...i })) }));
+    return o;
+  };
   const res = () => {
     if (isFailRead()) return failResult('讀取') as unknown as { data: Record<string, unknown>[]; error: null; count: number };
     const d = copy(hits()); return { data: d, error: null, count: d.length };
@@ -121,6 +241,8 @@ function chain(table: string) {
   let pending: null | (() => Record<string, unknown>[]) = null;
   /** 這一條 chain 上有沒有寫入動作（有的話 `fail=write` 要擋） */
   let isWrite = false;
+  /** 資料庫自己擋下來的錯誤（唯一索引、檢查條件、外鍵） */
+  let dbError: DbError | null = null;
   const flush = () => {
     /* 失敗時**不要真的改資料**——不然「存不起來」卻已經寫進去了，
        比不擋更糟（使用者按第二次會變成兩筆）。 */
@@ -129,6 +251,8 @@ function chain(table: string) {
   };
   const out = () => {
     if (isWrite && isFailWrite()) return failResult('寫入') as unknown as
+      { data: Record<string, unknown>[]; error: null; count: number };
+    if (dbError) return { data: null, error: dbError, count: null } as unknown as
       { data: Record<string, unknown>[]; error: null; count: number };
     return affected ? { data: copy(affected), error: null, count: affected.length } : res();
   };
@@ -142,8 +266,9 @@ function chain(table: string) {
     if (isFailRead()) return Promise.resolve(failResult('讀取') as unknown as
       { data: Record<string, unknown> | null; error: null });
     flush();
+    if (dbError) return Promise.resolve({ data: null, error: dbError });
     const d = affected ? affected[0] : one();
-    return Promise.resolve({ data: d ? { ...d } : null, error: null });
+    return Promise.resolve({ data: d ? embed(d) : null, error: null });
   };
   const c: Record<string, unknown> = {
     then: (r: (v: ReturnType<typeof res>) => unknown) => {
@@ -153,10 +278,24 @@ function chain(table: string) {
     single,
     maybeSingle: single,
   };
-  for (const m of ['select', 'neq', 'in', 'is', 'not', 'order', 'limit', 'range',
+  c.select = (q?: string) => { cols = q ?? ''; return c; };
+  c.order = (k: string, o?: { ascending?: boolean }) => { sorts.push([k, o?.ascending !== false]); return c; };
+  c.neq = (k: string, v: unknown) => { tests.push(x => x[k] != null && String(x[k]) !== String(v)); return c; };
+  for (const m of ['not', 'limit', 'range',
                    'filter', 'gte', 'lte', 'match', 'or', 'returns', 'abortSignal', 'retry'])
     c[m] = () => c;
-  c.eq = (col: string, v: unknown) => { conds.push([col, v]); return c; };
+  const tripOf = (x: Row) => all('trips').find(t => t.id === x.trip_id);
+  c.eq = (col: string, v: unknown) => {
+    if (table === 'expenses' && col.startsWith('trips.')) tests.push(x => String(tripOf(x)?.[col.slice(6)]) === String(v));
+    else conds.push([col, v]);
+    return c;
+  };
+  c.in = (col: string, vs: unknown[]) => { tests.push(x => vs.map(String).includes(String(x[col]))); return c; };
+  c.is = (col: string, v: unknown) => {
+    if (col === 'expenses.deleted_at') liveOnly = v === null;
+    else if (v === null) tests.push(x => x[col] == null);
+    return c;
+  };
 
   /* 🔴 實作-V-0　寫入要**真的改動假資料**。
      改之前這裡只把動作記進 `__WRITES__`、完全不動 `rows`，
@@ -173,7 +312,11 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const arr = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[];
-      const added = arr.map(r => ({ id: `x${++seqId}`, ...r }));
+      const added: Record<string, unknown>[] = arr.map(r => ({
+        id: `x${++seqId}`, created_at: new Date().toISOString(), ...(DEFAULTS[table] ?? {}),
+        ...(table === 'trips' ? { kind: 'trip', card_id: null, ...(r.kind === 'statement' ? { ...STATEMENT_DEFAULTS, share_token: crypto.randomUUID() } : {}) } : {}), ...r }));
+      dbError = violates(table, [...list(), ...added]);
+      if (dbError) return [];
       list().push(...added);
       /* 🔴 H-1　真實的 PostgREST 對 `select('*, expense_splits(*)')` **一定回一個陣列**，
          空的就是 `[]`。新列少了這個欄位的話，`e.expense_splits.filter(...)` 會拿到
@@ -191,6 +334,8 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const hit = hits();
+      dbError = violates(table, list().map(r => (hit.includes(r) ? { ...r, ...(patch as Row) } : r)));
+      if (dbError) return [];
       for (const r of hit) Object.assign(r, patch as Record<string, unknown>);
       return hit;
     };
@@ -201,6 +346,9 @@ function chain(table: string) {
     isWrite = true;
     pending = () => {
       const arr = (Array.isArray(payload) ? payload : [payload]) as Record<string, unknown>[];
+      dbError = violates(table, [...list().map(x => ({ ...x, ...arr.find(r => r.id === x.id) })),
+        ...arr.filter(r => !list().some(x => x.id === r.id))]);
+      if (dbError) return [];
       return arr.map(r => {
         const cur = list().find(x => x.id === r.id);
         if (cur) { Object.assign(cur, r); return cur; }
@@ -215,7 +363,10 @@ function chain(table: string) {
     pending = () => {
       const arr = list();
       const hit = hits();
+      dbError = blocksDelete(table, hit);
+      if (dbError) return [];
       for (const r of hit) arr.splice(arr.indexOf(r), 1);
+      for (const r of hit) cascade(table, r);
       /* 巢狀的那一份也要清掉，不然「改分帳方式」會愈存愈多 */
       if (table === 'expense_splits') for (const r of hit) detachSplit(r);
       return hit;
@@ -224,17 +375,119 @@ function chain(table: string) {
   };
   return c;
 }
+/** 帳單的分享頁：欄位照 013 的 get_shared_trip()——**沒有卡片**，也沒有擁有者 */
+function sharedBill(token?: string) {
+  const t = all('trips').find(x => x.kind === 'statement' && x.share_token === token);
+  if (!t) return null;
+  const pick = (r: Row, k: string) => Object.fromEntries(k.split(' ').map(c => [c, r[c]]));
+  const exps = all('expenses').filter(e => e.trip_id === t.id && e.deleted_at == null);
+  const sets = all('settlements').filter(x => x.trip_id === t.id);
+  return {
+    trip: pick(t, 'id name currency start_date end_date status kind settlement_mode hub_member_id tone_seq payment_methods cash_rate_twd cash_rate_foreign'),
+    members: all('trip_members').filter(m => m.trip_id === t.id).map(m => pick(m, 'id trip_id name emoji sort_order')),
+    expenses: exps.map(e => pick(e, 'id trip_id payer_member_id title category_emoji category_emoji_manual expense_date foreign_amount twd_amount exchange_rate foreign_pending twd_pending payment_method payment_label expense_type settled_on_spot is_sponsor individual_member_id split_fill_currency created_at')),
+    splits: exps.flatMap(e => e.expense_splits as Row[]).map(x => pick(x, 'id expense_id member_id is_participating split_amount split_amount_foreign split_pending')),
+    settlements: sets.map(x => pick(x, 'id trip_id status settled_at')),
+    settlement_items: all('settlement_items').filter(i => sets.some(x => x.id === i.settlement_id)),
+  };
+}
+/** 後端三支結算函式在帳單上的效果。旅遊那一趟照舊什麼都不做 */
+function billFunction(name: string, body: Row) {
+  const t = all('trips').find(x => x.id === body.trip_id && (tgAny || x.kind === 'statement'));
+  if (name === 'calculate-settlement' && t) {
+    const trip = { ...t, trip_members: all('trip_members').filter(m => m.trip_id === t.id) } as never;
+    const exps = all('expenses').filter(e => e.trip_id === t.id && e.deleted_at == null) as never;
+    const id = crypto.randomUUID();
+    all('settlements').push({ id, trip_id: t.id, status: 'draft', created_at: new Date().toISOString(), settled_at: null });
+    for (const x of settleTrip(null as never, exps, trip).tx) all('settlement_items').push({
+      id: crypto.randomUUID(), settlement_id: id, from_member_id: x.from, to_member_id: x.to, amount: x.amount, is_cleared: false, cleared_at: null });
+    return { settlement_id: id };
+  }
+  if (name === 'confirm-settlement') {
+    const s = all('settlements').find(x => x.id === body.settlement_id);
+    const trip = s && all('trips').find(x => x.id === s.trip_id);
+    if (!s || !trip) return null;
+    for (const x of all('settlements')) if (x.trip_id === s.trip_id && x.status === 'confirmed') x.status = 'superseded';
+    s.status = 'confirmed'; s.settled_at = new Date().toISOString(); trip.status = 'settled';
+  }
+  if (name === 'reopen-settlement' && t) t.status = body.mode === 'unarchive' ? 'settled' : 'active';
+  return null;
+}
+/* 存、刪、補算匯率的資料庫函式（024）。跟資料庫一樣：全部成功或全部不做、人要屬於這一趟、沒有人分的不收 */
+type WriteArgs = { p_id: string; p_row: Row; p_splits: Row[]; p_create: boolean; p_trip: string; p_rows: Row[]; p_version?: number; p_writer?: string };
+const TG = makeTogether(all);
+const dbErr = (code: string, message: string) => ({ data: null, error: { code, message } });
+/** save_expense 收的欄位，跟 024 的 c_cols 同一份（phase2Stub.test.ts 會比對）；多送一欄資料庫會整次拒絕 */
+const SAVE_COLS = ['trip_id', 'payer_member_id', 'title', 'category_emoji', 'category_emoji_manual', 'expense_date',
+  'foreign_amount', 'twd_amount', 'foreign_pending', 'twd_pending', 'twd_from_rate', 'exchange_rate', 'payment_method', 'payment_label',
+  'expense_type', 'individual_member_id', 'split_fill_currency', 'settled_on_spot', 'is_sponsor', 'note', 'card_id'];
+(window as unknown as { __SAVE_COLS__: string[] }).__SAVE_COLS__ = SAVE_COLS;
+const WRITE_RPC: Record<string, (a: WriteArgs) => { data: unknown; error: DbError | null }> = {
+  save_expense: ({ p_id, p_row, p_splits, p_create, p_version, p_writer }) => {
+    TG.beforeSave(p_id);
+    const cur = all('expenses').find(e => e.id === p_id), was = cur ? TG.copy(cur) : null;
+    if (!cur && !p_create) return dbErr('P0002', 'expense_not_found');
+    if (TG.locked()) return dbErr('42501', 'trip_locked');
+    /* 現在這一版就是同一支手機剛存的（上次其實存好了，只是沒收到回應）：不算衝突，跟 expense_gate 一樣 */
+    if (cur && p_version != null && p_version !== cur.version && !(TG.lastSave.get(p_id) === `${p_writer}:${nowUid()}:${cur.version}`))
+      return { data: { status: cur.deleted_at ? 'deleted' : 'conflict', version: cur.version, current: TG.copy(cur) }, error: null };
+    if (cur?.deleted_at && !p_create) return { data: { status: 'deleted' }, error: null };
+    const bad = Object.keys(p_row).find(k => !SAVE_COLS.includes(k));
+    if (bad) return dbErr('22023', `unknown_field ${bad}`);
+    const next: Row = { ...cur, ...p_row };
+    if (next.expense_type !== 'personal' && !p_splits.some(x => x.is_participating)) return dbErr('22023', 'no_splits');
+    const mine = new Set(all('trip_members').filter(m => m.trip_id === next.trip_id).map(m => m.id));
+    if ([next.payer_member_id, next.individual_member_id, ...p_splits.map(x => x.member_id)].some(x => x != null && !mine.has(x)))
+      return dbErr('22023', 'member_not_in_trip');
+    const at = new Date().toISOString(), splits = p_splits.map(x => ({ created_at: at, ...DEFAULTS.expense_splits, ...x, expense_id: p_id }));
+    const list = all('expense_splits');
+    for (const g of list.filter(x => x.expense_id === p_id)) list.splice(list.indexOf(g), 1);
+    list.push(...splits);
+    if (cur) Object.assign(cur, p_row, { deleted_at: null, expense_splits: [...splits], updated_at: at, updated_by: nowUid(), version: Number(cur.version ?? 1) + 1 });
+    else all('expenses').push({ ...EXPENSE_DEFAULTS, ...p_row, id: p_id, created_by: nowUid(), created_at: at, updated_at: at, expense_splits: [...splits] });
+    const done = all('expenses').find(e => e.id === p_id)!;
+    TG.track(was, TG.copy(done)); TG.lastSave.set(p_id, `${p_writer}:${nowUid()}:${done.version}`);
+    return { data: { status: 'saved' }, error: null };
+  },
+  delete_expense: ({ p_id }) => {
+    const cur = all('expenses').find(e => e.id === p_id);
+    if (!cur) return dbErr('P0002', 'expense_not_found');
+    if (TG.locked()) return dbErr('42501', 'trip_locked');
+    const was = TG.copy(cur);
+    cur.deleted_at ??= new Date().toISOString();
+    TG.track(was, TG.copy(cur));
+    return { data: { status: 'saved' }, error: null };
+  },
+  apply_trip_rate: ({ p_trip, p_rows }) => {
+    const hit = p_rows.map(r => ({ r, e: all('expenses').find(e => e.id === r.id && e.trip_id === p_trip && e.deleted_at == null
+      && e.foreign_amount === r.foreign_amount && (e.twd_amount == null || e.twd_from_rate)) })).filter(x => x.e);
+    for (const { r, e } of hit) Object.assign(e as Row, { twd_amount: r.twd_amount, exchange_rate: r.exchange_rate, twd_pending: false, twd_from_rate: true });
+    return { data: hit.length, error: null };
+  },
+};
+/** 真的 rpc() 回的東西可以接 `.abortSignal()`；而且要等到有人 await 才送出 */
+function writeRpc(fn: string, args: WriteArgs) {
+  const q = {
+    abortSignal: () => q,
+    then: (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => {
+      writes.push(`rpc:${fn}`);
+      if (isHang()) return hangForever();
+      return Promise.resolve(isFailWrite() ? failResult('寫入') : WRITE_RPC[fn](args)).then(ok, no);
+    },
+  };
+  return q;
+}
 const stub = {
   from: (t: string) => chain(t),
   /* 實作-W-1b　**把 rpc 真正端出去的那一份露出來**。
      原本斷言讀的是 `__HARNESS_FIXTURE__.trip`（＝`rows.trips[0]`，一律套用過
      `?state=`），所以 rpc 回原始 `trip` 的時候它照樣是 settled——
      那條斷言在量「別人」，不是在量分享頁拿到什麼。 */
-  rpc: (_fn: string) => isHang() ? hangForever() : isFailRead()
+  rpc: (fn: string, args?: { p_token?: string }) => isTogether(fn) ? Promise.resolve(isFailRead() || isFailWrite() && !/^(trip_|peek)/.test(fn) ? failResult('讀取') : TG.rpc(fn, (args ?? {}) as Row)) as never : fn in WRITE_RPC ? writeRpc(fn, args as never) : MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : isFailRead()
     ? Promise.resolve(failResult('讀取') as unknown as { data: unknown; error: null })
     : Promise.resolve(recordRpc({
     /* 分享頁的 RPC 查不到 token 時回 null（get_shared_trip 的實際行為） */
-    data: tripMissing ? null : {
+    data: tripMissing ? null : sharedBill(args?.p_token) ?? {
       /* 🔴 實作-W-1b　**要端出套用過 `?state=` 的那一份**（`rows.trips[0]`），
          不是 fixtures 匯入的原始 `trip`——原本分享頁永遠看到 `status:'active'`，
          於是「已結算的行程在分享頁不標約」這件事在量測靶上**根本量不到**。 */
@@ -251,12 +504,14 @@ const stub = {
     getUser: () => Promise.resolve({ data: { user: {
       id: 'u1', email: 'msziyu@gmail.com', user_metadata: { full_name: 'Rozi' },
     } }, error: null }),
-    getSession: () => Promise.resolve({ data: { session: { user: { id: 'u1' } } }, error: null }),
+    getSession: () => Promise.resolve({ data: { session: new URLSearchParams(location.search).get('inv') === 'anon' ? null : nowUid() === 'u1' && !tgOn ? { user: { id: 'u1', email: 'mei@example.com' } } : session() }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
     signOut: () => Promise.resolve({ error: null }),
     signInWithOAuth: () => Promise.resolve({ error: null }),
   },
-  functions: { invoke: () => Promise.resolve({ data: null, error: null }) },
+  functions: { invoke: (name: string, o?: { body?: Row }) => Promise.resolve(isFailWrite() ? failResult('寫入') : raceOnSettle && name === 'confirm-settlement'
+    ? { data: null, error: { message: 'Edge Function returned a non-2xx status code', context: new Response(JSON.stringify({ error: 'settlement_superseded' }), { status: 409 }) } }
+    : { data: billFunction(name, o?.body ?? {}), error: null }) },
   storage: { from: () => ({ createSignedUrl: () => Promise.resolve({ data: { signedUrl: '' }, error: null }) }) },
   channel: () => ({ on: () => ({ subscribe: () => {} }), subscribe: () => {} }),
   removeChannel: () => {},
@@ -267,6 +522,8 @@ const stub = {
 /* **真正被端出去的那一份**（已套用 `?expenses=none`／`?trip=missing` 等開關）。
    `__HARNESS_FIXTURE__` 要照這一份掛，不能直接掛 fixtures 的原始清單——
    兩者不同時，「參數有沒有作用」的反向斷言會拿對照組當通過。 */
+all('settlement_items');            // 測試要能直接塞，先讓這張表存在
+(window as unknown as { __ROWS__: unknown }).__ROWS__ = rows;
 (window as unknown as { __SERVED__: unknown }).__SERVED__ = {
   trip: rows.trips[0], expenses: rows.expenses, members: rows.trip_members,
 };

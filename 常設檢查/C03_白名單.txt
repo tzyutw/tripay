@@ -1,4 +1,113 @@
 # 常設 C3 的白名單（一行一個 glob）。**每一節指令開工時換成那一節的範圍。**
+# 目前這份是「副卡記帳過夜開發」＋「多人一起記第一批」的範圍（換裝已進 main，它專用的檔案已拿掉）。
+vite.config.ts
+src/index.css
+src/map-theme.css
+src/components/*.tsx
+src/components/shared/*
+src/lib/deriveStatus.ts
+src/pages/*.tsx
+src/test/harness/main.tsx
+常設檢查/*
+*.md
+# ── 副卡記帳過夜開發（2026-12-24）。結算檔（supabase/functions/**、src/lib/summary.ts）刻意不放 ──
+過夜/*
+src/App.tsx
+src/lib/statement*
+src/lib/billImport*
+src/lib/cards*
+src/pages/cards/*
+src/test/stubSupabase.ts
+src/test/fixtures/screens.json
+src/test/harness/*
+src/types/database.ts
+src/lib/messages.ts
+常設檢查/lib/*
+src/lib/billImport/*
+src/pages/mycard/*
+supabase/migrations/02*
+public/billreader/*
+package.json
+package-lock.json
+pnpm-lock.yaml
+# 原型同步上線畫面（9372e4d，從換裝分支合進來，還沒併進 main）；過夜不改原型本身
+Tripay_原型.html
+原型_*.cjs
+# 換裝分支 8531d0f 合進來的檔案（等 Rozi 手機確認後才併 main）
+src/components/map/TripCover.tsx
+實作_圖示鈕IG式測試.cjs
+實作_安全區與開關測試.cjs
+實作_收合與開關瘦身測試.cjs
+實作_時間差與收合測試.cjs
+過夜/工具/*
+# 副卡第 5 張單：帳單的日期標題（只多一個函式）
+src/lib/format.ts
+實作_讀帳單測試.cjs
+src/test/fixtures/bills/*
+# 修正式版 7 個問題（m03s8w 合進來的，還沒併 main）
+src/components/AuthLayout.tsx
+src/components/ExpenseFormSheet.tsx
+src/components/TripFormSheet*
+src/components/shared/TransferView.tsx
+src/lib/deriveStatus*
+src/lib/expenseDraft*
+src/lib/expenseWrite*
+src/components/save-rows.test.ts
+src/lib/inAppBrowser.ts
+src/lib/settleText*
+src/lib/storedSession*
+src/lib/supabaseClient.ts
+src/pages/ExpenseListPage.tsx
+src/pages/LoginPage*.tsx
+src/pages/SettlementPage.tsx
+src/pages/SettingsPage.tsx
+src/pages/SharePage.tsx
+src/pages/TripListPage.tsx
+src/test/setup.ts
+src/test/utils.tsx
+實作_斷網與重送測試.cjs
+
+# 日常記帳（家用＋個人）
+src/household.css
+src/components/household/*
+src/lib/household/*
+src/lib/errorLog.ts
+src/pages/daily/*
+src/test/harness/household.*
+supabase/migrations/030_household.sql
+supabase/tests/030_household_test.sql
+常設檢查/lib/daily-flows.js
+supabase/migrations/032_household_invite.sql
+supabase/tests/032_household_invite_test.sql
+supabase/tests/032_同時按.cjs
+# ── 多人一起記第一批（2026-12-25，單 1～4）。結算檔一樣刻意不放 ──
+src/lib/expenseWrite*
+src/components/save-rows.test.ts
+supabase/tests/022*
+supabase/rollback/*
+實作_斷網與重送測試.cjs
+# 上正式前的演練（2026-12-25）
+src/lib/deepLink.ts
+src/lib/deepLink.test.ts
+supabase/rollback/020_032.sql
+supabase/tests/套用與退回.sh
+# ── 多人一起記第二批（2026-12-25，單 5～12）──
+supabase/migrations/04[0-9]_*.sql
+supabase/tests/040*
+src/App.tsx
+src/pages/together/*
+src/lib/together*
+src/lib/tripLog*
+src/lib/expenseFacts*
+src/lib/messages.ts
+src/lib/myCards.ts
+src/components/Icon.tsx
+src/components/shared/Dialog.tsx
+src/components/shared/MoreSheet.tsx
+src/components/shared/AccountLink.tsx
+src/pages/PrivacyPage.tsx
+src/map-theme.css
+src/test/harness/*
 # 目前這份是「後台第一批」：要處理的、救回刪掉的帳、回報問題、整頁壞掉、隱私權文字。不動結算。
 src/App.tsx
 src/components/ErrorBoundary.test.tsx
@@ -23,4 +132,58 @@ supabase/migrations/026_guest_error_log.sql
 supabase/tests/018_admin_dashboard_test.sql
 supabase/tests/025_admin_batch1_test.sql
 常設檢查/*
-常設檢查/lib/*
+實作_一起記測試.cjs
+.env.harness
+supabase/migrations/040_trip_invite.sql
+supabase/migrations/041_trip_access.sql
+supabase/migrations/042_trip_changes.sql
+# 日常、測試版連結那幾批改的，合進來的（多人一起記沒有動）
+src/lib/cardExpense.ts
+src/lib/summary.ts
+src/lib/titleEmoji.ts
+src/main.tsx
+# 重複提醒（單 13）
+src/lib/sameExpense.ts
+src/lib/sameExpense.test.ts
+supabase/tests/全部順序演練.sh
+實作_輸入框與選單測試.cjs
+# 旅遊、副卡、日常合起來結
+src/lib/settlementView.ts
+supabase/migrations/051_settle_together.sql
+supabase/tests/051_*
+supabase/manual/022_補連舊成員.sql
+
+
+# 從 Gmail 找帳單
+src/lib/gmail/*
+src/pages/cards/GmailPick*
+src/test/fixtures/gmailBox.ts
+src/test/harness/gmail*.ts
+實作_Gmail連線測試.cjs
+過夜/Gmail_進度.md
+.env.example
+.github/workflows/deploy.yml
+決策符合性檢查表.md
+_驗收案例.md
+
+# 同一筆錢不重複要、哪一位是你（2026-12-25）
+src/lib/self.ts
+src/lib/self.test.ts
+實作_備註與說明測試.cjs
+
+# 後台日常帳、付清紀錄（2026-12-25）
+supabase/migrations/052_admin_household.sql
+supabase/rollback/052.sql
+supabase/tests/052_admin_household_test.sql
+
+# 上線前小檢查（2026-12-28）
+src/lib/household/elsewhere.test.ts
+src/lib/home.ts
+src/lib/format.dateRange.test.ts
+supabase/migrations/053_waiting_only_involved.sql
+supabase/rollback/053.sql
+歷史資料匯入/automation/settle-check.cjs
+歷史資料匯入/automation/standard.cjs
+歷史資料匯入/automation/verify.cjs
+歷史資料匯入/checkpoint.json
+src/lib/settlementView.test.ts

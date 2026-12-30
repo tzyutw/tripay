@@ -111,11 +111,11 @@ const BASE = process.env.BASE, SHOTS = process.env.SHOTS;
   ok(row.h === row.s02h, `列高應與 S-02 出發欄位相同，實際 ${row.h} vs ${row.s02h}`);
   ok(row.vFs === row.fsInput, `日期值字級應為 --fs-input（${row.fsInput}），實際 ${row.vFs}`);
   ok(row.lblFs === row.fsBody, `「記在」字級應為 --fs-body（${row.fsBody}），實際 ${row.lblFs}`);
-  // 換裝定案（2026-12-24 上線）：這一列是疊在地圖上的日期牌，標籤跟著字寬
-  ok(row.lblW > 0 && row.lblW < 68, `「記在」應跟著字寬，實際 ${row.lblW}`);
+  // 2026-12-25 Rozi 回報雜亂：日期不再是疊在地圖上的牌子，回到一般欄位列
+  ok(row.lblW === 68, `「記在」應與其他欄位列同寬 68，實際 ${row.lblW}`);
   ok(row.cls.includes('fieldrow'), `應改成 .fieldrow 同款，實際 class="${row.cls}"`);
-  ok(row.bg === 'rgb(255, 255, 255)' && parseFloat(row.bw) === 0 && parseFloat(row.br) > 0,
-    `應是白底圓角牌（靠陰影，不描邊），實際 ${row.bg} / ${row.bw} / ${row.br}`);
+  ok(row.bg === 'rgba(0, 0, 0, 0)' && parseFloat(row.br) === 0,
+    `應是一般欄位列（不加底色、不做圓角牌），實際 ${row.bg} / ${row.br}`);
   ok(row.icon === '16' && row.iconIsCal, '右邊應是 16px 的日曆圖示，不是箭頭');
   ok(row.hits.every(x => x === 'input'),
     `左端／中央／右端都要打得到同一顆日期輸入框，實際 ${row.hits.join('、')}`);

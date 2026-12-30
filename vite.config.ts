@@ -32,6 +32,8 @@ return ({
         /* 正式版的 service worker 管得到 /tripay/ 底下全部，要把測試版讓出來 */
         navigateFallbackDenylist: [/^\/tripay\/beta(\/|$)/],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,txt}'],
+        /* 讀帳單的工具有 11 MB，按下匯入才載入，不能讓每個人一開 App 就先下載 */
+        globIgnores: ['billreader/**'],
         runtimeCaching: [
           {
             // Supabase API — NetworkFirst with cache fallback
@@ -89,7 +91,8 @@ return ({
          排在後面會先被 `'@'` 吃掉，樁靜靜地沒生效（畫面照樣 render，
          只是連去真的 Supabase 拿不到資料，看起來像「元件壞了」）。 */
       ...(mode === 'harness'
-        ? { '@/lib/supabaseClient': path.resolve(__dirname, './src/test/harness/supabaseStub.ts') }
+        ? { '@/lib/supabaseClient': path.resolve(__dirname, './src/test/harness/supabaseStub.ts'),
+            '@/lib/gmail/config': path.resolve(__dirname, './src/test/harness/gmailConfig.ts') }
         : {}),
       '@': path.resolve(__dirname, './src'),
     },
@@ -101,6 +104,13 @@ return ({
         /* file:// 開啟，資產路徑必須是相對的——寫成 '/assets/…' 會被解析到
            檔案系統根目錄，頁面靜靜地空白（不報錯，只是什麼都沒有）。 */
         base: './',
+        /* 同時跑好幾份檢查時，每份用自己的快取資料夾（常設檢查的 startAdminServer 會帶）——
+           共用一份會互相覆蓋，一樣變成中途重新載入。 */
+        cacheDir: process.env.HARNESS_CACHE_DIR || undefined,
+        /* `workbox-window` 是 PWA 外掛在開發模式塞進頁面的，不在我們的程式裡，啟動時掃不到；
+           等開頁才發現就會整頁重新載入，常設檢查剛好量到重載中的空白頁，
+           /admin/trips/t1 就報「掛不起來」。先列出來，啟動時一起打包，中途不再重載。 */
+        optimizeDeps: { include: ['workbox-window'] },
         build: { outDir: 'dist-harness', rollupOptions: { input: path.resolve(__dirname, 'harness.html') } },
       }
     : {}),

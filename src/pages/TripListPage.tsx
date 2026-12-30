@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useMyBooks } from '@/lib/myCards';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MSG_READ_FAIL_TRIPS_T } from '@/lib/messages';
 import ReadError from '@/components/shared/ReadError';
@@ -7,17 +8,24 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useToast } from '@/contexts/ToastContext';
 import { isDeviceOffline, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import { supabase } from '@/lib/supabaseClient';
+import { isMate, useTogether } from '@/lib/together';
 import { deriveDisplayStatus, STATUS_LABEL } from '@/lib/deriveStatus';
 import type { TripWithMembers } from '@/types/database';
 import TripFormSheet from '@/components/TripFormSheet';
 import { Icon } from '@/components/Icon';
-import { dateRange } from '@/lib/format';
+import { dateRange, gap } from '@/lib/format';
 import HomeMap from '@/components/map/HomeMap';
 import RouteStrip from '@/components/map/RouteStrip';
+import HomeBar from '@/components/shared/HomeBar';
+import BillList from './cards/BillList';
 
 export default function TripListPage() {
   const navigate    = useNavigate();
+  const myCards     = useMyBooks().data ?? [];
   const location    = useLocation();
+  const [params] = useSearchParams();
+  /* 日常是自己的頁面（/daily），這裡只分旅遊和帳單 */
+  const tab = params.get('tab') === 'bill' ? 'bill' : 'trip';
   const [formOpen, setFormOpen] = useState(false);
   const [editTripId, setEditTripId] = useState<string | undefined>();
 
@@ -44,7 +52,7 @@ export default function TripListPage() {
         .retry(false)
         // Phase 2：帳單週期（kind='statement'）不得混進旅遊列表
         .eq('kind', 'trip')
-        .eq('owner_id', session.user.id)
+        /* 不篩是誰開的：自己開的和加入的都要。看得到哪幾趟由資料庫決定 */
         // S-01 排序規則：依出發日新→舊。準備旅遊的行程日期在未來，自然排最上，
         // 不需另做置頂邏輯。同日則以建立時間新→舊作次要排序（穩定順序）。
         .order('start_date', { ascending: false })
@@ -53,6 +61,10 @@ export default function TripListPage() {
       return (data ?? []) as TripWithMembers[];
     },
   });
+
+  /* 別人開的那幾趟要寫是誰開的 */
+  const { data: mates } = useTogether(trips.filter(isMate).map(t => t.id));
+  const openedBy = (id: string) => mates?.find(m => m.trip_id === id)?.owner;
 
   /* 🔴 實作-AF-7　下拉重新整理。離線時不要擋——Rozi 要求維持看得到上次的資料，
      只跳一次 toast 說明為什麼沒更新。 */
@@ -64,8 +76,9 @@ export default function TripListPage() {
        `cancelQueries` 會中止 queryFn 拿到的那個 signal（＝上面的 `.abortSignal`），
        並且**保留原本的資料**（cancel 預設 revert 回上一個成功狀態）。 */
     signal.addEventListener(
-      'abort', () => { void qc.cancelQueries({ queryKey: ['trips'] }); }, { once: true });
-    await refetch();
+      'abort', () => { for (const k of tab === 'bill' ? ['people', 'cards', 'statements', 'my-cards'] : ['trips']) void qc.cancelQueries({ queryKey: [k] }); }, { once: true });
+    if (tab === 'bill') await Promise.all(['people', 'cards', 'statements', 'my-cards'].map(k => qc.refetchQueries({ queryKey: [k] })));
+    else await refetch();
   });
 
   /* G-09「建立行程時預填上一趟成員」**已於 2026-09-04 移除**（專案狀態.md:422 劃掉那一列），
@@ -92,27 +105,7 @@ export default function TripListPage() {
           在滑動的時候會一直抖動，看得很不舒服」。
           ⚠️ `pt-4` 拿掉：`.topbar` 的 padding-top 由 CSS 給固定的 16px，
           留在這裡會被 utility 蓋回去，等於安全區白搬。 */}
-      <div className="topbarwrap flex-shrink-0">
-      <div className="topbar px-[14px] pb-0 flex items-center justify-between">
-        <span className="font-sans text-title font-bold tracking-tight text-w">Tripay</span>
-        <span className="flex items-center gap-2">
-          {/* 🔴 實作-AF-1　頂部列**原本那顆建立行程的按鈕整顆移除**（Rozi 2026-09-10）。
-              她的原話大意：既然幽靈卡點得下去，右上就不需要再放一顆做同一件事的。
-              入口改由幽靈卡承擔——**同一個動作只留一個入口**（全站 UX 檢查第 6 條）。
-              ⚠️ 連**註解裡都不要再寫那顆按鈕的字面文案**——停止條件是用
-                 `git grep` 出現次數判定的（這一輪已經是第四次踩到同一種）。 */}
-          {/* S-01-15　設定入口（#28-6c）：從 S-03 行程頁移過來。那是 App 設定
-              （登入帳號、我的資料），不是這趟行程的設定，掛在行程頁是層級錯位。 */}
-          <button
-            onClick={() => navigate('/settings')}
-            className="ic2 text-md active:scale-95 transition-transform duration-100"
-            aria-label="設定"
-          >
-            <Icon name="settings" size={20} />
-          </button>
-        </span>
-      </div>
-      </div>
+      <HomeBar value={tab} />
 
       {/* Trip list */}
       {/* 🔴 實作-AF-7　下拉重新整理。回饋沿用既有的 `.spin`，沒有引入新套件。
@@ -126,6 +119,12 @@ export default function TripListPage() {
             <div className="spin" style={{ padding: 0, alignSelf: 'center' }}><i /></div>
           </div>
         )}
+        {/* 有人把副卡連到這個帳號才出現。放「帳單」這一格：持卡人要找的是帳單，不是行程。首頁不放金額 */}
+        {tab === 'bill' && myCards.length > 0 && <div className="fld"><button className="rowb" onClick={() => navigate('/my-cards')}>
+          <span className="mid"><span className="t">我的副卡</span><span className="s">{gap(`${myCards.map(b => b.owner).join('、')}幫你記的`)}</span></span><Icon name="next" size={16} /></button></div>}
+        {/* S-01-17　首頁不顯示任何金額（決策 22），金額點進去或從設定的「帳單」看 */}
+        {tab === 'bill' && <BillList noMoney holder={myCards.length > 0} />}
+        {tab === 'trip' && <>
         {/* 去過、要去的地方全在這張地圖上，從台灣出發。讀不到資料時不畫——
             沒有圖釘的地圖看起來像「一趟都沒有」。 */}
         {!isLoading && !isError && (
@@ -191,12 +190,13 @@ export default function TripListPage() {
                 <span className="nm block">{trip.name}</span>
                 {/* S-01-13　成員識別「僅首頁不顯示」，其他頁照常——
                     首頁這一列是「哪一趟」，不是「誰在裡面」。 */}
-                <span className="dt block">{dateRange(trip.start_date, trip.end_date)}</span>
+                <span className="dt block">{dateRange(trip.start_date, trip.end_date)}{openedBy(trip.id) && gap(` · ${openedBy(trip.id)}開的`)}</span>
                 <RouteStrip start={trip.start_date} end={trip.end_date} status={display} />
               </button>
             );
           })}
         </div>
+        </>}
 
         {/* S-01-9／S-01-10　G-06 分享橫幅與「複製連結」鈕已移除：
             首頁沒有「哪一趟」的 context，複製不出有意義的連結。 */}
