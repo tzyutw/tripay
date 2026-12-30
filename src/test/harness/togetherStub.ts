@@ -107,6 +107,7 @@ export function makeTogether(all: (t: string) => Row[]) {
     /* `?daily=1` 小美和 Rozi 在「日常」一起結過這一趟；行程沒結算時只說付過多少，結算了就說還差多少 */
     if (fn === 'trip_household_paid') {
       const [me, mei] = members(), d = Q.get('daily');
+      if (d === 'even') { const x = ((all('settlements').find(s => s.trip_id === trip()?.id)?.settlement_items ?? []) as Row[]).at(-1); return ok(x ? [{ from: x.from_member_id, to: x.to_member_id, paid: 0, left: 0, undone: true }] : []); }
       return ok(!d || !mei ? [] : [{ from: mei.id, to: me.id, paid: d === 'undo' ? 0 : 8949, left: trip()?.status === 'settled' ? (d === 'undo' ? 1210 : 51) : null, undone: d === 'undo' }]);
     }
     if (fn === 'trip_together' && Q.get('tgdb') === 'fail') return fail('', 'Failed to fetch');

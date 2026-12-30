@@ -241,12 +241,14 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const { data: settlements, isLoadingError: settleError, refetch: refetchSettlement } = useQuery({ ...settlementsOf(tripId), ...fresh });
   const settlement = settlements && (settlements[0] ?? null);
 
-  /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算 */
-  const { data: dailyPaid } = useQuery<DailyPaid[] | null>({
-    queryKey: ['trip-household-paid', tripId], retry: false,
+  /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算。
+     跟著那一次結算走：重算之後、或重讀失敗，都不能沿用舊的答案，不然會把還沒付的說成不用轉 */
+  const { data: dailyRows, isError: dailyFailed } = useQuery<DailyPaid[] | null>({
+    queryKey: ['trip-household-paid', tripId, settlement?.id ?? null], retry: false,
     queryFn: () => call<DailyPaid[] | null>('trip_household_paid', { p_trip: tripId }),
-    enabled: Boolean(tripId), ...fresh,
+    enabled: Boolean(tripId) && settlements !== undefined, ...fresh,
   });
+  const dailyPaid = dailyFailed ? undefined : dailyRows;
 
   // UX-2：從已確認的 settlement_items 反推每人淨額。
   // 原本的「計算依據」只吃「算清楚」那次 mutation 的暫存回應，重整後就空了，
@@ -267,21 +269,19 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
   // ── Derived state ─────────────────────────────────────────────────────────────
 
+  /* 跟日常剛好抵掉、不用轉的那幾筆：沒有要做的事，不算進「還沒付清」，不然整趟永遠停在差一筆 */
+  const skip = useMemo(() => skipIdsOf(dailyPaid), [dailyPaid]);
+  const toPay = useMemo(() => (settlement?.settlement_items ?? []).filter(i => i.is_cleared || !skip.includes(`${i.from_member_id}>${i.to_member_id}`)), [settlement, skip]);
+
   const pageState = useMemo<'pending' | 'partial' | 'done'>(() => {
     if (!trip) return 'pending';
     const display = deriveDisplayStatus(trip);
     if (display !== 'settled') return 'pending';
     if (!settlement) return 'pending';
-    const items = settlement.settlement_items ?? [];
-    if (items.length === 0) return 'done';
-    return items.every(i => i.is_cleared) ? 'done' : 'partial';
-  }, [trip, settlement]);
+    return toPay.every(i => i.is_cleared) ? 'done' : 'partial';
+  }, [trip, settlement, toPay]);
 
-  const progress = useMemo(() => {
-    const items   = settlement?.settlement_items ?? [];
-    const cleared = items.filter(i => i.is_cleared).length;
-    return { cleared, total: items.length };
-  }, [settlement]);
+  const progress = useMemo(() => ({ cleared: toPay.filter(i => i.is_cleared).length, total: toPay.length }), [toPay]);
 
   /* G-08 回顧卡（S-05-17）：數字帶符號，標籤純文字 */
   const highlights = useMemo(() => {
@@ -690,7 +690,9 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
 
         <div className="sec">誰付給誰</div>
         {/* 付清的是當時算好的那幾筆。之後又改了帳（例如補了代購），新的金額還沒有人付，不能標成付清 */}
-        <TransferView t={t} tx={txNow} clearedIds={txNow.map(x => `${x.from}>${x.to}`)} />
+        {toPay.length < items.length
+          ? <TransferView t={t} tx={txNow} withClear clearedIds={clearedIds} partIds={partIdsOf(dailyPaid)} skipIds={skip} />
+          : <TransferView t={t} tx={txNow} clearedIds={txNow.map(x => `${x.from}>${x.to}`)} />}
         {StaleNote}
         {staleSettlement && !role.mate && <div className="btnrow">{Recalc}</div>}
         {ProxyLines}
@@ -738,8 +740,9 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         withClear
         clearedIds={clearedIds}
         partIds={partIdsOf(dailyPaid)}
-        skipIds={skipIdsOf(dailyPaid)}
-        canClear={role.mate ? x => x.to === role.me : undefined}
+        skipIds={skip}
+        /* 只算差額的那種，要先知道日常那邊有沒有改回還沒；還沒讀到就先不給標，不然會標到不用轉的 */
+        canClear={x => !(settlement?.carries && !Array.isArray(dailyPaid)) && (!role.mate || x.to === role.me)}
         onClear={x => {
           const it = itemOf(x.from, x.to);
           if (it) clearItemMutation.mutate(it.id);

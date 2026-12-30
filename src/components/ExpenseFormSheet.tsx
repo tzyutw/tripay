@@ -439,13 +439,15 @@ export function fromExpense(
     onSpot: e.settled_on_spot, sponsor: e.is_sponsor,
     note: e.note ?? '', px,
   };
+  /* 代購要分得出「總額沒改過」，記下打開時的兩欄 */
+  const seen = (x: FormState): FormState => px.on ? { ...x, px: { ...px, sums: [x.forAmt, x.twdAmt] } } : x;
   /* 台幣是系統用匯率換算的：跟新增時一樣留空、顯示「自動」。填成使用者打的，改了外幣台幣不會跟著變，
      之後改匯率也不會重算。現在算出來的跟存著的不一樣（匯率清掉了）就照存著的，不追溯 */
   if (e.twd_from_rate && e.twd_amount != null) {
     const auto = { ...f, twdAmt: '' }, c = calc(formToExpense(auto, partsOfForm(auto)) as never, trip, members);
-    if (c.twdFromRate && c.twdTotal === Math.abs(e.twd_amount)) return auto;
+    if (c.twdFromRate && c.twdTotal === Math.abs(e.twd_amount)) return seen(auto);
   }
-  return f;
+  return seen(f);
 }
 
 export default function ExpenseFormSheet(props: Props) {
