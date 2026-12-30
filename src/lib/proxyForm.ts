@@ -13,8 +13,10 @@ export type ProxyWho =
   | { kind: 'person'; id: string; name: string; emoji: string; /** 剛打的，存檔時才加進通訊錄 */ fresh?: boolean }
   | { kind: 'hidden' };
 export interface ProxyDraft { id: string; who: ProxyWho | null; /** 誰幫的，空的＝付款人 */ by: string | null; amt: string; cash: boolean;
-  /** 存的是另一種幣別（行程後來改過幣別、又少一邊總額換不過來）：沒重填就原樣存回去 */ was?: { foreign: number | null; twd: number | null } }
-export interface ProxyForm { on: boolean; /** 剩下的怎麼分 */ rest: 'all' | 'own'; items: ProxyDraft[]; /** 一件都沒點就存時用的編號，重送才會是同一件 */ spare?: string }
+  /** 存的是另一種幣別（行程後來改過幣別、又少一邊總額換不過來）：沒重填就原樣存回去 */ was?: { foreign: number | null; twd: number | null };
+  /** 存的是另一種幣別、已經換好顯示成 `amt`：這一筆的金額都沒改就存回原本那個，不然每打開一次就被四捨五入改掉一兩元 */
+  kept?: { foreign: number | null; twd: number | null; amt: string } }
+export interface ProxyForm { on: boolean; /** 剩下的怎麼分 */ rest: 'all' | 'own'; items: ProxyDraft[]; /** 一件都沒點就存時用的編號，重送才會是同一件 */ spare?: string; /** 打開時這一筆的外幣、台幣欄。跟現在一樣＝總額沒改 */ sums?: [string, string] }
 
 export const NO_PROXY: ProxyForm = { on: false, rest: 'own', items: [] };
 export const blankItem = (): ProxyDraft => ({ id: newId(), who: null, by: null, amt: '', cash: false });
@@ -35,8 +37,13 @@ const inTwd = (cur: string) => cur === 'TWD';
 /** 另一種幣別的金額照這一筆的比例換過來。整筆少了一邊就換不了 */
 function turn(w: { foreign: number | null; twd: number | null }, toTwd: boolean, foreign: number | null, twd: number | null, dec: number): number | null {
   const a = toTwd ? w.foreign : w.twd, from = toTwd ? foreign : twd, to = toTwd ? twd : foreign;
-  return a && from && to ? Math.round(a * to / from * 10 ** dec) / 10 ** dec : null;
+  return a && from && to ? Math.max(1, Math.round(a * to / from * 10 ** dec)) / 10 ** dec : null;
 }
+/** 換過幣別的那幾件能不能照原本存的存回去：總額沒改、有填金額的每一件都沒動過。只要有一件要用新的幣別，就全部用新的，同一筆不能混 */
+const asSaved = (f: FormState): boolean => {
+  const px = f.px!;
+  return px.sums?.[0] === f.forAmt && px.sums[1] === f.twdAmt && px.items.every(i => i.kept ? i.kept.amt === i.amt : i.was || !parseAmount(i.amt));
+};
 /** 開了但一件都沒有＝先記一件還沒填的 */
 export const withSpare = (f: FormState): FormState => f.px?.on && !f.px.items.length ? { ...f, px: { ...f.px, items: [{ ...blankItem(), id: f.px.spare ?? newId() }] } } : f;
 /** 消費換了新編號（變成另一筆），件的編號也要一起換 */
@@ -45,9 +52,9 @@ export const renewIds = (f: FormState): FormState => f.px ? { ...f, px: { ...f.p
 export const dropHidden = (f: FormState, there: ExpenseProxyItem[]): FormState => f.px ? { ...f, px: { ...f.px, items: f.px.items.map(i => i.who?.kind === 'hidden' && !there.some(t => t.id === i.id && t.outside) ? { ...i, who: null } : i) } } : f;
 export function proxyItems(f: FormState, cur: string): ExpenseProxyItem[] {
   if (!f.px?.on) return [];
-  const dec = decimalsFor(cur);
+  const dec = decimalsFor(cur), saved = asSaved(f);
   return f.px.items.map((i, sort_order) => {
-    const a = parseAmount(dec ? i.amt : roundWholeAmount(i.amt)) || null, w = a ? null : i.was;
+    const a = parseAmount(dec ? i.amt : roundWholeAmount(i.amt)) || null, w = saved && i.kept ? i.kept : a ? null : i.was;
     return {
       id: i.id, expense_id: '', sort_order, cash: i.cash, buyer_member_id: i.by === f.payer ? null : i.by,
       for_member_id: i.who?.kind === 'member' ? i.who.id : null, outside: i.who?.kind === 'person' || i.who?.kind === 'hidden',
@@ -73,7 +80,7 @@ export function fromProxies(e: ExpenseWithSplits, cur: string): ProxyForm {
       const mine = inTwd(cur) ? raw.twd : raw.foreign, other = mine == null ? raw.twd ?? raw.foreign : null;
       /* 換得過來就換好固定下來，之後跟自己填的一樣 */
       const a = mine ?? (other == null ? null : turn(raw, inTwd(cur), e.foreign_amount, e.twd_amount, decimalsFor(cur))), amt = a == null ? '' : formatAmount(String(a), 2);
-      return { id: i.id, by: i.buyer_member_id, cash: i.cash, amt, ...(other != null && a == null ? { was: raw } : {}),
+      return { id: i.id, by: i.buyer_member_id, cash: i.cash, amt, ...(other == null ? {} : a == null ? { was: raw } : { kept: { ...raw, amt } }),
         who: i.for_member_id ? { kind: 'member', id: i.for_member_id } : !i.outside ? null
           : n ? { kind: 'person', id: n.person_id, name: n.name, emoji: n.emoji } : { kind: 'hidden' } };
     }),

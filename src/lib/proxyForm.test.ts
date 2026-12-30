@@ -1,7 +1,7 @@
 /* 記一筆的代購：表單怎麼變成要存的資料、什麼時候擋下來 */
 import { describe, expect, it } from 'vitest';
 import { blankItem, dropHidden, renewIds, fromProxies, proxyError, proxyRows, togglePerson, withProxy, NO_PROXY, type ProxyDraft, type ProxyForm } from './proxyForm';
-import { buildRows, type FormState } from '@/components/ExpenseFormSheet';
+import { buildRows, fromExpense, type FormState } from '@/components/ExpenseFormSheet';
 import { loadDraft, saveDraft, worthKeeping } from './expenseDraft';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 
@@ -114,4 +114,63 @@ describe('審查抓到的', () => {
     expect(proxyRows(dropHidden(f, [{ id: 'h', outside: true } as never]), 'JPY')[0]).toMatchObject({ outside: true });
   });
   it('外幣整數的件存檔前四捨五入', () => expect(proxyRows(form({ items: [it1({ amt: '150.6' })] }), 'JPY')[0].amount_foreign).toBe(151));
+});
+
+describe('換過行程幣別，打開再存', () => {
+  type Amt = [number | null, number | null];
+  /** 存著的那一筆：外幣、台幣總額，每件 [外幣, 台幣] */
+  const saved = (foreign: number, twd: number, items: Amt[], o = {}) => ({ id: 'e', title: '百貨', expense_date: '2026-03-14', payer_member_id: 'a', expense_type: 'shared', individual_member_id: null,
+    foreign_amount: foreign, twd_amount: twd, twd_from_rate: false, split_fill_currency: 'TWD', payment_method: 'cash', payment_label: '現金',
+    expense_splits: members.map(m => ({ member_id: m.id, is_participating: true, split_amount: null, split_amount_foreign: null })),
+    expense_proxy_items: items.map(([f, t], k) => ({ id: `i${k}`, sort_order: k, buyer_member_id: null, for_member_id: null, outside: true, amount_foreign: f, amount_twd: t, cash: false, expense_proxy_names: { person_id: 'p1', name: '阿明', emoji: '' } })), ...o }) as unknown as ExpenseWithSplits;
+  const none = { cash_rate_twd: null, cash_rate_foreign: null };
+  const open = (e: ExpenseWithSplits, cur: string, rate = none as never) => fromExpense(e, members as never, rate, cur);
+  const amts = (f: FormState, cur: string) => proxyRows(f, cur).map(i => [i.amount_foreign, i.amount_twd]);
+  /* 100／3 換不整：外幣 100 是台幣 21、33 是 6.93、1,001 是 210.21，換成新幣別一定有零頭 */
+  const jpy: Amt[] = [[33, null], [1001, null]];
+
+  it('外幣改成台幣：只改備註，件的金額一毛都不變；連開三次也一樣', () => {
+    let e = saved(10000, 2100, jpy);
+    for (let n = 0; n < 3; n++) {
+      const f = open(e, 'TWD');
+      expect(f.px!.items.map(i => i.amt), '畫面還是台幣').toEqual(['6.93', '210.21']);
+      expect(amts({ ...f, note: '補一句' }, 'TWD')).toEqual(jpy);
+      e = saved(10000, 2100, amts(f, 'TWD') as Amt[]);
+    }
+  });
+  it('台幣改成外幣：一樣', () => {
+    const f = open(saved(9999, 2099, [[null, 333], [null, 101]]), 'JPY');
+    expect(amts({ ...f, title: '改名' }, 'JPY')).toEqual([[null, 333], [null, 101]]);
+  });
+  it('改一件、改總額、多填一件：全部用現在的幣別，不會一半一半', () => {
+    const f = open(saved(10000, 2100, jpy), 'TWD'), px = f.px!;
+    const edit = (items: ProxyDraft[]) => ({ ...f, px: { ...px, items } });
+    expect(amts(edit([{ ...px.items[0], amt: '8' }, px.items[1]]), 'TWD')).toEqual([[null, 8], [null, 210.21]]);
+    expect(amts({ ...f, twdAmt: '2,200' }, 'TWD')).toEqual([[null, 6.93], [null, 210.21]]);
+    expect(amts(edit([...px.items, it1({ amt: '50' })]), 'TWD')).toEqual([[null, 6.93], [null, 210.21], [null, 50]]);
+  });
+  it('改掉又改回來＝沒改；只改幫誰、收現金、多一件還沒填的，也照原本的', () => {
+    const f = open(saved(10000, 2100, jpy), 'TWD'), px = f.px!;
+    expect(amts({ ...{ ...f, twdAmt: '2,200' }, twdAmt: f.twdAmt }, 'TWD')).toEqual(jpy);
+    expect(amts({ ...f, px: { ...px, items: [{ ...px.items[0], cash: true, who: null }, px.items[1], it1()] } }, 'TWD')).toEqual([...jpy, [null, null]]);
+  });
+  it('台幣是系統用匯率算的，也照原本的', () => {
+    const f = open(saved(10000, 2100, [[null, 333]], { twd_from_rate: true }), 'JPY', { cash_rate_twd: 210, cash_rate_foreign: 1000 } as never);
+    expect(f.twdAmt).toBe('');
+    expect(amts(f, 'JPY')).toEqual([[null, 333]]);
+    expect(amts({ ...f, twdAmt: '2,500' }, 'JPY')).toEqual([[1586, null]]);
+  });
+  it('換過來不到最小單位：不會變成「還沒填」去吃掉整筆', () => {
+    const f = open(saved(210, 10000, [[null, 10]]), 'JPY');
+    expect(f.px!.items[0].amt).toBe('1');
+    expect(amts({ ...f, forAmt: '300' }, 'JPY')).toEqual([[1, null]]);
+  });
+  it('幾件換過來各自進位、加起來多 1 元：沒改金額就不會被擋', () => {
+    const f = open(saved(21, 101, [[null, 53], [null, 48]]), 'JPY');
+    expect(f.px!.items.map(i => i.amt)).toEqual(['11', '10']);
+    expect(proxyError(f, 'JPY', 101)).toBe('');
+    const g = open(saved(5, 100, [[null, 50], [null, 50]]), 'JPY');
+    expect(g.px!.items.map(i => i.amt)).toEqual(['3', '3']);
+    expect(proxyError(g, 'JPY', 100)).toBe('');
+  });
 });
