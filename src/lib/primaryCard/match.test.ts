@@ -251,9 +251,33 @@ describe('不會漏記、也不會重複記（審查 2026-12-30 找到的）', (
       expect(by(next(r(b, '12/12', '1,508'), r(b, '12/12', '1,501')))).toEqual([0, [1508, 'daily'], [1501, 'had']]);      // 差幾元：配最接近的
     }
   });
+  it('除不盡的零頭在第一期或最後一期：3,000～29,900 每一種整筆都會問；中間期一樣會問；差太多不問', () => {
+    const miss: string[] = []; let n = 0;
+    for (const of of [3, 6, 9, 12, 24]) for (let w = 3000; w < 30000; w += 700) for (const k of [1, 2, of]) for (const last of [false, true]) {
+      const base = Math.floor(w / of), amt = k === (last ? of : 1) ? w - base * (of - 1) : base, no = String(k).padStart(2, '0');
+      const m = 8 + k, mm = String(m % 12 + 1).padStart(2, '0'), ym = `${2026 + Math.floor(m / 12)}-${mm}`;                    // 9/10 刷，第 1 期在 10 月帳單
+      for (const name of [`大象電器分期 ${no}/${of}`, ...(k < 3 ? ['大象電器分期'] : [])]) { n++; if (planPrimary(rowsOf(`09/10 ${mm}/12 ${name} ${amt} 3821`), bare({ ym }, [entry('w', '2026-09-10', '洗衣機', w)]), NONE).ask.length !== 1) miss.push(`${w}/${of} ${name} ${amt}`); }
+    }
+    expect([n > 1900, miss]).toEqual([true, []]);
+    expect(planPrimary(rowsOf('09/10 10/12 大象電器分期 02/06 1,700 3821'), bare({ ym: '2026-10' }, [entry('w', '2026-09-10', '洗衣機', 10000)]), NONE).ask).toEqual([]);
+    /* 第一期認過，第二期不再問也不多記 */
+    const E = [entry('w', '2026-09-10', '洗衣機', 10000)], past = after('2026-10', bare({}, E), '09/10 10/12 大象電器分期 01/06 1,670 3821'), q = planPrimary(rowsOf('09/10 11/12 大象電器分期 02/06 1,666 3821'), bare({ past }, E), NONE);
+    expect([past[0].kind, q.ask.length, q.decided[0].kind]).toEqual(['had', 0, 'had']);
+  });
+  it('同一天兩台都整筆記過：每一期問到的是金額最接近的那台', () => {
+    const E = [entry('a', '2026-09-10', '洗衣機', 18100), entry('b', '2026-09-10', '冰箱', 18000)], p = planPrimary(rowsOf('09/10 10/12 大象電器分期 01/12 1,500 3821'), bare({ ym: '2026-10' }, E), NONE);
+    expect([...p.twins.values()][0].refs).toEqual(['b']);
+  });
+  it('沒印第幾期、付到隔年：問一次，認了之後不再問；整筆刪掉就不拿來問', () => {
+    const E = [entry('w', '2026-09-10', '洗衣機', 24000)], one = after('2026-10', bare({}, E), '09/10 10/12 大象電器分期 1,000 3821'); expect(one[0].kind).toBe('had');
+    const r = '09/10 09/12 大象電器分期 1,000 3821', p = planPrimary(rowsOf(r), bare({ ym: '2027-09', past: one }, E), NONE); expect(p.ask).toHaveLength(1);
+    const two = [...one, ...after('2027-09', bare({ past: one }, E), r)], q = planPrimary(rowsOf('09/10 10/12 大象電器分期 1,000 3821'), bare({ ym: '2027-10', past: two }, E), NONE);
+    expect([two[1].refs, q.ask.length, q.decided[0].kind]).toEqual([['w'], 0, 'had']);
+    expect(planPrimary(rowsOf(r), bare({ ym: '2027-09', past: one }), NONE).ask).toEqual([]);
+  });
   it('繳款的各種寫法；退費不是繳款', () => {
     for (const n of ['自動扣款', '感謝您的付款', '自動轉帳扣繳', 'ATM繳費', '網路銀行繳款', '繳款-謝謝您', 'PAYMENT RECEIVED THANK YOU', '上期已繳金額', '跨行轉帳', '銀行代繳', '臨櫃繳納', '轉帳付款']) expect([n, isPay({ name: n, amt: -9870 })]).toEqual([n, true]);
-    for (const n of ['中華電信繳費退款', '中華電信繳費', '停車繳費', '自動扣款退款', 'MOON線上購物', 'LINE Pay付款', '現金回饋折抵']) expect([n, isPay({ name: n, amt: -500 })]).toEqual([n, false]);
+    for (const n of ['中華電信繳費退款', '中華電信繳費', '停車繳費', '自動扣款退款', 'MOON線上購物', 'LINE Pay付款', '現金回饋折抵', '已繳年費減免', '銀行代繳水費優惠', '轉帳付款沖銷', '跨行轉帳取消交易']) expect([n, isPay({ name: n, amt: -500 })]).toEqual([n, false]);
   });
   it('很長的店名、剛好切在 emoji 上：送出去的字存得進去', () => {
     const name = '長'.repeat(99) + '🐰🐰', p = planPrimary(rowsOf('11/03 11/04 店 100 3821').map(r => ({ ...r, name })), bare(), NONE), out = save(p, []).rows[0];

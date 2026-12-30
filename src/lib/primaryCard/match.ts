@@ -36,7 +36,7 @@ const twd = (n: number) => `$ ${Math.round(n).toLocaleString('en-US')}`;
 /** 繳上期帳單。店名後面接「繳費」又是負的（電信繳費、停車繳費）是退錢，不是繳卡費 */
 export const isPay = (r: { name: string; amt: number | null }) => {
   const n = r.name.normalize('NFKC');
-  return (r.amt ?? 0) < 0 && !/退|回饋|折抵|折讓|REFUND/i.test(n)
+  return (r.amt ?? 0) < 0 && !/退|回饋|折抵|折讓|減免|優惠|沖銷|取消|REFUND/i.test(n)
     && /繳款|扣繳|繳卡費|繳信用卡|自動轉帳|自動扣[款帳]|轉帳扣款|(感謝|謝謝).*付款|^付款|已付款|^(ATM|超商|網路|網銀|行動|語音|臨櫃|本行|信用卡|他行)?[^一-鿿]*繳費|PAYMENT.*(THANK|RECEIVED)|THANK.*PAYMENT|AUTO\s?PAY|^(上期)?已繳|^(ATM|超商|網路|網銀|行動|臨櫃)繳納|^(本行|他行|銀行)代繳|^跨行轉帳|^轉帳付款/i.test(n);
 };
 /** 店名後面印的外幣：DOTONBORI RAMEN JPY 8,400 */
@@ -160,7 +160,7 @@ const uidOf = (H: Household) => H.members.find(m => m.id === H.me)?.user_id ?? n
 /** said＝答過的：不是同一筆的換下一筆來問，是同一筆的不被別筆搶走 */
 export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: ReadonlyMap<string, boolean>, spent: ReadonlySet<string> = new Set()): Map<number, PrimaryTwin> {
   const used = new Set([...c.past.flatMap(p => p.plan && p.ym !== c.ym ? [] : p.refs), ...c.claimed, ...spent]), pairs: { r: ImportRow; t: PrimaryTwin; far: number }[] = [];
-  const me = c.H.me, uid = uidOf(c.H), mine = c.H.entries.filter(e => isMine(e, c.H) && !used.has(e.id));
+  const live = aliveIds(c), me = c.H.me, uid = uidOf(c.H), mine = c.H.entries.filter(e => isMine(e, c.H) && !used.has(e.id));
   const withWho = (e: HEntry) => { const w = e.household_shares.filter(s => s.member_id !== me).map(s => c.H.members.find(m => m.id === s.member_id)?.name).filter(Boolean).join('、'); return w ? `，跟${spaced(w)}一起的` : ''; };
   for (const r of rows) {
     if (!r.amt) continue;
@@ -178,8 +178,10 @@ export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: Readonl
       add({ refs: [p.id], kind: 'seen', place: '', line: `${+p.ym.slice(5)} 月帳單匯入過「${p.title}」${twd(amt)}，也是 ${md(day)}`, sure: like && !(inst && p.ym !== c.ym) }, like ? -.5 : 4);
     }
     const near = mine.filter(e => gapB(e.entry_date) <= 3);
-    /** 整筆的金額是不是「每期 × 期數」。沒印期數就試常見的 */
-    const whole = (w: number) => inst && (part ? [part.of] : TERMS).some(n => n > 1 && Math.abs(w - amt * n) <= n);
+    /** 這一期跟「整筆 ÷ 期數」差幾元；對不上是 null。沒印期數就試常見的。
+     *  除不盡的零頭整包擠在第一期或最後一期，那一期最多差「期數」那麼多元，其他期差不到 1 元 */
+    const off = (w: number) => { const d = !inst ? [] : (part ? [part.of] : TERMS).filter(n => n > 1).map(n => ({ n, d: Math.abs(w / n - amt) })).filter(x => x.d <= (part && part.n > 1 && part.n < part.of ? 1 : x.n)).map(x => x.d); return d.length ? Math.min(...d) : null; };
+    const whole = (w: number) => off(w) !== null, near1 = (w: number) => (off(w) ?? 0) / 100;           // 同一天兩台都像，先問最接近的
     const wholeX = { sure: false, plan: planKey(r, c.ym) ?? undefined, extra: `這是${part ? `第 ${part.n} 期，共 ${part.of} 期` : '分期'}。是同一筆的話，後面幾期也不會再問。` };
     if (amt < 0) {                                   // 退款：日常可能記成收入，或之前匯入時記成負的
       for (const e of near) if (e.kind === 'out' && e.amount === amt)
@@ -188,12 +190,16 @@ export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: Readonl
         add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」`, line: `日常 ${md(e.entry_date)} 把「${e.title}」記成收入 ${twd(e.amount)}`, sure: false }, gap(e.entry_date));
       continue;
     }
+    /* 沒印第幾期、又付過一年的：消費日會被當成今年，跟去年認過的對不上。問一次，之後照今年的認 */
+    if (inst && !part) for (const p of c.past) if (p.card_id === c.cardId && p.plan && p.ym < c.ym && p.plan !== planKey(r, c.ym) && p.plan.slice(0, -10) === planKey(r, c.ym)!.slice(0, -10)
+      && p.plan.slice(-5) === day.slice(5) && Math.abs(p.amount - amt) <= TERMS[TERMS.length - 1] && !p.refs.some(x => spent.has(x)) && p.refs.every(x => live.has(x)))
+      add({ refs: p.refs, kind: p.kind as 'had', trip_id: p.trip_id ?? undefined, place: p.place, line: `${p.ym.slice(0, 4)} 年 ${+p.ym.slice(5)} 月帳單的同一筆分期，算在${spaced(p.place)}`, ...wholeX }, 2 + Math.abs(p.amount - amt) / 100);
     const out = near.filter(e => e.kind === 'out');
     for (const e of out) {
       if (e.amount === amt)
         add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」`, line: `日常 ${md(e.entry_date)} 記了「${e.title}」${withWho(e)}`, sure: gapB(e.entry_date) === 0 }, gapB(e.entry_date));
       else if (whole(e.amount) && gap(e.entry_date) <= 3)
-        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」，整筆記過`, line: `日常 ${md(e.entry_date)} 記過整筆「${e.title}」${twd(e.amount)}`, ...wholeX }, gap(e.entry_date));
+        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」，整筆記過`, line: `日常 ${md(e.entry_date)} 記過整筆「${e.title}」${twd(e.amount)}`, ...wholeX }, gap(e.entry_date) + near1(e.amount));
     }
     /* 一張收據手動拆成兩筆 */
     if (!inst) out.forEach((a, i) => out.slice(i + 1).forEach(b => {
@@ -209,7 +215,7 @@ export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: Readonl
         const same = fx && f !== null && fx.cur === t.currency ? fx.amt === f : est !== null && (f !== null ? Math.abs(est - amt) / amt <= .08 : Math.round(est) === amt);
         if (!same) {
           if (gap(e.expense_date) <= 3 && est !== null && (whole(est) || part && f !== null && Math.abs(est - amt * part.of) / (amt * part.of) <= .08))
-            add({ refs: [e.id], kind: 'trip', trip_id: t.id, place: `${t.name}「${e.title}」，整筆記過`, line: `旅遊「${t.name}」${md(e.expense_date)} 記過整筆「${e.title}」${w !== null ? twd(w) : ''}`, ...wholeX }, gap(e.expense_date));
+            add({ refs: [e.id], kind: 'trip', trip_id: t.id, place: `${t.name}「${e.title}」，整筆記過`, line: `旅遊「${t.name}」${md(e.expense_date)} 記過整筆「${e.title}」${w !== null ? twd(w) : ''}`, ...wholeX }, gap(e.expense_date) + near1(est));
           continue;
         }
         const px = [...new Set((e.expense_proxy_items ?? []).flatMap(i => i.expense_proxy_names ? [i.expense_proxy_names.name] : []))], exact = f === null || Boolean(fx);
@@ -224,7 +230,7 @@ export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: Readonl
       const w = Number(e.twd_amount), all = w !== amt && gap(e.expense_date) <= 3 && whole(w);
       if (w !== amt && !all) continue;
       const own = e.card_id === c.cardId, who = spaced(s.trip_members.find(x => x.id === e.individual_member_id)?.name ?? '家人');
-      if (all) add({ refs: [e.id], kind: 'bill', trip_id: s.id, place: `${s.name}「${e.title}」，整筆記過`, line: `${s.name} ${md(e.expense_date)} 記過整筆「${e.title}」${twd(w)}${own ? '' : `，算${who}刷的`}`, ...wholeX }, gap(e.expense_date));
+      if (all) add({ refs: [e.id], kind: 'bill', trip_id: s.id, place: `${s.name}「${e.title}」，整筆記過`, line: `${s.name} ${md(e.expense_date)} 記過整筆「${e.title}」${twd(w)}${own ? '' : `，算${who}刷的`}`, ...wholeX }, gap(e.expense_date) + near1(w));
       else add({ refs: [e.id], kind: 'bill', trip_id: s.id, place: `${s.name}「${e.title}」`,
         ...(own ? { line: `${s.name} ${md(e.expense_date)} 記了「${e.title}」，也是正卡刷的`, sure: gap(e.expense_date) === 0 }
           : { line: `${s.name} ${md(e.expense_date)} 記了「${e.title}」，算${who}刷的`, sure: false, extra: `是同一筆的話，照帳單上那樣跟${who}要，不算你的。` }) }, gap(e.expense_date));
