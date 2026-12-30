@@ -81,7 +81,7 @@ describe('其他情境', () => {
     expect(cost(b)).toEqual(cost(a)); expect(cost(a)).toEqual({ mei: 334, ming: 333, rozi: 333 }); expect(both([b]).tx).toEqual(both([a]).tx);
   });
   it('隨機 500 筆：分攤加起來＝整筆、前後端轉帳一樣', () => {
-    let s = 7; const R = (n: number) => (s = (s * 1103515245 + 12345) % 2147483648) % n;
+    let s = 7; const R = (n: number) => (s = (s * 1103515245 + 12345) % 2147483648, Math.floor(s / 65536) % n);
     for (let n = 0; n < 500; n++) {
       const f = 100 + R(20000), t = 50 + R(5000); let room = f;
       const e = exp(Array.from({ length: 1 + R(4) }, () => {

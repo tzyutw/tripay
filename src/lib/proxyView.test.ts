@@ -62,7 +62,7 @@ describe('消費列的小標籤', () => {
 
 describe('計算依據', () => {
   it('隨機 300 趟：每個人各行加起來等於淨額，含付清過的', () => {
-    let seed = 7; const r = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n, one = <X,>(L: X[]) => L[r(L.length)];
+    let seed = 7; const r = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648, Math.floor(seed / 65536) % n), one = <X,>(L: X[]) => L[r(L.length)];
     let seen = 0;
     for (let n = 0; n < 300; n++) {
       const list = Array.from({ length: 1 + r(4) }, () => {

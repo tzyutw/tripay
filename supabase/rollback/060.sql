@@ -447,6 +447,13 @@ begin
       from auth.users u left join public.profiles p on p.id = u.id), '[]'::jsonb)
   );
 end $$;
+create or replace function public.trip_household_paid(p_trip uuid)
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('from', q.b, 'to', q.a, 'paid', s.paid, 'left', s.owed) order by q.a, q.b), '[]'::jsonb)
+    from (select distinct least(h.from_member_id, h.to_member_id) as a, greatest(h.from_member_id, h.to_member_id) as b
+            from household_settlement_trips h where h.trip_id = p_trip and h.from_member_id is not null and h.to_member_id is not null and can_see_trip(p_trip)) q
+   cross join lateral household_trip_state(p_trip, q.a, q.b) s;
+$$;
 drop function public.my_proxy_dues(), public.settle_proxy(uuid, int, date, jsonb, uuid), public.undo_proxy_settlement(uuid),
   public.take_proxies(uuid, uuid, date, jsonb, uuid, uuid), public.proxy_dues();
 drop table public.proxy_payments, public.proxy_settlements, public.expense_proxy_names, public.expense_proxy_items;

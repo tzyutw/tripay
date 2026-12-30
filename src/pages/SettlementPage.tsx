@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { deriveDisplayStatus } from '@/lib/deriveStatus';
 import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpense, type Tx } from '@/lib/summary';
 import { gap, money, memberLabel } from '@/lib/format';
-import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
+import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgDailyUndone, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
 import { clearItem, freshWhen, useRole } from '@/lib/together';
 import { pastFor, settlementView } from '@/lib/settlementView';
 import { spaced } from '@/lib/household/ledger';
@@ -791,7 +791,7 @@ function DailyPaidNote({ rows, nameOf }: { rows: DailyPaid[] | null | undefined;
     return (
       <p className="note calm" key={`${r.from}>${r.to}`} style={{ margin: '10px 14px 0' }}>
         <Icon name="warn" size={14} />{' '}
-        <span className="notebody">{msgDailyPaid(from, to, money(Math.abs(r.paid)), r.left === null ? null : money(Math.abs(r.left))).trim()}</span>
+        <span className="notebody">{(r.paid === 0 && r.left ? msgDailyUndone(from, to, money(Math.abs(r.left))) : msgDailyPaid(from, to, money(Math.abs(r.paid)), r.left === null ? null : money(Math.abs(r.left)))).trim()}</span>
       </p>
     );
   })}</>;

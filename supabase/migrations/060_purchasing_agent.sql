@@ -731,6 +731,21 @@ language sql stable security definer set search_path = public, pg_temp as $$
     from z, h, c;
 $$;
 
+-- 051 的那支，多了：在日常結過、後來改回還沒的。最近一次只算差額的行程，那一段已經從差額裡扣掉了，
+-- 行程頁的轉帳看不到，不提醒就會少給。paid 0＝日常那邊現在一毛都沒付
+create or replace function public.trip_household_paid(p_trip uuid)
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('from', q.b, 'to', q.a, 'paid', case when s.times > 0 then s.paid else 0 end, 'left', s.owed) order by q.a, q.b), '[]'::jsonb)
+    from (select distinct least(h.from_member_id, h.to_member_id) as a, greatest(h.from_member_id, h.to_member_id) as b
+            from household_settlement_trips h where h.trip_id = p_trip and h.from_member_id is not null and h.to_member_id is not null and can_see_trip(p_trip)
+          union
+          select least(i.from_member_id, i.to_member_id), greatest(i.from_member_id, i.to_member_id)
+            from settlement_items i join settlements s on s.id = i.settlement_id
+           where s.trip_id = p_trip and s.status = 'confirmed' and i.via_household and can_see_trip(p_trip)
+             and (select x.carries from settlements x where x.trip_id = p_trip and x.status = 'confirmed' order by x.created_at desc, x.id desc limit 1)) q
+   cross join lateral household_trip_state(p_trip, q.a, q.b) s;
+$$;
+
 -- ── 6. 分享頁（013）與後台（018）讀得到代購件，才算得出一樣的數字 ────────────
 create or replace function public.get_shared_trip(p_token text)
 returns jsonb language sql security definer set search_path = public, pg_temp stable as $$

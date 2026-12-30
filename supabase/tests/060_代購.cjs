@@ -167,9 +167,21 @@ run(A, viaHome(310, 310, next())); ok('一起付掉', state(), '2/0');
   ok('行程付 1,000、日常付 210、補代購 210、再補 90：每次都只剩新的那一段', got, [0, 210, 0, 210, 0, 90]);
 }
 
+console.log('— 日常付過、行程重新結算之後才改回還沒：行程頁要講還差多少');
+for (const [k, diff, want] of [[400, 0, 1000], [410, 210, 1210]]) {
+  const t = id(k), a = id(k + 1), b = id(k + 2), h = next(), note = () => JSON.parse(run(A, `select trip_household_paid('${t}')`)).map(x => [x.paid, Math.abs(x.left)]);
+  run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${t}','${A}','ZZ大邱','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
+  run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${a}','${t}','甲',0,'${id(11)}'),('${b}','${t}','小美',1,'${id(12)}') returning id`);
+  run(A, `update trips set owner_member_id='${a}' where id='${t}' returning id`);
+  const go = (v, carries) => { const x = next(); sql(`update trips set status='active' where id='${t}'; insert into settlements(id,trip_id,created_by,created_at,carries) values ('${x}','${t}','${A}',clock_timestamp(),${carries});` + (v ? `insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${x}','${b}','${a}',${v});` : '')); run(A, `select confirm_settlement('${x}','${A}')`); };
+  go(1000, false); run(A, viaHome(1000, 1000, h).replaceAll(T, t)); go(diff, true); ok(`差額 ${diff}：改回之前`, note(), [[1000, diff]]);
+  run(A, `select undo_household_settlement('${h}')`); ok(`差額 ${diff}：改回之後行程頁說還差 ${want}`, note(), [[0, want]]);
+  ok('外人看不到', run(D, `select trip_household_paid('${t}')`), '[]');
+}
+
 console.log('— 資料庫和前端算的一樣');
 {
-  let z = 11; const R = k => (z = (z * 1103515245 + 12345) % 2147483648) % k, js = [], ins = [];
+  let z = 11; const R = k => (z = (z * 1103515245 + 12345) % 2147483648, Math.floor(z / 65536) % k), js = [], ins = [];
   for (let i = 0; i < 400; i++) {
     const e = id(50000 + i), inTwd = !R(4), dec = R(3) ? 1 : 100, t = R(8) ? (100 + R(500000)) / (R(5) ? 1 : 10) : null, f = inTwd ? null : (100 * dec + R(90000)) / dec, base = inTwd ? t : f;
     let room = base ?? 0; if (inTwd && t == null) continue;
@@ -187,7 +199,7 @@ console.log('— 資料庫和前端算的一樣');
 
 console.log('— 混著來：行程標付清、日常付一部分、改回還沒、補代購');
 { /* 每一步都拿「應付總額－實際付過的」對日常說的金額。結算的金額用真的 usesCarry／paidBefore 算 */
-  let z = 5; const R = k => (z = (z * 1103515245 + 12345) % 2147483648) % k; let wrong = [], steps = 0;
+  let z = 5; const R = k => (z = (z * 1103515245 + 12345) % 2147483648, Math.floor(z / 65536) % k); let wrong = [], steps = 0; const did = [0, 0, 0, 0];
   for (let g = 0; g < 14; g++) {
     const t = id(80000 + g * 10), a = id(80001 + g * 10), b = id(80002 + g * 10), hist = [];
     run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${t}','${A}','ZZ${g}','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
@@ -209,11 +221,11 @@ console.log('— 混著來：行程標付清、日常付一部分、改回還沒
         const o = Number(sql(`select owed from household_trip_state('${t}','${a}','${b}')`)); if (!o) continue;
         const r = R(2) ? o : Math.sign(o) * 100, h = next(); run(A, viaHome(o, r, h).replaceAll(T, t)); paid += r; pays.push([h, r]); hist.push(`日常付${r}`);
       } else { if (!pays.length) continue; const [[h, r]] = pays.splice(R(pays.length), 1); run(A, `select undo_household_settlement('${h}')`); paid -= r; hist.push(`改回${r}`); }
-      steps++; const o = Number(sql(`select owed from household_trip_state('${t}','${a}','${b}')`));
+      steps++; did[op]++; const o = Number(sql(`select owed from household_trip_state('${t}','${a}','${b}')`));
       if (proxy && cur.carries && o !== D0 - paid) { wrong.push(`${hist.join(' ')}　說${o} 應${D0 - paid}`); break; }
     }
   }
-  ok(`${steps} 步，每一步金額都對`, wrong.slice(0, 4), []);
+  ok(`${steps} 步，每一步金額都對`, wrong.slice(0, 4), []); ok(`四種操作都真的跑到（${did}）`, did.every(x => x >= 5));
 }
 
 console.log('— 刪整趟');
