@@ -240,8 +240,19 @@ describe('不會漏記、也不會重複記（審查 2026-12-30 找到的）', (
     /* 第 4 期先匯一張截圖，再匯整份：洗衣機不能再抵一次 */
     const half = after('2026-12', bare({ past }, E), r('04', '12/12')[0]); expect(planPrimary(rowsOf(...r('04', '12/12')), bare({ ym: '2026-12', past: [...past, ...half] }, E), NONE).decided.map(d => d.kind)).toEqual(['daily']);
   });
+  it('同店同日、金額不同的兩台：下一期順序對調、只剩另一台、零頭那期，都不會抵錯', () => {
+    const E = [entry('w', '2026-09-10', '洗衣機', 18000)], r = (n: string, d: string, amt: string) => `09/10 ${d} 大象電器分期${n} ${amt} 3821`;
+    const by = (p: ReturnType<typeof planPrimary>) => [p.ask.length, ...p.decided.map(d => [d.r.amt, d.kind])];
+    for (const [a, b] of [[' 03/12', ' 04/12'], ['', '']]) {                                    // 有印、沒印第幾期
+      const past = after('2026-11', bare({}, E), r(a, '11/12', '1,500'), r(a, '11/12', '2,100')), next = (...t: string[]) => planPrimary(rowsOf(...t), bare({ ym: '2026-12', past }, E), NONE);
+      expect(past.map(p => [p.amount, p.kind])).toEqual([[1500, 'had'], [2100, 'daily']]);
+      expect(by(next(r(b, '12/12', '2,100'), r(b, '12/12', '1,500')))).toEqual([0, [2100, 'daily'], [1500, 'had']]);
+      expect(by(next(r(b, '12/12', '2,100')))).toEqual([0, [2100, 'daily']]);
+      expect(by(next(r(b, '12/12', '1,508'), r(b, '12/12', '1,501')))).toEqual([0, [1508, 'daily'], [1501, 'had']]);      // 差幾元：配最接近的
+    }
+  });
   it('繳款的各種寫法；退費不是繳款', () => {
-    for (const n of ['自動扣款', '感謝您的付款', '自動轉帳扣繳', 'ATM繳費', '網路銀行繳款', '繳款-謝謝您', 'PAYMENT RECEIVED THANK YOU']) expect([n, isPay({ name: n, amt: -9870 })]).toEqual([n, true]);
+    for (const n of ['自動扣款', '感謝您的付款', '自動轉帳扣繳', 'ATM繳費', '網路銀行繳款', '繳款-謝謝您', 'PAYMENT RECEIVED THANK YOU', '上期已繳金額', '跨行轉帳', '銀行代繳', '臨櫃繳納', '轉帳付款']) expect([n, isPay({ name: n, amt: -9870 })]).toEqual([n, true]);
     for (const n of ['中華電信繳費退款', '中華電信繳費', '停車繳費', '自動扣款退款', 'MOON線上購物', 'LINE Pay付款', '現金回饋折抵']) expect([n, isPay({ name: n, amt: -500 })]).toEqual([n, false]);
   });
   it('很長的店名、剛好切在 emoji 上：送出去的字存得進去', () => {

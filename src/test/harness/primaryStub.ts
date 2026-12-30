@@ -27,16 +27,19 @@ const expense = (id: string, trip_id: string, date: string, title: string, f: nu
   payer_member_id: payer, expense_type: 'shared', individual_member_id: null, settled_on_spot: false, is_sponsor: false, split_fill_currency: 'TWD', deleted_at: null, card_id: null, created_by: 'u1', updated_by: null, version: 1, created_at: AT, updated_at: AT, expense_splits: [], expense_proxy_items: [], ...x });
 const prow = (pos: number, kind: string, title: string, md: string, amount: number, x: Row = {}): Row => ({ id: `r${pos}`, card_id: 'c-main', ym: YM, pos, raw: title, title, bill_date: d(md), book_date: d(md), post_date: d(md), amount, frn: null, kind, refs: [], trip_id: null, place: '', plan: null, added: false, filled: false, ...x });
 
+/** 跟旅遊那邊的 `?members=noemoji` 同一個開關 */
+const em = (e: string) => new URLSearchParams(location.search).get('members') === 'noemoji' ? '' : e;
+
 /** 接在副卡的假資料後面 */
 export function pcSeed(rows: Tables) {
   T = rows;
-  rows.household_members = [{ id: me, name: 'Rozi', emoji: '🐵', user_id: 'u1', sort_order: 0, person_id: 'p-rozi' }, { id: mei, name: long ? '住在隔壁巷子的小美阿姨👨‍👩‍👧' : '小美', emoji: '', user_id: null, sort_order: 1, person_id: 'p-mei' }];
+  rows.household_members = [{ id: me, name: 'Rozi', emoji: em('🐵'), user_id: 'u1', sort_order: 0, person_id: 'p-rozi' }, { id: mei, name: long ? '住在隔壁巷子的小美阿姨👨‍👩‍👧' : '小美', emoji: '', user_id: null, sort_order: 1, person_id: 'p-mei' }];
   rows.households = [{ id: 'hh', owner_id: 'u1' }];
   rows.household_entries = []; rows.primary_card_rows = [];
   if (mode === 'none') return;
   const name = long ? '2026 大阪賞楓然後轉車去京都再回來的那一趟🍁' : '大阪賞楓';
-  const m = [['pc1', 'Rozi', '🐵', 'p-rozi'], ['pc2', '小美', '🐱', 'p-mei'], ['pc3', '阿明', '', null]].map(([id, n, emoji, person_id], i) => ({ id, trip_id: 'pc-osaka', name: n, emoji, person_id, user_id: i ? null : 'u1', sort_order: i, linked_profile_id: null, role: null, created_at: AT }));
-  rows.trip_members.push(...m, ...['p-rozi', 'p-mei'].map((p, i) => ({ id: `${ST}~${p}`, trip_id: ST, name: i ? '小美' : 'Rozi', emoji: i ? '🐱' : '🐵', person_id: p, user_id: null, sort_order: i, linked_profile_id: null, role: null, created_at: AT })));
+  const m = [['pc1', 'Rozi', '🐵', 'p-rozi'], ['pc2', '小美', '🐱', 'p-mei'], ['pc3', '阿明', '', null]].map(([id, n, emoji, person_id], i) => ({ id, trip_id: 'pc-osaka', name: n, emoji: em(emoji as string), person_id, user_id: i ? null : 'u1', sort_order: i, linked_profile_id: null, role: null, created_at: AT }));
+  rows.trip_members.push(...m, ...['p-rozi', 'p-mei'].map((p, i) => ({ id: `${ST}~${p}`, trip_id: ST, name: i ? '小美' : 'Rozi', emoji: em(i ? '🐱' : '🐵'), person_id: p, user_id: null, sort_order: i, linked_profile_id: null, role: null, created_at: AT })));
   const trip = { owner_id: 'u1', emoji: '🍁', share_token: 'tok-pc', collab_enabled: false, cover_path: null, settlement_mode: 'direct', hub_member_id: null, payment_methods: null, cash_rate_twd: null, cash_rate_foreign: null, tone_seq: null, status: 'active', created_at: AT, updated_at: AT };
   rows.trips.push({ ...trip, id: 'pc-osaka', name, currency: 'JPY', kind: 'trip', card_id: null, start_date: d('10-21'), end_date: d('10-25'), owner_member_id: 'pc1', trip_members: m },
     { ...trip, id: ST, name: '11 月帳單', emoji: '💳', currency: 'TWD', kind: 'statement', card_id: 'c-main', start_date: d('10-16'), end_date: d('11-15'), owner_member_id: `${ST}~p-rozi`, share_token: 'tok-pcst' });

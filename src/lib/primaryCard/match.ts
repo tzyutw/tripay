@@ -37,7 +37,7 @@ const twd = (n: number) => `$ ${Math.round(n).toLocaleString('en-US')}`;
 export const isPay = (r: { name: string; amt: number | null }) => {
   const n = r.name.normalize('NFKC');
   return (r.amt ?? 0) < 0 && !/退|回饋|折抵|折讓|REFUND/i.test(n)
-    && /繳款|扣繳|繳卡費|繳信用卡|自動轉帳|自動扣[款帳]|轉帳扣款|(感謝|謝謝).*付款|^付款|已付款|^(ATM|超商|網路|網銀|行動|語音|臨櫃|本行|信用卡|他行)?[^一-鿿]*繳費|PAYMENT.*(THANK|RECEIVED)|THANK.*PAYMENT|AUTO\s?PAY/i.test(n);
+    && /繳款|扣繳|繳卡費|繳信用卡|自動轉帳|自動扣[款帳]|轉帳扣款|(感謝|謝謝).*付款|^付款|已付款|^(ATM|超商|網路|網銀|行動|語音|臨櫃|本行|信用卡|他行)?[^一-鿿]*繳費|PAYMENT.*(THANK|RECEIVED)|THANK.*PAYMENT|AUTO\s?PAY|^(上期)?已繳|^(ATM|超商|網路|網銀|行動|臨櫃)繳納|^(本行|他行|銀行)代繳|^跨行轉帳|^轉帳付款/i.test(n);
 };
 /** 店名後面印的外幣：DOTONBORI RAMEN JPY 8,400 */
 export const foreignOf = (name: string): { cur: string; amt: number; text: string } | null => {
@@ -139,13 +139,13 @@ const aliveIds = (c: PrimaryCtx) => new Set([...c.H.entries.filter(e => isMine(e
 /** 我付的；匯入時記的那筆，後來改成別人付的也算（不然再匯一次又多一筆） */
 const isMine = (e: HEntry, H: Household) => e.payer_member_id === H.me || e.source === 'card_import' && Boolean(e.created_by) && e.created_by === uidOf(H);
 /** 之前認過「整台都記過了」的分期，這期不再問。那筆已經刪掉的話要重新問。
- *  一筆整台只抵帳單上的一筆：同一天買兩台、只記過一台，另一台還是要記 */
+ *  一筆整台只抵帳單上的一筆：同一天買兩台、只記過一台，另一台還是要記。每期金額也要對得上，先配最接近的 */
 export function knownPlans(rows: ImportRow[], c: PrimaryCtx): Map<number, PrimaryRow> {
   const out = new Map<number, PrimaryRow>(), alive = aliveIds(c), gone = new Set(c.past.filter(p => p.plan && p.ym === c.ym).flatMap(p => p.refs));
-  for (const r of rows) {
-    const k = planKey(r, c.ym), p = k && c.past.find(x => x.card_id === c.cardId && x.plan === k && x.amount > 0 && x.refs.every(id => alive.has(id) && !gone.has(id)));
-    if (p && (r.amt ?? 0) > 0) { out.set(r.id, p); p.refs.forEach(x => gone.add(x)); }
-  }
+  const pairs = rows.flatMap(r => { const k = planKey(r, c.ym), amt = r.amt ?? 0;
+    return !k || amt <= 0 ? [] : c.past.filter(x => x.card_id === c.cardId && x.plan === k && x.amount > 0 && x.refs.every(id => alive.has(id) && !gone.has(id)))
+      .map(p => ({ r, p, far: Math.abs(p.amount - amt) })).filter(x => x.far <= (partOf(r.name)?.of ?? TERMS[TERMS.length - 1])); });      // 除不盡的零頭會擠在某一期，最多差「期數」那麼多元
+  for (const { r, p } of pairs.sort((x, y) => x.far - y.far)) if (!out.has(r.id) && !p.refs.some(x => gone.has(x))) { out.set(r.id, p); p.refs.forEach(x => gone.add(x)); }
   return out;
 }
 /** 帳單上哪些帳已經確定是正卡刷的：副卡那邊不必再拿它們來問 */
