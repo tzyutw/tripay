@@ -186,3 +186,4 @@ supabase/rollback/053.sql
 歷史資料匯入/automation/standard.cjs
 歷史資料匯入/automation/verify.cjs
 歷史資料匯入/checkpoint.json
+src/lib/settlementView.test.ts
