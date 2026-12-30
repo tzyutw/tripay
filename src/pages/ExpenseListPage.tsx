@@ -1,3 +1,4 @@
+import PrimaryLink from '@/components/primary/PrimaryLink';
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -597,6 +598,7 @@ export default function ExpenseListPage() {
             </div>
           )}
 
+          {bill && <PrimaryLink st={trip} />}
           {!bill && !isArchived && <ProxyTodos trip={trip} expenses={expenses} me={me} onEdit={openEdit} />}
           {!bill && <ProxyDues tripId={trip.id} expenses={expenses} />}
 

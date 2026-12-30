@@ -21,6 +21,7 @@ import { trip, expenses, members, settlementItems, allSettlementItems, settlemen
    所以它住在獨立的模組裡，並且排在所有畫面 import 之前。 */
 import './installStub';
 import './gmailStart';
+import { pcBill } from './primaryStub';
 import { pxPeople } from './proxyStub';
 
 import LoginPage from '@/pages/LoginPage';
@@ -45,6 +46,8 @@ import JoinPage from '@/pages/together/JoinPage';
 import TripInvitePage from '@/pages/together/TripInvitePage';
 import TripLogPage from '@/pages/together/TripLogPage';
 import OwedPage from '@/pages/owed/OwedPage';
+import PrimaryPage from '@/pages/cards/PrimaryPage';
+import DailyPage from '@/pages/daily/DailyPage';
 import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
@@ -87,6 +90,7 @@ const P2_ROUTES = [
   { path: '/settings', el: <SettingsPage /> }, { path: '/people', el: <PeoplePage /> },
   { path: '/people/:id/account', el: <PersonAccountPage /> }, { path: '/my-cards', el: <MyCardsPage /> }, { path: '/card-invite/:code', el: <InvitePage /> },
   { path: '/cards', el: <CardsPage /> }, { path: '/bills', el: <BillsPage /> }, { path: '/bills/import', el: <ImportPage /> },
+  { path: '/trips/:id/main', el: <PrimaryPage /> }, ...(new URLSearchParams(location.search).get('pc') ? [{ path: '/daily/*', el: <DailyPage /> }] : []),
   ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })),
 ];
 /* 多人一起記：從邀請、加入到結算都互相連得到 */
@@ -141,10 +145,12 @@ const SCREENS: Record<string, ScreenDef> = {
   cards:  { route: '/cards',  routes: P2_ROUTES },
   bills:  { route: '/bills',  routes: P2_ROUTES },
   import: { route: '/bills/import', routes: P2_ROUTES },
+  /* 帳單 → 你自己的正卡。資料要加 `&p2=1&pc=done` */
+  primary: { route: `/trips/${pcBill}/main`, routes: P2_ROUTES }, pcdaily: { route: Q0.get('go') ?? '/daily', routes: P2_ROUTES },
   mine:    { route: '/my-cards', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   account: { route: '/people/p-mei/account', routes: P2_ROUTES },
   invite:  { route: '/card-invite/demo', routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
-  bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? 'st-c-main-2026-09'}`, routes: P2_ROUTES },
+  bill:   { route: `/trips/${new URLSearchParams(location.search).get('st') ?? (Q0.get('pc') ? pcBill : 'st-c-main-2026-09')}`, routes: P2_ROUTES },
   tghome:   { route: '/', routes: TG_ROUTES },
   tgtrip:   { route: T, routes: TG_ROUTES },
   tgmore:   { route: `${T}/more`, routes: TG_ROUTES },

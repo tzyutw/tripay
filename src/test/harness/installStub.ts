@@ -7,6 +7,7 @@ import { localToday } from '@/lib/tripDays';
 import { trip, expenses, members, settlementItems, allSettlementItems, settlements,
          CONFIRMED_ID, noExpenses, tripMissing, membersHaveEmoji } from './fixtures';
 import { p2Rows } from './phase2Rows';
+import { isPc, pcOn, pcReads, pcRpc, pcSeed } from './primaryStub';
 import { PX_RPC, pxPeople, pxRpc, pxSeed, savedItems } from './proxyStub';
 
 /* 副卡記帳的假資料。沒帶 `?p2=` 就全是空的，旅遊畫面跟以前一模一樣 */
@@ -91,6 +92,7 @@ if (new URLSearchParams(location.search).get('daily')) Object.assign(rows, {
   household_entries: [localToday(), '2026-03-14'].map((entry_date, i) => ({ id: `d${i}`, kind: 'out', entry_date, title: '全家一起吃的海鮮餐廳', amount: 3000, payer_member_id: 'h-rozi',
     household_shares: ['h-rozi', 'h-mei'].map(member_id => ({ member_id, amount: 1500 })) })),
 });
+if (pcOn) pcSeed(rows as unknown as Record<string, Record<string, unknown>[]>);
 /* 記下有沒有真的送出寫入。「必填沒填就不該送出」這種斷言，
    光看畫面沒變是不夠的——畫面沒變也可能是送出了但回來的資料一樣。 */
 const writes: string[] = [];
@@ -489,13 +491,21 @@ function writeRpc(fn: string, args: WriteArgs) {
   };
   return q;
 }
+/** 正卡、日常的函式。`fail=lost`：其實寫進去了，只是沒等到回應 */
+function pcCall(fn: string, a: Row) {
+  if (!pcReads(fn)) writes.push(`rpc:${fn}`);
+  if (isHang()) return hangForever();
+  if (pcReads(fn) ? isFailRead() : isFailWrite()) return Promise.resolve(failResult('寫入'));
+  const r = pcRpc(fn, a);
+  return Promise.resolve(failNow() === 'lost' && !pcReads(fn) ? { data: null, error: { message: OFFLINE_MSG } } : r);
+}
 const stub = {
   from: (t: string) => chain(t),
   /* 實作-W-1b　**把 rpc 真正端出去的那一份露出來**。
      原本斷言讀的是 `__HARNESS_FIXTURE__.trip`（＝`rows.trips[0]`，一律套用過
      `?state=`），所以 rpc 回原始 `trip` 的時候它照樣是 settled——
      那條斷言在量「別人」，不是在量分享頁拿到什麼。 */
-  rpc: (fn: string, args?: { p_token?: string }) => isTogether(fn) ? Promise.resolve(isFailRead() || isFailWrite() && !/^(trip_|peek)/.test(fn) ? failResult('讀取') : TG.rpc(fn, (args ?? {}) as Row)) as never : fn in WRITE_RPC ? writeRpc(fn, args as never) : MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : PX_RPC.includes(fn) && !(fn === 'my_proxy_dues' ? isFailRead() : isFailWrite()) ? Promise.resolve(pxRpc(fn, (args ?? {}) as Row, all)) as never : isFailRead()
+  rpc: (fn: string, args?: { p_token?: string }) => isPc(fn) ? pcCall(fn, (args ?? {}) as Row) as never : isTogether(fn) ? Promise.resolve(isFailRead() || isFailWrite() && !/^(trip_|peek)/.test(fn) ? failResult('讀取') : TG.rpc(fn, (args ?? {}) as Row)) as never : fn in WRITE_RPC ? writeRpc(fn, args as never) : MY_RPC.includes(fn) ? Promise.resolve(isFailRead() ? failResult('讀取') : recordRpc({ data: myRpc(fn, new URLSearchParams(location.search), linkState, !membersHaveEmoji) as never, error: null })) : isHang() ? hangForever() : PX_RPC.includes(fn) && !(fn === 'my_proxy_dues' ? isFailRead() : isFailWrite()) ? Promise.resolve(pxRpc(fn, (args ?? {}) as Row, all)) as never : isFailRead()
     ? Promise.resolve(failResult('讀取') as unknown as { data: unknown; error: null })
     : Promise.resolve(recordRpc({
     /* 分享頁的 RPC 查不到 token 時回 null（get_shared_trip 的實際行為） */

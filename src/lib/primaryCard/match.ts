@@ -19,6 +19,8 @@ export interface PrimaryRow {
   raw: string; title: string; bill_date: string;
   /** 記進日常時算哪一天（分期照入帳日） */
   book_date: string;
+  /** 帳單上的入帳日。同一天同店同金額、入帳日不同的，是兩筆 */
+  post_date: string;
   amount: number; frn: string | null;
   kind: RowKind; refs: string[]; trip_id: string | null; place: string; plan: string | null;
   /** 匯入時才補進行程的，不是本來就有的 */
@@ -31,7 +33,12 @@ const DAY = 86_400_000, dayNo = (d: string) => Date.parse(d) / DAY;
 const twd = (n: number) => `$ ${Math.round(n).toLocaleString('en-US')}`;
 
 // ── 讀懂帳單上的一筆 ──────────────────────────────────────────────────────────
-export const isPay = (r: { name: string; amt: number | null }) => (r.amt ?? 0) < 0 && /繳款|扣繳|繳費|自動轉帳/.test(r.name);
+/** 繳上期帳單。店名後面接「繳費」又是負的（電信繳費、停車繳費）是退錢，不是繳卡費 */
+export const isPay = (r: { name: string; amt: number | null }) => {
+  const n = r.name.normalize('NFKC');
+  return (r.amt ?? 0) < 0 && !/退|回饋|折抵|折讓|REFUND/i.test(n)
+    && /繳款|扣繳|繳卡費|繳信用卡|自動轉帳|自動扣[款帳]|轉帳扣款|(感謝|謝謝).*付款|^付款|已付款|^(ATM|超商|網路|網銀|行動|語音|臨櫃|本行|信用卡|他行)?[^一-鿿]*繳費|PAYMENT.*(THANK|RECEIVED)|THANK.*PAYMENT|AUTO\s?PAY/i.test(n);
+};
 /** 店名後面印的外幣：DOTONBORI RAMEN JPY 8,400 */
 export const foreignOf = (name: string): { cur: string; amt: number; text: string } | null => {
   const m = name.match(/\s([A-Z]{3})\s([\d,]+(?:\.\d+)?)$/), amt = m ? Number(m[2].replace(/,/g, '')) : 0;
@@ -42,6 +49,8 @@ export const partOf = (name: string): { name: string; n: number; of: number } | 
   const m = name.match(/^(.*?分期.*?)\s*[第(（]?\s*(\d{1,2})\s*期?\s*\/\s*共?\s*(\d{1,2})\s*期?[)）]?$/);
   return m && +m[2] >= 1 && +m[2] <= +m[3] ? { name: m[1].trim(), n: +m[2], of: +m[3] } : null;
 };
+/** 照字數截短，不會切到半個 emoji（切一半的字資料庫存不進去） */
+export const cut = (s: string, n: number) => [...s].slice(0, n).join('');
 export const titleOf = (name: string) => name.normalize('NFKC').replace(/\s[A-Z]{3}\s[\d,.]+$/, '').trim() || '沒讀到店名';
 /** 帳單上的消費日。分期每期都印原本那天，超過一年的（18、24 期）要用第幾期推回是哪一年 */
 export function billDate(r: Pick<ImportRow, 'date' | 'name'>, ym: string): string {
@@ -52,8 +61,11 @@ export function billDate(r: Pick<ImportRow, 'date' | 'name'>, ym: string): strin
   const best = [y - 3, y - 2, y - 1, y].reduce((a, v) => (off(v) <= off(a) ? v : a));
   return `${best}${d.slice(4)}`;
 }
+export const postDate = (r: Pick<ImportRow, 'post'>, ym: string) => fullDate(r.post, bmOf(ym));
+/** 有的帳單只寫「分期」，沒印第幾期 */
+const isPart = (name: string) => /分期(?!手續費)/.test(name);
 /** 日常記在哪一天。分期要照入帳日，不然 12 期全擠在同一個月 */
-export const bookDate = (r: ImportRow, ym: string) => partOf(r.name) ? fullDate(r.post, bmOf(ym)) : billDate(r, ym);
+export const bookDate = (r: ImportRow, ym: string) => isPart(r.name) ? postDate(r, ym) : billDate(r, ym);
 /** 同一家店：分店、退款、第幾期不算不同 */
 export const shopOf = (raw: string) => (partOf(raw)?.name ?? titleOf(raw)).replace(/[-－].*$/, '').replace(/退款$/, '').trim();
 
@@ -81,7 +93,9 @@ export function guess(raw: string, past: PrimaryRow[], entries: HEntry[], rows: 
 
 // ── 是不是記過了 ──────────────────────────────────────────────────────────────
 export interface PrimaryTwin {
-  key: string; refs: string[]; kind: 'had' | 'trip' | 'bill';
+  key: string; refs: string[]; 
+  /** seen＝這張卡之前匯入過的那一筆。認同一筆就不用再存 */
+  kind: 'had' | 'trip' | 'bill' | 'seen';
   /** 存下來的「算在哪裡」 */
   place: string;
   /** 問的時候那一行 */
@@ -99,22 +113,40 @@ export interface PrimaryCtx {
   claimed: ReadonlySet<string>;
 }
 
-/** 之前匯入過的，一筆抵一筆：先比同一張卡、同一天、同金額、同店名；
- *  再比同一期、同一天、同金額（PDF 和截圖讀出來的店名可能差幾個字） */
-export function already(rows: ImportRow[], c: Pick<PrimaryCtx, 'ym' | 'cardId' | 'past'>): Set<number> {
-  const pool = c.past.filter(p => p.card_id === c.cardId && p.kind !== 'pay'), out = new Set<number>();
-  for (const loose of [false, true]) for (const r of rows) {
+/** 之前匯入過、不必問的，一筆抵一筆：同一期、同一天、同金額、同店名；或月份選錯，連入帳日都一樣。
+ *  只印一個日期的帳單，跨期看不出是不是同一筆（可能是另一期的分期），留給 findPrimaryTwins 去問。
+ *  回傳帳單第幾筆 → 之前那一列的 id */
+export function already(rows: ImportRow[], c: Pick<PrimaryCtx, 'ym' | 'cardId' | 'past'>): Map<number, string> {
+  const pool = c.past.filter(p => p.card_id === c.cardId), out = new Map<number, string>();
+  for (const cross of [false, true]) for (const r of rows) {
     if (out.has(r.id)) continue;
-    const d = billDate(r, c.ym), i = pool.findIndex(p => p.bill_date === d && p.amount === r.amt && (loose ? p.ym === c.ym : p.raw === r.name));
-    if (i >= 0) { pool.splice(i, 1); out.add(r.id); }
+    const d = billDate(r, c.ym), post = postDate(r, c.ym);
+    const i = pool.findIndex(p => p.bill_date === d && p.amount === r.amt && p.raw === cut(r.name, 300) && (cross ? p.post_date === post && post !== d : p.ym === c.ym));
+    if (i >= 0) { out.set(r.id, pool[i].id); pool.splice(i, 1); }
   }
   return out;
 }
-const planKey = (r: ImportRow, ym: string) => { const p = partOf(r.name); return p && `${p.name}|${p.of}|${billDate(r, ym)}`; };
-/** 上個月認過「整台都記過了」的分期，這期不再問。日常那筆已經刪掉的話要重新問 */
-export function knownPlan(r: ImportRow, c: PrimaryCtx): PrimaryRow | undefined {
-  const k = planKey(r, c.ym);
-  return k ? c.past.find(x => x.card_id === c.cardId && x.plan === k && x.refs.every(id => c.H.entries.some(e => e.id === id && e.payer_member_id === c.H.me))) : undefined;
+/** 兩個店名有一半以上的字一樣：照片讀錯幾個字也認得 */
+const alike = (a: string, b: string) => {
+  const x = [...shopOf(a)], y = [...shopOf(b)], n = Math.max(x.length, y.length);
+  return x.filter(ch => { const i = y.indexOf(ch); if (i >= 0) y.splice(i, 1); return i >= 0; }).length * 2 >= n;
+};
+const planKey = (r: ImportRow, ym: string) => { const p = partOf(r.name); return isPart(r.name) ? `${cut(p?.name ?? titleOf(r.name), 300)}|${p?.of ?? '?'}|${billDate(r, ym)}` : null; };
+/** 沒印第幾期的，猜常見的期數 */
+const TERMS = [3, 6, 9, 10, 12, 15, 18, 20, 24, 30, 36];
+/** 還找得到的帳：日常我付的，和看得到的行程、帳單 */
+const aliveIds = (c: PrimaryCtx) => new Set([...c.H.entries.filter(e => isMine(e, c.H)).map(e => e.id), ...[...c.trips, ...c.sts].flatMap(t => t.expenses.filter(e => !e.deleted_at).map(e => e.id))]);
+/** 我付的；匯入時記的那筆，後來改成別人付的也算（不然再匯一次又多一筆） */
+const isMine = (e: HEntry, H: Household) => e.payer_member_id === H.me || e.source === 'card_import' && Boolean(e.created_by) && e.created_by === uidOf(H);
+/** 之前認過「整台都記過了」的分期，這期不再問。那筆已經刪掉的話要重新問。
+ *  一筆整台只抵帳單上的一筆：同一天買兩台、只記過一台，另一台還是要記 */
+export function knownPlans(rows: ImportRow[], c: PrimaryCtx): Map<number, PrimaryRow> {
+  const out = new Map<number, PrimaryRow>(), alive = aliveIds(c), gone = new Set(c.past.filter(p => p.plan && p.ym === c.ym).flatMap(p => p.refs));
+  for (const r of rows) {
+    const k = planKey(r, c.ym), p = k && c.past.find(x => x.card_id === c.cardId && x.plan === k && x.amount > 0 && x.refs.every(id => alive.has(id) && !gone.has(id)));
+    if (p && (r.amt ?? 0) > 0) { out.set(r.id, p); p.refs.forEach(x => gone.add(x)); }
+  }
+  return out;
 }
 /** 帳單上哪些帳已經確定是正卡刷的：副卡那邊不必再拿它們來問 */
 export const takenByPrimary = (past: PrimaryRow[]) => new Set(past.flatMap(p => p.kind === 'bill' ? [] : p.refs));
@@ -126,44 +158,60 @@ const canAdd = (t: TripBook, uid: string | null) => t.owner_id === uid && Boolea
 const uidOf = (H: Household) => H.members.find(m => m.id === H.me)?.user_id ?? null;
 
 /** said＝答過的：不是同一筆的換下一筆來問，是同一筆的不被別筆搶走 */
-export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: ReadonlyMap<string, boolean>): Map<number, PrimaryTwin> {
-  const used = new Set([...c.past.flatMap(p => p.plan ? [] : p.refs), ...c.claimed]), pairs: { r: ImportRow; t: PrimaryTwin; far: number }[] = [];
-  const me = c.H.me, uid = uidOf(c.H), mine = c.H.entries.filter(e => e.payer_member_id === me && !used.has(e.id));
+export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: ReadonlyMap<string, boolean>, spent: ReadonlySet<string> = new Set()): Map<number, PrimaryTwin> {
+  const used = new Set([...c.past.flatMap(p => p.plan && p.ym !== c.ym ? [] : p.refs), ...c.claimed, ...spent]), pairs: { r: ImportRow; t: PrimaryTwin; far: number }[] = [];
+  const me = c.H.me, uid = uidOf(c.H), mine = c.H.entries.filter(e => isMine(e, c.H) && !used.has(e.id));
   const withWho = (e: HEntry) => { const w = e.household_shares.filter(s => s.member_id !== me).map(s => c.H.members.find(m => m.id === s.member_id)?.name).filter(Boolean).join('、'); return w ? `，跟${spaced(w)}一起的` : ''; };
   for (const r of rows) {
     if (!r.amt) continue;
-    const amt = r.amt, day = billDate(r, c.ym), gap = (d: string) => Math.abs(dayNo(d) - dayNo(day));
+    const amt = r.amt, day = billDate(r, c.ym), post = postDate(r, c.ym), inst = isPart(r.name), book = inst ? post : day;
+    const gap = (d: string) => Math.abs(dayNo(d) - dayNo(day)), gapB = (d: string) => Math.min(gap(d), Math.abs(dayNo(d) - dayNo(book)));     // 分期也可能是每期自己記在扣款那天
     const add = (t: Omit<PrimaryTwin, 'key'>, far: number) => {
       const key = `${r.id}|${t.refs.join(',')}`, s = said.get(key);
       if (s !== false) pairs.push({ r, t: { ...t, key }, far: s ? -1 : far });
     };
-    const near = mine.filter(e => gap(e.entry_date) <= 3), part = partOf(r.name), fx = foreignOf(r.name);
-    if (amt < 0) {                                   // 退款：日常可能記成收入
+    const part = partOf(r.name), fx = foreignOf(r.name);
+    /* 這張卡之前匯入過很像的：店名讀得不一樣，或是跨期、帳單又只印一個日期 */
+    for (const p of c.past) if (p.card_id === c.cardId && p.kind !== 'pay' && !spent.has(p.id) && p.bill_date === day && p.amount === amt && (p.ym === c.ym || p.post_date === post)) {
+      if (partOf(p.raw) && part && partOf(p.raw)!.n !== part.n) continue;                       // 分期的下一期
+      const like = alike(p.raw, r.name);
+      add({ refs: [p.id], kind: 'seen', place: '', line: `${+p.ym.slice(5)} 月帳單匯入過「${p.title}」${twd(amt)}，也是 ${md(day)}`, sure: like && !(inst && p.ym !== c.ym) }, like ? -.5 : 4);
+    }
+    const near = mine.filter(e => gapB(e.entry_date) <= 3);
+    /** 整筆的金額是不是「每期 × 期數」。沒印期數就試常見的 */
+    const whole = (w: number) => inst && (part ? [part.of] : TERMS).some(n => n > 1 && Math.abs(w - amt * n) <= n);
+    const wholeX = { sure: false, plan: planKey(r, c.ym) ?? undefined, extra: `這是${part ? `第 ${part.n} 期，共 ${part.of} 期` : '分期'}。是同一筆的話，後面幾期也不會再問。` };
+    if (amt < 0) {                                   // 退款：日常可能記成收入，或之前匯入時記成負的
+      for (const e of near) if (e.kind === 'out' && e.amount === amt)
+        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」`, line: `日常 ${md(e.entry_date)} 記了退款「${e.title}」${twd(e.amount)}`, sure: gap(e.entry_date) === 0 }, gap(e.entry_date));
       for (const e of near) if (e.kind === 'in' && e.amount === -amt)
         add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」`, line: `日常 ${md(e.entry_date)} 把「${e.title}」記成收入 ${twd(e.amount)}`, sure: false }, gap(e.entry_date));
       continue;
     }
     const out = near.filter(e => e.kind === 'out');
     for (const e of out) {
-      if (part && Math.abs(e.amount - amt * part.of) <= part.of)
-        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」，整筆記過`, line: `日常 ${md(e.entry_date)} 記過整筆「${e.title}」${twd(e.amount)}`, sure: false,
-          extra: `這是第 ${part.n} 期，共 ${part.of} 期。是同一筆的話，後面幾期也不會再問。`, plan: planKey(r, c.ym)! }, gap(e.entry_date));
-      else if (!part && e.amount === amt)
-        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」`, line: `日常 ${md(e.entry_date)} 記了「${e.title}」${withWho(e)}`, sure: gap(e.entry_date) === 0 }, gap(e.entry_date));
+      if (e.amount === amt)
+        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」`, line: `日常 ${md(e.entry_date)} 記了「${e.title}」${withWho(e)}`, sure: gapB(e.entry_date) === 0 }, gapB(e.entry_date));
+      else if (whole(e.amount) && gap(e.entry_date) <= 3)
+        add({ refs: [e.id], kind: 'had', place: `日常「${e.title}」，整筆記過`, line: `日常 ${md(e.entry_date)} 記過整筆「${e.title}」${twd(e.amount)}`, ...wholeX }, gap(e.entry_date));
     }
     /* 一張收據手動拆成兩筆 */
-    if (!part) out.forEach((a, i) => out.slice(i + 1).forEach(b => {
+    if (!inst) out.forEach((a, i) => out.slice(i + 1).forEach(b => {
       if (a.entry_date === b.entry_date && gap(a.entry_date) <= 1 && a.amount + b.amount === amt)
         add({ refs: [a.id, b.id], kind: 'had', place: `日常「${a.title}」「${b.title}」`, line: `日常 ${md(a.entry_date)} 記了「${a.title}」${twd(a.amount)} 和「${b.title}」${twd(b.amount)}，加起來一樣`, sure: false }, 5 + gap(a.entry_date));
     }));
     for (const t of c.trips) {
       const m = meIn(t, uid), rate = Number(t.cash_rate_twd) > 0 && Number(t.cash_rate_foreign) > 0 ? Number(t.cash_rate_twd) / Number(t.cash_rate_foreign) : null;
       for (const e of t.expenses) {
-        if (e.deleted_at || e.is_sponsor || used.has(e.id) || gap(e.expense_date) > 3 || m && e.payer_member_id !== m) continue;      // 別人付的，不是同一筆
+        if (e.deleted_at || e.is_sponsor || used.has(e.id) || gapB(e.expense_date) > 3 || m && e.payer_member_id !== m) continue;      // 別人付的，不是同一筆
         const f = e.foreign_amount === null ? null : Number(e.foreign_amount), w = e.twd_amount === null ? null : Number(e.twd_amount), est = w ?? (f !== null && rate ? f * rate : null);
         /* 先比外幣；帳單沒印外幣才比台幣，匯率不同容許差 8% */
         const same = fx && f !== null && fx.cur === t.currency ? fx.amt === f : est !== null && (f !== null ? Math.abs(est - amt) / amt <= .08 : Math.round(est) === amt);
-        if (!same) continue;
+        if (!same) {
+          if (gap(e.expense_date) <= 3 && est !== null && (whole(est) || part && f !== null && Math.abs(est - amt * part.of) / (amt * part.of) <= .08))
+            add({ refs: [e.id], kind: 'trip', trip_id: t.id, place: `${t.name}「${e.title}」，整筆記過`, line: `旅遊「${t.name}」${md(e.expense_date)} 記過整筆「${e.title}」${w !== null ? twd(w) : ''}`, ...wholeX }, gap(e.expense_date));
+          continue;
+        }
         const px = [...new Set((e.expense_proxy_items ?? []).flatMap(i => i.expense_proxy_names ? [i.expense_proxy_names.name] : []))], exact = f === null || Boolean(fx);
         add({ refs: [e.id], kind: 'trip', trip_id: t.id, place: `${t.name}「${e.title}」`,
           line: `旅遊「${t.name}」${md(e.expense_date)} 記了「${e.title}」${fx && f !== null ? fx.text : w !== null ? twd(w) : ''}${px.length ? `，裡面有幫${spaced(px.join('、'))}代購的` : ''}`,
@@ -172,9 +220,12 @@ export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: Readonl
       }
     }
     for (const s of c.sts) if (s.card_id === c.cardId) for (const e of s.expenses) {
-      if (e.deleted_at || e.is_sponsor || isBilled(e) || used.has(e.id) || Number(e.twd_amount) !== amt || gap(e.expense_date) > 3) continue;
+      if (e.deleted_at || e.is_sponsor || isBilled(e) || used.has(e.id) || gapB(e.expense_date) > 3) continue;
+      const w = Number(e.twd_amount), all = w !== amt && gap(e.expense_date) <= 3 && whole(w);
+      if (w !== amt && !all) continue;
       const own = e.card_id === c.cardId, who = spaced(s.trip_members.find(x => x.id === e.individual_member_id)?.name ?? '家人');
-      add({ refs: [e.id], kind: 'bill', trip_id: s.id, place: `${s.name}「${e.title}」`,
+      if (all) add({ refs: [e.id], kind: 'bill', trip_id: s.id, place: `${s.name}「${e.title}」，整筆記過`, line: `${s.name} ${md(e.expense_date)} 記過整筆「${e.title}」${twd(w)}${own ? '' : `，算${who}刷的`}`, ...wholeX }, gap(e.expense_date));
+      else add({ refs: [e.id], kind: 'bill', trip_id: s.id, place: `${s.name}「${e.title}」`,
         ...(own ? { line: `${s.name} ${md(e.expense_date)} 記了「${e.title}」，也是正卡刷的`, sure: gap(e.expense_date) === 0 }
           : { line: `${s.name} ${md(e.expense_date)} 記了「${e.title}」，算${who}刷的`, sure: false, extra: `是同一筆的話，照帳單上那樣跟${who}要，不算你的。` }) }, gap(e.expense_date));
     }
@@ -208,7 +259,7 @@ export interface Decided { r: ImportRow; kind: RowKind; twin?: PrimaryTwin; plan
 export interface Answers { said: ReadonlyMap<string, boolean>; side: Readonly<Record<number, TripSide>>; picks: Readonly<Record<number, RowPick>> }
 
 export interface PrimaryPlan {
-  /** 之前記過、這次不用再記的 */
+  /** 之前記過、這次不用再記的（含剛剛認出來的） */
   before: Set<number>;
   twins: Map<number, PrimaryTwin>;
   missed: Map<number, TripBook>;
@@ -218,17 +269,19 @@ export interface PrimaryPlan {
   decided: Decided[];
 }
 export function planPrimary(rows: ImportRow[], c: PrimaryCtx, a: Answers): PrimaryPlan {
-  const before = already(rows, c), fresh = rows.filter(r => !before.has(r.id));
-  const plans = new Map(fresh.flatMap(r => { const p = knownPlan(r, c); return p ? [[r.id, p] as const] : []; }));
-  const twins = findPrimaryTwins(fresh.filter(r => !plans.has(r.id)), c, a.said);
+  const old = already(rows, c), rest = rows.filter(r => !old.has(r.id)), plans = knownPlans(rest, c);
+  const spent = new Set([...old.values(), ...[...plans.values()].flatMap(p => p.refs)]);
+  const twins = findPrimaryTwins(rest.filter(r => !plans.has(r.id)), c, a.said, spent);
+  const ask = rest.filter(r => twins.has(r.id) && !a.said.has(twins.get(r.id)!.key));
+  const seen = (r: ImportRow) => twins.get(r.id)?.kind === 'seen', before = new Set([...old.keys(), ...rest.filter(seen).map(r => r.id)]), fresh = rest.filter(r => !seen(r));
   const missed = missedOnTrip(fresh, c, new Set([...twins.keys(), ...plans.keys()]));
   const decided = fresh.map((r): Decided => {
     const plan = plans.get(r.id), twin = twins.get(r.id), trip = missed.get(r.id), side = a.side[r.id], g = guess(r.name, c.past, c.H.entries, c.H.categories, c.H.me);
-    const pick = a.picks[r.id] ?? { title: titleOf(r.name).slice(0, 100), category: g?.name ?? null, emoji: g?.emoji ?? '', scope: g?.scope ?? 'personal', off: false };
-    if (plan) return { r, kind: 'had', plan, pick };
-    if (twin) return { r, kind: twin.kind, twin, pick };
+    const pick = a.picks[r.id] ?? { title: cut(titleOf(r.name), 100), category: g?.name ?? null, emoji: g?.emoji ?? '', scope: g?.scope ?? 'personal', off: false };
+    if (plan) return { r, kind: plan.kind, plan, pick };
+    if (twin) return { r, kind: twin.kind as RowKind, twin, pick };
     if (trip && side && side !== 'no') return { r, kind: 'trip', trip, side, pick };
     return { r, kind: pick.off || !r.amt ? 'skip' : 'daily', pick };                  // 0 元的不記
   });
-  return { before, twins, missed, ask: fresh.filter(r => twins.has(r.id) && !a.said.has(twins.get(r.id)!.key)), decided };
+  return { before, twins, missed, ask, decided };
 }

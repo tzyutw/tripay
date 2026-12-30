@@ -184,6 +184,13 @@ describe('記一筆', () => {
       expect(Object.fromEntries(back.map(s => [s.member_id, s.amount]))).toEqual(Object.fromEntries(e.household_shares.map(s => [s.member_id, s.amount])));
     }
   });
+  it('退款（負的）：分法跟正的一樣，只是每個人都變號；存了再打開還是一樣', () => {
+    const d = { ...draftOf(rent(), 'me'), payer: 'me', mode: 'split' as const, who: ['mei', 'ming'], fix: {} }, plus = draftShares(d, 'me', 101), minus = draftShares(d, 'me', -101);
+    expect(minus.map(s => s.amount)).toEqual(plus.map(s => -s.amount)); expect(minus.reduce((a, s) => a + s.amount, 0)).toBe(-101);
+    const fixed = draftShares({ ...d, fix: { mei: 20 } }, 'me', -101), e = { ...rent(), amount: -101, split_mode: 'split' as const, household_shares: fixed.map(s => ({ ...s, repaid: 0, waived: 0, scope: 'home' as const })) };
+    expect(fixed.find(s => s.member_id === 'mei')!.amount).toBe(-20); expect(draftShares(draftOf(e, 'me'), 'me', -101)).toEqual(fixed);
+    expect(draftShares({ ...d, mode: 'lend', who: ['mei'] }, 'me', -50).map(s => s.amount)).toEqual([0, -50]);
+  });
   it('填的超過總額要擋；拿掉的人填過的不算', () => {
     expect(isOver(d({ mode: 'split', who: ['mei'], fix: { mei: 101 } }), 'me', 100)).toBe(true);
     expect(isOver(d({ mode: 'split', who: ['mei'], fix: { ming: 101 } }), 'me', 100)).toBe(false);

@@ -42,6 +42,8 @@ export interface HEntry {
   payer_member_id: string;
   split_mode: SplitMode;
   created_by: string | null;
+  /** card_import＝匯入帳單時記的正卡消費 */
+  source?: string;
   created_at: string;
   updated_at: string;
   household_shares: HShare[];

@@ -36,7 +36,7 @@ exp(A, drug, T, '2026-10-23', 'ZZ藥妝', 12600, null, t1, [t1, t2, t3], {}, [{ 
 exp(A, lamp, S, '2026-11-06', 'ZZ檯燈', null, 650, s1, [s2], { individual_member_id: s2, card_id: cB });
 ok('準備：代購那件存進去了，台幣是空的', get(A, `select my_proxy_dues()`).map(d => [d.name, d.left]), [['阿華👨‍👩‍👧', null]]);
 
-const row = (pos, raw, date, amount, kind, x = {}) => ({ id: next(), pos, raw, title: raw, bill_date: date, book_date: date, amount, frn: null, kind, refs: [], trip_id: null, place: '', plan: null, fill: false, entry: null, add: null, ...x });
+const row = (pos, raw, date, amount, kind, x = {}) => ({ id: next(), pos, raw, title: raw, bill_date: date, book_date: date, post_date: date, amount, frn: null, kind, refs: [], trip_id: null, place: '', plan: null, fill: false, entry: null, add: null, ...x });
 const daily = (pos, raw, date, amount, x = {}) => row(pos, raw, date, amount, 'daily', { ...x, entry: { id: next(), title: raw, category: '購物', emoji: '🛍️', scope: 'personal', ...(x.entry ?? {}) } });
 const bill = (rows, seen = 0, x = {}) => ({ save_id: next(), card_id: cA, ym: '2026-11', seen, rows, ...x });
 const save = p => `select save_primary_bill(${J(p)})`;
@@ -59,7 +59,7 @@ const main = bill(rows), before = count();
 console.log('\n誰能用');
 ok('沒登入：不能存、不能讀', [err(null, save(main)), err(null, `select 1 from primary_card_rows`)], ['42501', '42501']);
 ok('別人的卡、副卡、不存在的卡都擋', [err(D, save(main)), err(A, save({ ...main, card_id: cB })), err(A, save({ ...main, card_id: next() }))], ['42501', '42501', '42501']);
-ok('資料表不能直接寫', [err(A, `insert into primary_card_rows(id,owner_id,card_id,ym,pos,save_id,raw,title,bill_date,book_date,amount,kind) values ('${next()}','${A}','${cA}','2026-11',0,'${next()}','x','x','2026-11-01','2026-11-01',1,'skip')`), err(A, `update primary_card_rows set amount=1`), err(A, `delete from primary_card_rows`)], ['42501', '42501', '42501']);
+ok('資料表不能直接寫', [err(A, `insert into primary_card_rows(id,owner_id,card_id,ym,pos,save_id,raw,title,bill_date,book_date,post_date,amount,kind) values ('${next()}','${A}','${cA}','2026-11',0,'${next()}','x','x','2026-11-01','2026-11-01','2026-11-01',1,'skip')`), err(A, `update primary_card_rows set amount=1`), err(A, `delete from primary_card_rows`)], ['42501', '42501', '42501']);
 ok('裡面用的兩支不能直接叫', [err(A, `select primary_card_gate('${cA}')`), err(A, `select primary_card_entry('${mA}','${next()}','2026-11-01',1,'{}')`)], ['42501', '42501']);
 
 console.log('\n全部成功或全部不做');
@@ -70,6 +70,7 @@ broke('旅遊那筆拿來當日常的', row(13, 'x', '2026-11-01', 5, 'had', { r
 broke('同一筆日常被帳單上兩筆認走', row(13, 'x', '2026-10-18', 165, 'had', { refs: [coffee] }), 'HH001');
 broke('旅遊那筆拿來當副卡帳單的', row(13, 'x', '2026-11-01', 5, 'bill', { refs: [drug] }), 'HH001');
 broke('補台幣但那筆已經有台幣', row(13, 'x', '2026-11-01', 5, 'bill', { refs: [lamp], fill: true }), 'HH001');
+broke('整筆記過的洗衣機，同一期抵兩次', row(13, '大象電器分期 03/12', '2026-09-10', 1500, 'had', { refs: [washer], plan: '大象電器分期|12|2026-09-10' }), 'HH001');
 broke('不認得的種類', row(13, 'x', '2026-11-01', 5, 'zzz'), 'HH003');
 broke('記進日常卻沒有內容', row(13, 'x', '2026-11-01', 5, 'daily'), 'HH003');
 ok('台幣也沒被補上', sql(`select twd_amount is null from expenses where id='${drug}'`), 't');
@@ -116,30 +117,41 @@ ok('咖啡不是同一筆：日常多一筆 165', [get(A, `select primary_row_to
 ok('再按一次不會多', [get(A, `select primary_row_to_daily('${R(4)}',${J(ent())})`).status, paid() - sum0], ['again', 165]);
 ok('原本手動記的咖啡還在', sql(`select count(*) from household_entries where id='${coffee}' and deleted_at is null`), '1');
 ok('不記的也可以改', get(A, `select primary_row_to_daily('${R(12)}',${J(ent('悠遊卡'))})`).status, 'saved');
+/* 台幣拿不掉的時候整個擋下，不然同一筆錢行程一次、日常一次 */
+const stuck = m => { const c = [count(), paid()]; ok(m, [err(A, `select primary_row_to_daily('${R(8)}',${J(ent())})`), [count(), paid()], sql(`select twd_amount::int||'|'||(select filled from primary_card_rows where id='${R(8)}') from expenses where id='${drug}'`)], ['HH005', c, '2684|true']); };
+sql(`update trips set status='settled' where id='${T}'`); stuck('行程結算了：不能改，日常沒有多'); sql(`update trips set status='active' where id='${T}'`);
+sql(`update expense_proxy_items set amount_foreign=null, amount_twd=1342 where id='${item}'`); stuck('代購改成照台幣算了：不能改'); sql(`update expense_proxy_items set amount_foreign=6300, amount_twd=null where id='${item}'`);
 ok('藥妝不是同一筆：剛剛補的台幣要拿掉', [get(A, `select primary_row_to_daily('${R(8)}',${J(ent('SUN DRUG'))})`), sql(`select (twd_amount is null)||'|'||twd_pending from expenses where id='${drug}'`)], [{ status: 'saved', unfilled: 1 }, 'true|true']);
 ok('補進行程的、繳款的不能改', [err(A, `select primary_row_to_daily('${R(9)}',${J(ent())})`), err(A, `select primary_row_to_daily('${R(13)}',${J(ent())})`)], ['HH003', 'HH003']);
 ok('別人不能改我的', [err(B, `select primary_row_to_daily('${R(11)}',${J(ent())})`), err(null, `select primary_row_to_daily('${R(11)}',${J(ent())})`)], ['42501', '42501']);
 run(A, `select delete_household_entry('${none.entry.id}')`);
 ok('在日常刪掉的，可以再記回去', get(A, `select primary_row_to_daily('${none.id}',${J(ent('永盛'))})`).status, 'saved');
 
+sql(`update expenses set deleted_at=now() where id='${rows[9].add.id}'`);
+ok('補進行程的那筆在行程刪掉了：可以改記日常', get(A, `select primary_row_to_daily('${R(9)}',${J(ent('捷運'))})`).status, 'saved');
+
 console.log('\n整期拿掉');
+/* 健身那筆後來改成跟小美一起分，還沒還：也不能拿掉，不然小美欠的一起不見 */
+run(A, `select save_household_entry(${J({ id: gym.entry.id, kind: 'out', entry_date: '2026-11-12', category: '運動', title: '健身', amount: 1000, payer_member_id: mA, split_mode: 'split', scope: 'personal', shares: [{ member_id: mA, amount: 500 }, { member_id: mB, amount: 500 }] })})`);
 /* 購物那筆後來改成跟小美一起分，而且小美還了：不能拿掉 */
 run(A, `select save_household_entry(${J({ id: cloud.entry.id, kind: 'out', entry_date: '2026-10-20', category: '購物', title: 'ＭＯＯＮ', amount: 2380, payer_member_id: mA, split_mode: 'split', scope: 'personal', shares: [{ member_id: mA, amount: 1190 }, { member_id: mB, amount: 1190 }] })})`);
 run(A, `select settle_household('${mB}',1190,'2026-12-01',${J([{ entry_id: cloud.entry.id, left: 1190, repaid: 1190, waived: 0 }])})`);
 const tripBefore = sql(`select count(*)||'|'||sum(twd_amount) from expenses where deleted_at is null`), manualBefore = sql(`select count(*) from household_entries where source='manual' and deleted_at is null`);
 const mineNov = +sql(`select count(*) from primary_card_rows r join household_entries e on e.id=r.refs[1] where r.ym='2026-11' and r.card_id='${cA}' and r.kind='daily' and e.deleted_at is null`);
 ok('別人不能拿', err(B, `select drop_primary_bill('${cA}','2026-11')`), '42501');
-ok('拿掉匯入的，結清過的那筆留著', get(A, `select drop_primary_bill('${cA}','2026-11')`), { rows: 14, entries: mineNov - 1 });
+ok('拿掉匯入的；結清過的、跟小美分的留著，對照也留著', get(A, `select drop_primary_bill('${cA}','2026-11')`), { kept: 2, rows: 12, entries: mineNov - 2 });
+ok('小美還欠的 500 還在', sql(`select s.amount from household_shares s join household_entries e on e.id=s.entry_id where e.id='${gym.entry.id}' and e.deleted_at is null and s.member_id='${mB}'`), '500');
+ok('再按一次：沒有可以拿的，留著的還是留著', get(A, `select drop_primary_bill('${cA}','2026-11')`), { kept: 2, rows: 0, entries: 0 });
 ok('結清過的還在、還過的錢沒變', sql(`select (deleted_at is null)||'|'||(select repaid from household_shares where entry_id=e.id and member_id='${mB}') from household_entries e where id='${cloud.entry.id}'`), 'true|1190');
 ok('自己記的、行程和帳單都沒動', [sql(`select count(*) from household_entries where source='manual' and deleted_at is null`), sql(`select count(*)||'|'||sum(twd_amount) from expenses where deleted_at is null`)], [manualBefore, tripBefore]);
-ok('12 月的、另一張卡的還在', +run(A, `select count(*) from primary_card_rows`), 3);
-ok('拿掉之後可以再匯入', get(A, save(bill([daily(0, '森林書局', '2026-11-08', 560)], 2))).status, 'saved');
+ok('12 月的、另一張卡的還在', +run(A, `select count(*) from primary_card_rows`), 5);
+ok('拿掉之後可以再匯入', get(A, save(bill([daily(0, '森林書局', '2026-11-08', 560)], 4))).status, 'saved');
 
 console.log('\n結算過的行程');
 sql(`update trips set status='settled' where id='${T}'`);
-ok('不能再補進去', err(A, save(bill([row(1, 'X JPY 100', '2026-10-22', 21, 'trip', { trip_id: T, add: { id: next(), title: 'X', emoji: '', side: 'split', foreign: 100 } })], 3))), 'HH001');
-ok('不能補台幣', err(A, save(bill([row(1, 'X', '2026-10-23', 2684, 'trip', { refs: [drug], trip_id: T, fill: true })], 3))), 'HH001');
-ok('只認同一筆可以', get(A, save(bill([row(1, 'X', '2026-10-23', 2684, 'trip', { refs: [drug], trip_id: T })], 3))).status, 'saved');
+ok('不能再補進去', err(A, save(bill([row(1, 'X JPY 100', '2026-10-22', 21, 'trip', { trip_id: T, add: { id: next(), title: 'X', emoji: '', side: 'split', foreign: 100 } })], 5))), 'HH001');
+ok('不能補台幣', err(A, save(bill([row(1, 'X', '2026-10-23', 2684, 'trip', { refs: [drug], trip_id: T, fill: true })], 5))), 'HH001');
+ok('只認同一筆可以', get(A, save(bill([row(1, 'X', '2026-10-23', 2684, 'trip', { refs: [drug], trip_id: T })], 5))).status, 'saved');
 
 console.log('\n別人開的行程');
 const T9 = id(300), h1 = id(301), h2 = id(302), dinner = next();
@@ -147,12 +159,12 @@ run(B, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,k
 run(B, `insert into trip_members(id,trip_id,name,sort_order) values ('${h1}','${T9}','小美',0),('${h2}','${T9}','甲',1) returning id`);
 sql(`update trip_members set user_id='${A}' where id='${h2}'`);
 exp(A, dinner, T9, '2026-11-01', 'ZZ晚餐', null, 1200, h2, [h1, h2]);
-ok('我加入的行程裡、我付的那筆也認得', get(A, save(bill([row(2, '晚餐', '2026-11-01', 1200, 'trip', { refs: [dinner], trip_id: T9 })], 4))).status, 'saved');
-ok('不能從這裡補進別人的行程', err(A, save(bill([row(3, 'Y JPY 1', '2026-11-01', 5, 'trip', { trip_id: T9, add: { id: next(), title: 'Y', emoji: '', side: 'split', foreign: 1 } })], 5))), 'HH001');
+ok('我加入的行程裡、我付的那筆也認得', get(A, save(bill([row(2, '晚餐', '2026-11-01', 1200, 'trip', { refs: [dinner], trip_id: T9 })], 6))).status, 'saved');
+ok('不能從這裡補進別人的行程', err(A, save(bill([row(3, 'Y JPY 1', '2026-11-01', 5, 'trip', { trip_id: T9, add: { id: next(), title: 'Y', emoji: '', side: 'split', foreign: 1 } })], 7))), 'HH001');
 const TD = id(400), d1 = id(401), far = next();
 run(D, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${TD}','${D}','ZZ外人','TWD','2026-11-01','2026-11-02','active','trip') returning id`);
 run(D, `insert into trip_members(id,trip_id,name,sort_order) values ('${d1}','${TD}','丁',0) returning id`); exp(D, far, TD, '2026-11-01', 'ZZ外人的', null, 1200, d1, [d1]);
-ok('看不到的行程不能認', err(A, save(bill([row(3, '晚餐', '2026-11-01', 1200, 'trip', { refs: [far], trip_id: TD })], 5))), 'HH001');
+ok('看不到的行程不能認', err(A, save(bill([row(3, '晚餐', '2026-11-01', 1200, 'trip', { refs: [far], trip_id: TD })], 7))), 'HH001');
 
 (async () => {
   console.log('\n兩支手機同時按');

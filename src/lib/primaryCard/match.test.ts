@@ -117,8 +117,11 @@ describe('11 月這份帳單', () => {
   it('同一份再匯：0 筆新的。照片讀出來店名差幾個字也一樣', () => {
     const c0 = ctx(), { p } = answer(rows, c0), past = stored(save(p, pays));
     expect(planPrimary(rows, ctx({ past }), NONE).decided).toEqual([]);
+    expect(save(planPrimary(rows, ctx({ past }), NONE), pays, ctx({ past })).rows).toEqual([]);                    // 繳款那列也不再存一次
     const blur = rows.map(r => ({ ...r, name: r.name.replace('雲朵', '雲朶').replace('家居', '家屆') }));
-    expect(planPrimary(blur, ctx({ past }), NONE).decided).toEqual([]);
+    const b = planPrimary(blur, ctx({ past }), NONE);
+    expect([b.decided.length, b.ask.length, b.ask.every(r => b.twins.get(r.id)!.kind === 'seen' && b.twins.get(r.id)!.sure)]).toEqual([0, 3, true]);
+    expect(answer(blur, ctx({ past })).p.decided).toEqual([]);
     /* 選錯月份再匯一次 */
     expect(already(rows, { ym: '2026-12', cardId: 'main', past }).size).toBe(rows.length);
   });
@@ -188,6 +191,62 @@ describe('比對的邊界', () => {
     const t = [trip({ end_date: null, expenses: [] })];
     expect(planPrimary(one('10/21 10/24 METRO JPY 3,000 640 3821'), ctx({ trips: t }), NONE).missed.size).toBe(1);
     expect(planPrimary(one('10/22 10/24 METRO JPY 3,000 640 3821'), ctx({ trips: t }), NONE).missed.size).toBe(0);
+  });
+});
+
+describe('不會漏記、也不會重複記（審查 2026-12-30 找到的）', () => {
+  const rowsOf = (...t: string[]) => read(`${t.join('\n')}\n正卡本期消費 1`).sec.rows;
+  const bare = (x: Partial<PrimaryCtx> = {}, E: HEntry[] = []) => ctx({ trips: [], sts: [], ...x }, E);
+  const after = (ym: string, c: PrimaryCtx, ...t: string[]) => stored(save(answer(rowsOf(...t), { ...c, ym }).p, [], { ...c, ym }));
+  it('同一天加值兩次、分在兩期帳單：第二筆照記', () => {
+    const past = after('2026-11', bare(), '11/14 11/15 悠遊卡加值 500 3821');
+    const p = planPrimary(rowsOf('11/14 11/17 悠遊卡加值 500 3821'), bare({ ym: '2026-12', past }), NONE);
+    expect([p.before.size, p.ask.length, p.decided[0].kind]).toEqual([0, 0, 'daily']);
+  });
+  it('分期沒印第幾期：每個月都記，記在入帳日；帳單只印一個日期就問、不先選好', () => {
+    const past = after('2026-11', bare(), '09/10 11/12 大象電器分期 1,500 3821'), p = planPrimary(rowsOf('09/10 12/12 大象電器分期 1,500 3821'), bare({ ym: '2026-12', past }), NONE);
+    expect(save(p, [], bare({ ym: '2026-12' })).rows[0]).toMatchObject({ kind: 'daily', book_date: '2026-12-12' });
+    const one = after('2026-11', bare(), '09/10 大象電器分期 1,500 3821'), q = planPrimary(rowsOf('09/10 大象電器分期 1,500 3821'), bare({ ym: '2026-12', past: one }), NONE);
+    expect([q.ask.length, [...q.twins.values()][0]]).toMatchObject([1, { kind: 'seen', sure: false }]);
+    /* 印了第幾期的，下一期不問 */
+    const n3 = after('2026-11', bare(), '09/10 大象電器分期 03/12 1,500 3821'); expect(planPrimary(rowsOf('09/10 大象電器分期 04/12 1,500 3821'), bare({ ym: '2026-12', past: n3 }), NONE).ask).toEqual([]);
+  });
+  it('同一天同金額、店名完全不同：問，不先選好；說不是就記', () => {
+    const past = after('2026-11', bare(), '11/03 11/04 甲咖啡 100 3821'), r = rowsOf('11/03 11/04 甲咖啡 100 3821', '11/03 11/04 乙書店 100 3821'), only = r.slice(1);
+    expect(planPrimary(r, bare({ past }), NONE).decided.map(d => d.r.name)).toEqual(['乙書店']);       // 甲咖啡已經抵掉，不用問
+    const p = planPrimary(only, bare({ past }), NONE), t = p.twins.get(only[0].id)!;
+    expect([p.ask.length, t.kind, t.sure]).toEqual([1, 'seen', false]);
+    expect(planPrimary(only, bare({ past }), { ...NONE, said: new Map([[t.key, false]]) }).decided.map(d => d.kind)).toEqual(['daily']);
+  });
+  it('分期：行程、帳單記過整筆的也問；當期自己記過的也問', () => {
+    const t = trip({ expenses: [exp('tv', '2026-11-03', '電視', null, 30000)] }), s = st({ expenses: [exp('tv2', '2026-11-03', '電視', null, 30000, 's1', { card_id: 'main' })] }), r = '11/03 11/12 大象電器分期 01/06 5,000 3821';
+    for (const [c, id] of [[bare({ trips: [t] }), 'tv'], [bare({ sts: [s] }), 'tv2']] as const) {
+      const p = answer(rowsOf(r), c).p; expect(p.decided[0].twin).toMatchObject({ refs: [id], plan: '大象電器分期|6|2026-11-03' });
+      const past = stored(save(p, [], c)), q = planPrimary(rowsOf('11/03 12/12 大象電器分期 02/06 5,000 3821'), { ...c, ym: '2026-12', past }, NONE);
+      expect([q.ask.length, q.decided[0].kind, q.decided[0].plan?.refs]).toEqual([0, p.decided[0].kind, [id]]);
+    }
+    expect(planPrimary(rowsOf('09/10 11/12 大象電器分期 03/12 1,500 3821'), bare({}, [entry('m', '2026-11-12', '洗衣機第三期', 1500)]), NONE).ask).toHaveLength(1);
+    expect(planPrimary(rowsOf('09/10 11/12 大象電器分期 1,500 3821'), bare({}, [entry('w', '2026-09-10', '洗衣機', 18000)]), NONE).ask).toHaveLength(1);
+  });
+  it('對照不見了、日常還在（刪卡重建）：每一筆都認得，含分期、退款、後來改成別人付的', () => {
+    const t = ['10/20 10/23 MOON購物 2,380 3821', '10/28 11/01 MOON購物退款 -680 3821', '10/03 11/12 星光健身年約分期 02/06 1,000 3821', '11/08 11/10 森林書局 560 3821'], pay = save(planPrimary(rowsOf(...t), bare(), NONE), [], bare());
+    const E = pay.rows.map(r => ({ ...entry(r.entry!.id, r.book_date, r.title, r.amount, r.title === '森林書局' ? { payer: 'mei' } : {}), source: 'card_import' }));
+    const p = answer(rowsOf(...t), bare({}, E)).p; expect([p.ask.length, p.decided.map(d => d.kind)]).toEqual([0, ['had', 'had', 'had', 'had']]);
+  });
+  it('同一天買兩台、日常只整筆記過一台：每一期都是一筆抵、一筆記', () => {
+    const E = [entry('w', '2026-09-10', '洗衣機', 18000)], r = (n: string, d: string) => Array(2).fill(`09/10 ${d} 大象電器分期 ${n}/12 1,500 3821`) as string[];
+    const past = after('2026-11', bare({}, E), ...r('03', '11/12')); expect(past.map(p => p.kind).sort()).toEqual(['daily', 'had']);
+    const p = planPrimary(rowsOf(...r('04', '12/12')), bare({ ym: '2026-12', past }, E), NONE); expect([p.ask.length, p.decided.map(d => d.kind).sort()]).toEqual([0, ['daily', 'had']]);
+    /* 第 4 期先匯一張截圖，再匯整份：洗衣機不能再抵一次 */
+    const half = after('2026-12', bare({ past }, E), r('04', '12/12')[0]); expect(planPrimary(rowsOf(...r('04', '12/12')), bare({ ym: '2026-12', past: [...past, ...half] }, E), NONE).decided.map(d => d.kind)).toEqual(['daily']);
+  });
+  it('繳款的各種寫法；退費不是繳款', () => {
+    for (const n of ['自動扣款', '感謝您的付款', '自動轉帳扣繳', 'ATM繳費', '網路銀行繳款', '繳款-謝謝您', 'PAYMENT RECEIVED THANK YOU']) expect([n, isPay({ name: n, amt: -9870 })]).toEqual([n, true]);
+    for (const n of ['中華電信繳費退款', '中華電信繳費', '停車繳費', '自動扣款退款', 'MOON線上購物', 'LINE Pay付款', '現金回饋折抵']) expect([n, isPay({ name: n, amt: -500 })]).toEqual([n, false]);
+  });
+  it('很長的店名、剛好切在 emoji 上：送出去的字存得進去', () => {
+    const name = '長'.repeat(99) + '🐰🐰', p = planPrimary(rowsOf('11/03 11/04 店 100 3821').map(r => ({ ...r, name })), bare(), NONE), out = save(p, []).rows[0];
+    expect([[...out.entry!.title].length, JSON.stringify(out).includes('\\ud83d')]).toEqual([100, false]);
   });
 });
 

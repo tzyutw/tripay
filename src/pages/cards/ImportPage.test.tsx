@@ -39,7 +39,7 @@ describe('匯入一份帳單', () => {
     await ready();
     expect(text()).toContain('$ 10,713');                                   // 8,518＋2,195
     expect(text()).toContain('你自己的正卡');
-    expect(screen.queryAllByRole('button', { name: '也要記' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: '也要記' })).toHaveLength(1);   // 正卡：預設不記，要記自己按（正卡紀錄規格①）
     await go();
     const st = await month('2026-12'), r = billRow(st);
     expect(r.count).toBe(19);

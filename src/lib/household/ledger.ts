@@ -326,6 +326,8 @@ export const needsWho = (d: Draft, me: string) =>
   d.kind === 'out' && (d.mode === 'split' || (d.mode === 'lend' && d.payer === me)) && !d.who.length;
 
 export function draftShares(d: Draft, me: string, amount: number): { member_id: string; amount: number; fixed: boolean }[] {
+  /* 退款是負的：照正的分好，每個人再一起變號 */
+  if (amount < 0) return draftShares(d, me, -amount).map(s => ({ ...s, amount: s.amount ? -s.amount : 0 }));
   const row = (member_id: string, v: number, fixed = false) => ({ member_id, amount: v, fixed });
   if (d.kind === 'in' || d.mode === 'self') return [row(me, amount)];
   if (d.mode === 'lend') return d.payer === me ? [row(me, 0), row(d.who[0], amount)] : [row(d.payer, 0), row(me, amount)];
@@ -342,7 +344,7 @@ export function draftOf(e: HEntry, me: string): Draft {
     kind: e.kind, date: e.entry_date, expr: String(Math.abs(e.amount)), title: e.title,
     category: e.category ?? '', emoji: e.category_emoji, auto: false,
     payer: e.payer_member_id, mode: e.split_mode, who: e.split_mode === 'lend' && e.payer_member_id !== me ? [] : others,
-    fix: e.split_mode === 'split' ? Object.fromEntries(e.household_shares.filter(s => s.fixed).map(s => [s.member_id, s.amount])) : {},
+    fix: e.split_mode === 'split' ? Object.fromEntries(e.household_shares.filter(s => s.fixed).map(s => [s.member_id, Math.abs(s.amount)])) : {},
     scope: scopeOf(e, me), scopeSet: true,
   };
 }

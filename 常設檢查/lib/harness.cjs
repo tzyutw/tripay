@@ -109,6 +109,12 @@ async function clickSel(page, sel, wait = 250) {
 const BILL_TXT = fs.readFileSync(path.join(__dirname, '../../src/test/fixtures/bills/示範帳單.txt'), 'utf8');
 const TWIN_TXT = '03/14 03/16 海鮮餐廳 3,000 5521\n附卡本期消費 3,000';
 const pasteBill = t => [{ text: '貼上文字' }, { fill: ['#billtext', t] }, { text: '讀這些明細' }];
+/* 正卡紀錄（`&pc=`，假資料在 src/test/harness/primaryStub.ts） */
+const MAIN_TXT = fs.readFileSync(path.join(__dirname, '../../src/test/fixtures/bills/正卡示範帳單.txt'), 'utf8');
+const pcImport = [...pasteBill(MAIN_TXT), { text: '也要記' }];
+/* 好像記過的都答「是」。同一天同金額的本來就選好，剩三筆 */
+const pcSame = [...pcImport, ...[1, 2, 3].map(() => ({ sel: '.twin .chips:not(:has(.on)) .chip' })), { text: '選好了' }];
+const pcReady = [...pcSame, ...[1, 2].map(() => ({ sel: '.twin .chips:not(:has(.on)) .chip' })), { text: '選好了' }];
 const SCAN = [
   { q: 'screen=s00',                       name: 'S-00 登入' },
   { q: 'screen=s00&line=1',                name: 'S-00 登入（在 LINE 裡）' },
@@ -229,6 +235,22 @@ const SCAN = [
   { q: 'screen=import&p2=1&daily=1',       name: '匯入帳單（日常好像記過）', steps: pasteBill(TWIN_TXT) },
   { q: 'screen=import&p2=long&daily=1',    name: '匯入帳單（確認，日常算過的，長名字）', steps: [...pasteBill(TWIN_TXT), { text: '是同一筆' }, { text: '選好了' }] },
   { q: 'screen=import&p2=1',               name: '匯入帳單（記好了）', steps: [...pasteBill(BILL_TXT), { text: '小明' }, { text: '沒錯，記進' }] },
+  { q: 'screen=import&p2=1&pc=1',          name: '匯入帳單（正卡預設不記）', steps: pasteBill(MAIN_TXT) },
+  { q: 'screen=import&p2=1&pc=1',          name: '匯入帳單（正卡好像記過）', steps: pcImport },
+  { q: 'screen=import&p2=1&pc=long',       name: '匯入帳單（正卡好像記過，長名字）', steps: pcImport },
+  { q: 'screen=import&p2=1&pc=long',       name: '匯入帳單（正卡，行程沒記的，長名字）', steps: pcSame },
+  { q: 'screen=import&p2=1&pc=1',          name: '匯入帳單（確認，正卡也記）', steps: pcReady },
+  { q: 'screen=import&p2=1&pc=long',       name: '匯入帳單（正卡每一筆記在哪，長名字）', steps: [...pcReady, { text: '你自己的正卡' }] },
+  { q: 'screen=import&p2=1&pc=1',          name: '匯入帳單（正卡改一筆）', steps: [...pcReady, { text: '你自己的正卡' }, { sel: '[data-g=daily] .exprow' }] },
+  { q: 'screen=import&p2=1&pc=long',       name: '匯入帳單（記好了，正卡也記，長名字）', steps: [...pcReady, { text: '沒錯，記進' }] },
+  { q: 'screen=import&p2=1&pc=none',       name: '匯入帳單（只有正卡）', steps: pasteBill(MAIN_TXT.slice(0, MAIN_TXT.indexOf('11/03 11/05'))) },
+  { q: 'screen=import&p2=1&pc=1',          name: '匯入帳單（正卡少一筆，對不上）', steps: [...pasteBill(MAIN_TXT.replace('木木家居 1,580', '木木家居 1,080')), { text: '也要記' }] },
+  { q: 'screen=bill&p2=1&pc=done',         name: '帳單明細（有你自己的正卡）' },
+  { q: 'screen=primary&p2=1&pc=done',      name: '你自己的正卡' },
+  { q: 'screen=primary&p2=1&pc=done',      name: '你自己的正卡，看日常記過的一筆', steps: [{ sel: '[data-g=had] .exprow' }] },
+  { q: 'screen=primary&p2=1&pc=done',      name: '你自己的正卡，後來刪掉的一筆', steps: [{ sel: '[data-g=skip] .exprow' }] },
+  { q: 'screen=primary&p2=1&pc=done',      name: '你自己的正卡，把這期從日常拿掉', steps: [{ text: '把這期從日常拿掉' }] },
+  { q: 'screen=pcdaily&p2=1&pc=done&go=/daily/e/pc-back', name: '日常改一筆（正卡退款）' },
   { q: 'screen=bills&p2=1',                name: '帳單記一筆', steps: [{ sel: '.addrow' }] },
   { q: 'screen=bills&p2=long',             name: '帳單記一筆（長名字，一起分）', steps: [{ sel: '.addrow' }, { text: '一起分' }, { text: '要排除誰' }] },
   { q: 'screen=bills&p2=long',             name: '帳單記一筆（長名字，各付各的）', steps: [{ sel: '.addrow' }, { text: '各付各的' }] },
