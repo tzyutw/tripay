@@ -4,7 +4,8 @@
    日常的「你的那一份」、邀請旅伴的名單、合起來結都靠這一欄。 */
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
-import type { Person } from '@/types/database';
+import { isMate } from '@/lib/together';
+import type { Person, TripWithMembers } from '@/types/database';
 
 type SelfMember = { id: string; name: string; emoji: string; person_id: string | null };
 export type SelfTrip = { id: string; kind: string; owner_member_id: string | null; trip_members: SelfMember[] };
@@ -18,8 +19,10 @@ export interface SelfState {
   guess: string | null;
   /** 推不出來、要問的選項。空的＝不用問 */
   ask: SelfChoice[];
+  /** 還沒標到的行程（推不出來，或補的時候沒成功） */
+  left: string[];
 }
-export interface SelfPlan extends SelfState { fill: { trip: string; member: string }[] }
+export interface SelfPlan extends Omit<SelfState, 'left'> { fill: { trip: string; member: string }[] }
 
 /** 出現最多次的那個；第一名不只一個就當作不知道 */
 function most(ids: string[]): string | null {
@@ -82,7 +85,13 @@ async function mark(fill: SelfPlan['fill']): Promise<number> {
   }));
   return got.reduce((a, b) => a + b, 0);
 }
-const stale = (qc: QueryClient) => { for (const k of ['trip', 'trips', 'household-elsewhere', 'trip-books', 'statements']) void qc.invalidateQueries({ queryKey: [k] }); };
+/* household：代購要跟誰收多少（my_proxy_dues）也看這一欄。
+   第一次讀還在路上的要先取消：不取消的話 React Query 會沿用那一次，補標前算的空結果晚到，被當成最新的。
+   等行程和代購重讀完才算補好，中間不會閃過「先選哪一位是你」 */
+async function stale(qc: QueryClient) {
+  for (const k of ['trips', 'household-elsewhere', 'trip-books', 'statements']) void qc.invalidateQueries({ queryKey: [k] });
+  await Promise.all(['trip', 'household'].map(async k => { await qc.cancelQueries({ queryKey: [k] }); await qc.invalidateQueries({ queryKey: [k] }); }));
+}
 
 /** 我是通訊錄的誰，只查不寫 */
 export async function fetchSelfPerson(): Promise<string | null> {
@@ -90,18 +99,37 @@ export async function fetchSelfPerson(): Promise<string | null> {
   return planSelf(trips, people, home).person;
 }
 
-export function useSelf() {
+export function useSelf(enabled = true) {
   const qc = useQueryClient();
   return useQuery<SelfState>({
-    queryKey: ['self'],
+    queryKey: ['self'], enabled,
     queryFn: async () => {
       const { trips, people, home } = await load(), { fill, person, guess, ask } = planSelf(trips, people, home);
       /* 補不進去不擋畫面：下次打開再補 */
-      if (fill.length) await mark(fill).then(n => { if (n) stale(qc); }, e => console.error(e));
-      return { person, guess, ask };
+      let failed = false;
+      if (fill.length) {
+        const n = await mark(fill).catch(e => { console.error(e); failed = true; return 1; });   // 可能有幾趟已經補進去了，照樣重讀
+        if (n) await stale(qc);
+      }
+      const done = new Set(failed ? [] : fill.map(f => f.trip));
+      return { person, guess, ask, left: trips.filter(t => t.kind === 'trip' && !t.owner_member_id && !done.has(t.id)).map(t => t.id) };
     },
   });
 }
+
+/** 打開行程就把「哪一位是自己」補上：沒補的話，幫沒同行的人代購的錢不會出現在「要收回」。
+    回傳要問的選項；空的＝不用問。知道我是誰、這趟卻對不到（舊成員沒連通訊錄、同名換了 emoji）也要問，
+    只標這一趟：同名的不一定是同一個人，別趟由下一次 planSelf 推 */
+export function useTripSelf(trip: TripWithMembers): SelfChoice[] {
+  const need = trip.kind === 'trip' && !trip.owner_member_id && !isMate(trip), { data, isFetching } = useSelf(need);
+  if (!need || !data || isFetching && !data.left.includes(trip.id)) return [];
+  return trip.trip_members.map(m => ({ name: m.name, emoji: m.emoji ?? '', members: [{ trip: trip.id, id: m.id, person: m.person_id ?? null }] }));
+}
+
+/* 說過「都不是我」就不再問。行程一趟一趟記，不給 trip 的是日常那一次 */
+const NONE = (trip?: string) => `tripay.self.none${trip ? `.${trip}` : ''}`;
+export const saidNone = (trip?: string) => { try { return localStorage.getItem(NONE(trip)) !== null; } catch { return false; } };
+export const sayNone = (trip?: string) => { try { localStorage.setItem(NONE(trip), '1'); } catch { /* 存不了就下次再問 */ } };
 
 /** 使用者說「這一位是我」。有這個名字的每一趟都標上；舊成員順便連到通訊錄，日常才不會多出另一個自己 */
 export async function answerSelf(c: SelfChoice, qc: QueryClient): Promise<void> {
@@ -113,7 +141,7 @@ export async function answerSelf(c: SelfChoice, qc: QueryClient): Promise<void> 
     if ((data ?? []).length !== loose.length) throw new Error('成員沒有全部連到通訊錄');
   }
   const n = await mark(c.members.map(m => ({ trip: m.trip, member: m.id })));
-  stale(qc);
+  void stale(qc);   // 已經存好了，重讀慢不可以算成存檔失敗
   await qc.invalidateQueries({ queryKey: ['self'] });
   if (!n) throw new Error('沒有標到任何一趟');
 }

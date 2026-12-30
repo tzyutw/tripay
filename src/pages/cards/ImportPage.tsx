@@ -21,6 +21,7 @@ import { dropGmail, gmailBack } from '@/lib/gmail/session';
 import { markDone } from '@/lib/gmail/banks';
 import { fetchDailyBook } from '@/lib/household/api';
 import { useSelf } from '@/lib/self';
+import StickyFoot from '@/components/shared/StickyFoot';
 import { gap as spaced, money } from '@/lib/format';
 import { ERR_CLOSED, importBill, type ImportInput, type ImportResult } from '@/lib/billImport/write';
 import { useHousehold } from '@/lib/household/api';
@@ -113,10 +114,10 @@ export default function ImportPage() {
   const qs = [qPeople, qCards, qSts, qTrips, qDaily, qSelf, qPast, ...(wants ? [qH, qSeen] : [])];
   /* 從 Google 回來的，上一頁是 Google，不能退回去 */
   const leave = () => { stop(); if (fromGoogle) navigate('/bills', { replace: true }); else navigate(-1); };
-  const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean) => (
+  const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean, /** 按了按鈕之後要說的，跟按鈕黏在一起 */ note?: React.ReactNode) => (
     <div className="min-h-screen bg-bg flex flex-col">
       {bar}<main className="impmain">{body}</main>
-      {foot && <div className={`btnrow sticky${col ? ' col' : ''}`}>{foot}</div>}
+      {foot && <StickyFoot note={note} col={col}>{foot}</StickyFoot>}
     </div>
   );
   const top = <Bar title={TITLE} close onBack={leave} />;
@@ -190,8 +191,8 @@ export default function ImportPage() {
 
   if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
     <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
-      <textarea id="billtext" className="pastebox" value={text} onChange={e => setText(e.target.value)} placeholder="從網路銀行複製明細，整段貼上，連小計那一行一起" /></div>{errLine}</>,
-  <button className="btn" onClick={() => review(parseText(text, known), [], '', 'paste', null)}>讀這些明細</button>);
+      <textarea id="billtext" className="pastebox" value={text} onChange={e => setText(e.target.value)} placeholder="從網路銀行複製明細，整段貼上，連小計那一行一起" /></div></>,
+  <button className="btn" onClick={() => review(parseText(text, known), [], '', 'paste', null)}>讀這些明細</button>, false, errLine);
 
   if (view === 'pw') {
     const go = () => { const f = pwDone.current; pwDone.current = null; f?.(pw); setPw(''); };
@@ -326,7 +327,7 @@ export default function ImportPage() {
       {say(`正卡有 ${P.ask.length} 筆好像記過了`, '是同一筆就留在原本那邊，日常不會多出一筆。')}
       {open.map(ask)}
       {sure.length > 0 && <div className="sec suresec">{open.length ? '這' : '下面'} {sure.length} 筆日期和金額都一樣，先幫你選好了</div>}{sure.map(ask)}</>,
-    <button className="btn" disabled={left > 0} onClick={() => { setMs({ ...ms, said: new Map([...ms.said, ...P.ask.map(r => [P.twins.get(r.id)!.key, sameOf(r)!] as const)]) }); window.scrollTo(0, 0); }}>{left ? `還有 ${left} 筆沒選` : '選好了'}</button>);
+    <button className="btn" disabled={left > 0} onClick={() => { setMs({ ...ms, said: new Map([...ms.said, ...P.ask.map(r => [P.twins.get(r.id)!.key, sameOf(r)!] as const)]) }); window.scrollTo(0, 0); }}>{left ? `還有 ${left} 筆沒選` : '選好了'}</button>, false, errLine);
   }
   // 3c. 正卡：旅遊時刷的，行程裡卻沒有
   if (P?.missed.size && !ms.sideOk) {
@@ -336,7 +337,7 @@ export default function ImportPage() {
       {L.map(r => <div className="fld twin" key={r.id}>
         <div className="rowb"><span className="mid"><span className="t">{titleOf(r.name)}</span><span className="s">帳單 {r.date}，{foreignOf(r.name)!.text}</span></span><span className="money">{money(r.amt as number)}</span></div>
         <div className="chips tapgap">{([['split', '行程，大家一起分'], ['mine', '行程，只算我的'], ['no', '記進日常']] as const).map(([v, l]) => <button key={v} className={`chip tapchip${ms.side[r.id] === v ? ' on' : ''}`} aria-pressed={ms.side[r.id] === v} onClick={() => setMs({ ...ms, side: { ...ms.side, [r.id]: v } })}>{l}</button>)}</div></div>)}</>,
-    <button className="btn" disabled={left > 0} onClick={() => setMs({ ...ms, sideOk: true })}>{left ? `還有 ${left} 筆沒選` : '選好了'}</button>);
+    <button className="btn" disabled={left > 0} onClick={() => setMs({ ...ms, sideOk: true })}>{left ? `還有 ${left} 筆沒選` : '選好了'}</button>, false, errLine);
   }
   const items: Item[] = !P ? [] : [...P.decided.map((d): Item => ({ key: String(d.r.id), title: d.kind === 'daily' ? d.pick.title : titleOf(d.r.name), date: d.kind === 'daily' ? bookDate(d.r, ym) : billDate(d.r, ym), amount: d.r.amt ?? 0, foreign: foreignOf(d.r.name)?.text ?? null, kind: d.kind,
     category: d.pick.category, emoji: d.pick.emoji, scope: d.pick.scope, where: d.twin?.place ?? d.plan?.place ?? (d.trip && d.kind === 'trip' ? `補進「${d.trip.name}」${d.side === 'mine' ? '，只算你的' : '，大家一起分'}` : undefined) })),
@@ -407,10 +408,9 @@ export default function ImportPage() {
       {move > 0 && <p className="hint">有 {move} 筆你記在別的月份，會搬到{billName(ym)}。</p>}
       {free > 0 && <p className="hint">{placesOf(isSame) || '旅遊或日常'}算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
       {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>{t.where}記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下{t.place}那筆。</p>; })}
-      {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}
-    {closed && !onlyMain ? <p className="err pad" role="alert">{closedText}</p> : errLine}</>,
+      {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}</>,
   <button className="btn" disabled={closed && !onlyMain || save.isPending || all.length - dup === 0 && !P?.decided.length} onClick={() => { setErr(''); save.mutate({ secs, ym, primaryId, counted, only: onlyMain, primary: payload(), done }); }}>
-    {save.isPending ? '記錄中…' : all.length + (P ? P.before.size + P.decided.length : 0) > 0 && all.length === dup && !P?.decided.length ? '這些都記過了' : P ? '沒錯，記進去' : `沒錯，記進 ${billName(ym)}`}</button>);
+    {save.isPending ? '記錄中…' : all.length + (P ? P.before.size + P.decided.length : 0) > 0 && all.length === dup && !P?.decided.length ? '這些都記過了' : P ? '沒錯，記進去' : `沒錯，記進 ${billName(ym)}`}</button>, false, closed && !onlyMain ? <p className="err pad" role="alert">{closedText}</p> : errLine);
 }
 
 function SubInput({ onOk }: { onOk: (n: number) => void }) {

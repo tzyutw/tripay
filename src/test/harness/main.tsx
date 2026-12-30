@@ -24,6 +24,7 @@ import './gmailStart';
 import { pcBill } from './primaryStub';
 import { pxPeople } from './proxyStub';
 
+import PageSlide from '@/components/PageSlide';
 import LoginPage from '@/pages/LoginPage';
 import HomePage from '@/pages/HomePage';
 import { rememberHome, type Home } from '@/lib/home';
@@ -211,7 +212,7 @@ createRoot(document.getElementById('root')!).render(
               要在這個包裝下才量得到——量測靶原本沒有它，所以那個閃爍從沒被掃過。
               預設不包，才不會動到既有的版面基準。 */}
           {Q0.get('anim') === '1'
-            ? <div className="animate-slide-in">{renderScreen(s)}</div>
+            ? <PageSlide>{renderScreen(s)}</PageSlide>
             : renderScreen(s)}
         </MemoryRouter>
       </ToastProvider>

@@ -34,6 +34,7 @@ import { calc, tripRate } from '@/lib/summary';
 import ProxyBlock from '@/components/ProxyBlock';
 import { dropHidden, fromProxies, NO_PROXY, proxyError, proxyItems, proxyRows, renewIds, withProxy, withSpare, type ProxyForm } from '@/lib/proxyForm';
 import { settlePeople } from '@/lib/proxyPeople';
+import { refreshDues } from '@/lib/proxyDues';
 import type { ExpenseCalc } from '@/lib/summary';
 import {
   MSG_NO_RATE,
@@ -781,6 +782,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         qc.invalidateQueries({ queryKey: ['expenses', tripId] });
         qc.invalidateQueries({ queryKey: ['expense', eid] });
         qc.invalidateQueries({ queryKey: ['trip-member-usage', tripId] });
+        refreshDues(qc);
         if (book) refreshCards(qc);
       }
       return eid;
@@ -856,6 +858,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     }),
     onSuccess: () => {
       for (const k of ['expenses', 'expense-dates', 'trip-member-usage']) void qc.invalidateQueries({ queryKey: [k, tripId] });
+      refreshDues(qc);
       onClose();
     },
     onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
@@ -872,6 +875,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     }),
     onSuccess: () => {
       for (const k of ['expenses', 'expense-dates', 'trip-member-usage']) void qc.invalidateQueries({ queryKey: [k, tripId] });
+      refreshDues(qc);
       toast('記下來了'); onClose(true);
     },
     onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
@@ -887,6 +891,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       qc.invalidateQueries({ queryKey: ['expense', expenseId] });
       qc.invalidateQueries({ queryKey: ['trip-member-usage', tripId] });
       qc.invalidateQueries({ queryKey: ['expense-dates', tripId] });
+      refreshDues(qc);
       if (book) refreshCards(qc);
       toast('刪掉了');
       /* 刪掉一筆與改掉一筆對結算的影響一樣——都會讓已結算的數字過期 */

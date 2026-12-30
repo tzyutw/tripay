@@ -1,11 +1,12 @@
 import { useState, lazy, Suspense } from 'react';
 import { pendingInvitePath } from '@/lib/myCards';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { logClientError } from '@/lib/errorLog';
 import { ToastProvider } from '@/contexts/ToastContext';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import AuthLayout from '@/components/AuthLayout';
+import PageSlide from '@/components/PageSlide';
 import PrivacyPage from '@/pages/PrivacyPage';
 import TermsPage from '@/pages/TermsPage';
 import LoginPage from '@/pages/LoginPage';
@@ -53,16 +54,6 @@ const queryClient = new QueryClient({
     mutations: { networkMode: 'always' },
   },
 });
-
-// Animated wrapper keyed on pathname — re-triggers slide-in on route change
-function PageSlide({ children }: { children: React.ReactNode }) {
-  const location = useLocation();
-  return (
-    <div key={location.pathname} className="animate-slide-in">
-      {children}
-    </div>
-  );
-}
 
 /** 用到才下載的頁面 */
 const Later = ({ children }: { children: React.ReactNode }) =>

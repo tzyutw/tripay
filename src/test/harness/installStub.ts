@@ -196,9 +196,12 @@ function chain(table: string) {
   /* `.in()`／`.neq()`／`.is(欄, null)` 也要真的過濾 */
   const tests: ((x: Record<string, unknown>) => boolean)[] = [];
   const sorts: [string, boolean][] = [];
+  /* `px.欄`：裡面有一件代購每個條件都符合，而且看得到名字 */
+  const pxHit = (x: Record<string, unknown>) => { const w = conds.filter(([k]) => k.startsWith('px.')); return !w.length
+    || ((x.expense_proxy_items ?? []) as Row[]).some(i => i.expense_proxy_names && w.every(([k, v]) => String(i[k.slice(3)]) === String(v))); };
   const hits = () => {
     const a = list().filter(x => (table !== 'trips' || TG.sees(x)) &&
-      conds.every(([k, v]) => String(x[k]) === String(v)) && tests.every(t => t(x)));
+      conds.every(([k, v]) => k.startsWith('px.') || String(x[k]) === String(v)) && pxHit(x) && tests.every(t => t(x)));
     return sorts.length ? a.sort((x, y) => {
       for (const [k, up] of sorts) {
         const p = x[k] as string | number, q = y[k] as string | number;
@@ -546,6 +549,18 @@ const stub = {
    `__HARNESS_FIXTURE__` 要照這一份掛，不能直接掛 fixtures 的原始清單——
    兩者不同時，「參數有沒有作用」的反向斷言會拿對照組當通過。 */
 all('settlement_items');            // 測試要能直接塞，先讓這張表存在
+/* `?self=`：這趟還沒標「哪一位是你」（新開的行程就是這樣）。fill＝日常知道是誰，推得出來；ask＝推不出來，要問 */
+type Rows2 = Record<string, Row[]>;
+const selfMode = new URLSearchParams(location.search).get('self');
+if (selfMode) {
+  for (const t of all('trips')) t.owner_member_id = null;
+  if (selfMode === 'fill') {
+    const m = all('trip_members').find(x => x.trip_id === all('trips')[0].id)!;
+    all('people').push({ id: 'p-me', owner_id: 'u1', name: m.name, emoji: m.emoji, sort_order: 99 });
+    m.person_id = 'p-me';
+    (rows as unknown as Rows2).household_members = [{ id: 'h-me', name: m.name, emoji: '', user_id: 'u1', person_id: 'p-me' }];
+  }
+}
 (window as unknown as { __ROWS__: unknown }).__ROWS__ = rows;
 (window as unknown as { __SERVED__: unknown }).__SERVED__ = {
   trip: rows.trips[0], expenses: rows.expenses, members: rows.trip_members,
