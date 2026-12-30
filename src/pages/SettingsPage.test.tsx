@@ -6,7 +6,7 @@ import screens from '@/test/fixtures/screens.json';
 import { render, makeSupabaseMock } from '@/test/utils';
 
 const user = {
-  id: 'u1', email: 'msziyu@gmail.com',
+  id: 'u1', email: 'rozi@example.com',
   user_metadata: { full_name: 'Rozi' },
 };
 vi.mock('@/lib/supabaseClient', async () => {
@@ -18,7 +18,7 @@ vi.mock('@/lib/supabaseClient', async () => {
       auth: {
         ...base.auth,
         getUser: vi.fn(() => Promise.resolve({
-          data: { user: { id: 'u1', email: 'msziyu@gmail.com',
+          data: { user: { id: 'u1', email: 'rozi@example.com',
                           user_metadata: { full_name: 'Rozi' } } },
           error: null,
         })),
@@ -62,7 +62,7 @@ describe('B-7　S-07 設定', () => {
   it('S-07-9～11　三列照依賴順序排在帳號之後、登出之前，而且每一列都有自己的去處', async () => {
     await show();
     const got = flat();
-    const at = ['msziyu@gmail.com', '通訊錄', '卡片管理', '帳單', '回報問題', '登出'].map(t => got.indexOf(t));
+    const at = ['rozi@example.com', '通訊錄', '卡片管理', '帳單', '回報問題', '登出'].map(t => got.indexOf(t));
     expect(at.every(i => i >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     for (const t of ['通訊錄', '卡片管理', '帳單'])

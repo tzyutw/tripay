@@ -518,7 +518,7 @@ const stub = {
   })),
   auth: {
     getUser: () => Promise.resolve({ data: { user: {
-      id: 'u1', email: 'msziyu@gmail.com', user_metadata: { full_name: 'Rozi' },
+      id: 'u1', email: 'rozi@example.com', user_metadata: { full_name: 'Rozi' },
     } }, error: null }),
     getSession: () => Promise.resolve({ data: { session: new URLSearchParams(location.search).get('inv') === 'anon' ? null : nowUid() === 'u1' && !tgOn ? { user: { id: 'u1', email: 'mei@example.com' } } : session() }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),

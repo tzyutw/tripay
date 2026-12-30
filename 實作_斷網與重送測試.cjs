@@ -92,6 +92,8 @@ const check = (name, ok, got) => { results.push(ok); console.log(`${ok ? '✓' :
     await ctx.route(`${API}/**`, db.handle);
     const page = await ctx.newPage();
     if (o.at) await page.clock.setFixedTime(new Date(o.at));
+    /* 主功能選過「旅遊」：沒選過的話 / 是選擇頁，選過日常會直接去日常，都量不到行程列表 */
+    await page.addInitScript(() => localStorage.setItem('tripay.home.u1', 'trip'));
     if (o.login !== false) {
       await page.addInitScript(([k, s]) => { if (!localStorage.getItem(k) && !sessionStorage.getItem('seeded')) { localStorage.setItem(k, s); sessionStorage.setItem('seeded', '1'); } },
         [KEY, JSON.stringify(session(Math.floor((o.at ? Date.parse(o.at) : Date.now()) / 1000) + 3600))]);
