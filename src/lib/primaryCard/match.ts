@@ -285,3 +285,6 @@ export function planPrimary(rows: ImportRow[], c: PrimaryCtx, a: Answers): Prima
   });
   return { before, twins, missed, ask, decided };
 }
+
+/** 幣號和數字不拆成兩行（窄螢幕會把「$」留在行尾） */
+export const glue = (s: string) => s.replace(/([$¥₩€£]) (?=\d)/g, '$1\u00a0');

@@ -27,7 +27,7 @@ import { useHousehold } from '@/lib/household/api';
 import { categoriesOf } from '@/lib/household/categories';
 import { ymOf as monthOf, monthSum } from '@/lib/household/ledger';
 import { fetchSeenTrips, primaryPayload, refreshPrimary, savePrimary, usePrimaryRows, type SavePrimary } from '@/lib/primaryCard/api';
-import { billDate, bookDate, foreignOf, peelPays, planPrimary, primarySection, shopOf, takenByPrimary, titleOf, type RowPick, type TripSide } from '@/lib/primaryCard/match';
+import { billDate, bookDate, foreignOf, glue, peelPays, planPrimary, primarySection, shopOf, takenByPrimary, titleOf, type RowPick, type TripSide } from '@/lib/primaryCard/match';
 import { EditSheet, PrimaryList, sumItems, type Item } from '@/components/primary/PrimaryList';
 import { newId } from '@/lib/expenseDraft';
 
@@ -319,7 +319,7 @@ export default function ImportPage() {
     const sameOf = (r: ImportRow) => { const t = P.twins.get(r.id)!; return ms.same[t.key] ?? (t.sure ? true : undefined); };
     const ask = (r: ImportRow) => { const t = P.twins.get(r.id)!, fx = foreignOf(r.name); return <div className="fld twin" key={t.key}>
       <div className="rowb"><span className="mid"><span className="t">{titleOf(r.name)}</span><span className="s">帳單 {r.date}{fx && `，${fx.text}`}</span></span><span className="money">{money(r.amt as number)}</span></div>
-      <p className="hint">{t.line}。{t.extra}</p>
+      <p className="hint">{glue(`${t.line}。${t.extra ?? ''}`)}</p>
       <div className="chips tapgap">{([[true, '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${sameOf(r) === v ? ' on' : ''}`} aria-pressed={sameOf(r) === v} onClick={() => setMs({ ...ms, same: { ...ms.same, [t.key]: v } })}>{l}</button>)}</div></div>; };
     const sure = P.ask.filter(r => P.twins.get(r.id)!.sure), open = P.ask.filter(r => !P.twins.get(r.id)!.sure), left = P.ask.filter(r => sameOf(r) === undefined).length;
     return wrap(back, <>

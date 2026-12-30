@@ -8,6 +8,7 @@ import type { Category } from '@/lib/household/categories';
 import type { Scope } from '@/lib/household/types';
 import { md } from '@/lib/format';
 import type { RowKind, RowPick } from '@/lib/primaryCard/match';
+import { glue } from '@/lib/primaryCard/match';
 import '@/household.css';
 
 export interface Item {
@@ -38,9 +39,9 @@ export function PrimaryList({ items, onTap }: { items: Item[]; onTap: (i: Item) 
         <T key={i.key} className={`exprow${i.kind === 'skip' || i.kind === 'pay' ? ' dup' : ''}`} onClick={i.kind === 'pay' ? undefined : () => onTap(i)}>
           {i.kind === 'daily' && <span className="ic">{i.category ? <CatIcon emoji={i.emoji ?? ''} name={i.category} /> : <span className="nocat"><Icon name="more" size={16} /></span>}</span>}
           <span className="mid"><span className="t">{i.title}</span>
-            <span className="s"><span className="pill gr">{md(i.date)}</span>{i.foreign && <span className="pill gr">{i.foreign}</span>}
+            <span className="s"><span className="pill gr">{md(i.date)}</span>{i.foreign && <span className="pill gr">{glue(i.foreign)}</span>}
               {i.kind === 'daily' && i.category && <><span className="pill gr">{i.category}</span><span className="pill gr">{SCOPE[i.scope ?? 'personal']}</span></>}
-              {i.where && <span className="pill gr">{i.where}</span>}</span></span>
+              {i.where && <span className="pill gr">{glue(i.where)}</span>}</span></span>
           <span className="a"><span className="money">{twd(i.amount)}</span></span>
         </T>); })}
     </section>; })}</>;

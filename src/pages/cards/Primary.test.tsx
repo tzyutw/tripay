@@ -11,7 +11,7 @@ import DailyPage from '@/pages/daily/DailyPage';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 const BILL = readFileSync('src/test/fixtures/bills/正卡示範帳單.txt', 'utf8'), MAIN = BILL.slice(0, BILL.indexOf('11/03 11/05'));
-const text = () => document.body.textContent ?? '';
+const text = () => (document.body.textContent ?? '').replace(/\u00a0/g, ' ');
 const press = (n: string | RegExp, k = 0) => fireEvent.click(screen.getAllByRole('button', { name: n })[k]);
 type E = { id: string; title: string; amount: number; entry_date: string; source: string; category: string | null; household_shares: { amount: number; scope: string }[] };
 type R = { kind: string; amount: number; refs: string[]; title: string; ym: string };
