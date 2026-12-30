@@ -21,6 +21,7 @@ import { trip, expenses, members, settlementItems, allSettlementItems, settlemen
    所以它住在獨立的模組裡，並且排在所有畫面 import 之前。 */
 import './installStub';
 import './gmailStart';
+import { pxPeople } from './proxyStub';
 
 import LoginPage from '@/pages/LoginPage';
 import HomePage from '@/pages/HomePage';
@@ -43,6 +44,7 @@ import PersonAccountPage from '@/pages/cards/PersonAccountPage';
 import JoinPage from '@/pages/together/JoinPage';
 import TripInvitePage from '@/pages/together/TripInvitePage';
 import TripLogPage from '@/pages/together/TripLogPage';
+import OwedPage from '@/pages/owed/OwedPage';
 import ImportPage from '@/pages/cards/ImportPage';
 
 /* ⚠️ **要跟 `src/App.tsx` 的設定一樣**（`retry: 1, staleTime: 30_000`）。
@@ -117,7 +119,10 @@ const SCREENS: Record<string, ScreenDef> = {
   s01:  { route: '/',         routes: [{ path: '/', el: <TripListPage /> }, ...P2_ROUTES] },
   s02:  { route: '/',         el: <TripFormSheet onClose={() => {}} onCreated={() => {}} /> },
   s02b: { route: '/',         el: <TripFormSheet tripId={TRIP_ID} onClose={() => {}} onCreated={() => {}} /> },
-  s03:  { route: T, paths: TRIP_PATHS, el: <ExpenseListPage /> },
+  s03:  { route: T, routes: [...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })), { path: '/owed/*', el: <OwedPage /> }] },
+  /* 還沒結的帳（代購）。`&who=p-ming` 直接開那一位 */
+  owed: { route: Q0.get('who') ? `/owed/${Q0.get('who')}` : '/owed', routes: [{ path: '/owed/*', el: <OwedPage /> }, { path: '/trips/:id/settlement', el: <SettlementPage /> },
+    ...TRIP_PATHS.map(path => ({ path, el: <ExpenseListPage /> })), { path: '/', el: <TripListPage /> }] },
   s03d: { route: T, path: '/trips/:id', el: <ExpenseListPage /> },
   s04:  { route: T, path: '/trips/:id',
           el: <ExpenseFormSheet tripId={TRIP_ID} trip={trip as never}
@@ -182,6 +187,7 @@ const served = (window as unknown as { __SERVED__: { trip: unknown; expenses: un
   screen: id,
   /* 掛**真正被端出去的那一份**（樁已套用各種 `?` 開關），不是 fixtures 的原始清單 */
   trip: served.trip, members: served.members, expenses: served.expenses,
+  people: pxPeople,
   settlements, settlement_items: allSettlementItems,
   confirmed_id: CONFIRMED_ID,
   confirmed_items: settlementItems,

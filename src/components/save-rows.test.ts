@@ -386,7 +386,7 @@ describe('打開存著的帳再存一次', () => {
   const reopen = (o: Partial<FormState>, change: Partial<FormState> = {}, r: typeof withRate | typeof noRate = withRate, then = r) => {
     const a = build(form(o), r);
     const saved = { ...a.row, expense_splits: a.splitRows } as never;
-    const f = fromExpense(saved, members, tripOf(then));
+    const f = fromExpense(saved, members, tripOf(then), 'KRW');
     return { a: a.row, f, b: build({ ...f, ...change }, then).row };
   };
   const money = (x: Record<string, unknown>) => [x.foreign_amount, x.twd_amount, x.twd_from_rate, x.twd_pending];

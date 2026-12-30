@@ -32,6 +32,16 @@ export const Warn = ({ children }: { children: ReactNode }) => (
 export function Chip({ on, onClick, children, label }: { on: boolean; onClick: () => void; children: ReactNode; label?: string }) {
   return <button type="button" className={`chip${on ? ' on' : ''}`} aria-pressed={on} aria-label={label} onClick={onClick}>{children}</button>;
 }
+/** 還沒結的帳：一位一列，不一定是家人 */
+export function OwedRow({ emoji, name, index, text, net, onClick }: { emoji: string; name: string; index: number; text: string; net: number; onClick: () => void }) {
+  return (
+    <button className="exprow" onClick={onClick}>
+      <span className="ic"><Avatar emoji={emoji} name={name} index={index} /></span>
+      <span className="mid"><span className="t">{name}</span><span className="s">{text}</span></span>
+      <span className="a"><span className={`money${net ? '' : ' z'}`}>{twd(Math.abs(net))}</span></span>
+    </button>
+  );
+}
 export function TitleBar({ title, onBack }: { title: string; onBack: () => void }) {
   return (
     <div className="shd pagebar"><button className="ic2" aria-label="回上一頁" onClick={onBack}><Icon name="back" size={20} /></button>

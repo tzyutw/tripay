@@ -302,6 +302,18 @@ describe('B-5　S-05 全員付清', () => {
     expect(screen.getByText('重新計算')).toBeInTheDocument();
   });
 
+  it('全部付清之後才補代購：付過的那筆下面不說「含代購」', async () => {
+    allCleared();
+    const old = state.expenses, extra = mk({ title: '免稅店', twd_amount: 1500, parts: [M[0]], individual_member_id: M[0], payer_member_id: M[0] });
+    state.expenses = [...old, { ...extra, expense_proxy_items: [{ id: 'x', expense_id: extra.id, buyer_member_id: M[1], for_member_id: null, outside: true,
+      amount_foreign: null, amount_twd: 1500, cash: false, sort_order: 0 }] }];
+    try {
+      await show();
+      expect(screen.getByText('重新計算')).toBeInTheDocument();
+      expect(document.querySelector('[data-pxline]')).toBeNull();
+    } finally { state.expenses = old; }
+  });
+
   it('S-05-17　回顧卡：數字帶符號，標籤純文字', async () => {
     allCleared();
     await show();

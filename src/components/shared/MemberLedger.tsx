@@ -59,10 +59,13 @@ export default function MemberLedger(
          `shares` 因此已經是 −12,500，再取負就變成 +12,500 加進段小計——
          逐筆列出來的是 −12,500、小計卻多算 25,000（＝12,500 × 2）。
          **段小計 ＝ 底下逐筆金額的加總**，贊助照它實際的負數算。 */
-      return { e, mine: raw,
+      const out = S.calcOf(e).outside?.[memberId] ?? 0;
+      return { e, out, mine: raw == null ? null : raw - out,
                /* 「當場就清了」沒有人代墊，資料庫的付款人只是帶第一位，不能寫成他付的 */
                paid: !e.sponsor && !e.onSpot && e.payer === memberId ? S.calcOf(e).twdTotal : null };
-    });
+    })
+    /* 整份都是幫沒同行的人買的：不是他的花費 */
+    .filter(r => !(r.out && r.mine != null && Math.abs(r.mine) < 0.005));
 
   const any = SEGS.some(x => rowsOf(x.key).length);
 

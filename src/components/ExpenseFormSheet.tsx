@@ -31,6 +31,9 @@ import {
 import { parseAmount, formatAmount, caretAfterFormat, roundWholeAmount } from '@/lib/amount';
 import { decimalsFor } from '@/lib/currencyTable';
 import { calc, tripRate } from '@/lib/summary';
+import ProxyBlock from '@/components/ProxyBlock';
+import { dropHidden, fromProxies, NO_PROXY, proxyError, proxyItems, proxyRows, renewIds, withProxy, withSpare, type ProxyForm } from '@/lib/proxyForm';
+import { settlePeople } from '@/lib/proxyPeople';
 import type { ExpenseCalc } from '@/lib/summary';
 import {
   MSG_NO_RATE,
@@ -64,8 +67,9 @@ import { fetchCards, fetchPeople, isClosed, primaryCards, primaryOf, refreshCard
 import { asPeople, billFor, everyone, fromCardExpense, membersFor, NO_BILL, noBill, pickCard, placeRows, toCardRows, type CardBook } from '@/lib/cardExpense';
 import { billName, periodFor } from '@/lib/statement';
 import type {
-  TripWithMembers, ExpenseWithSplits, ExpenseType, PaymentMethod, SplitFillCurrency,
+  TripWithMembers, ExpenseWithSplits, ExpenseType, PaymentMethod, SplitFillCurrency, ExpenseProxyItem,
 } from '@/types/database';
+import { EXPENSE_ROW } from '@/types/database';
 
 /* #27-6b 由標題推斷類別。使用者一旦自己改過就不再套用（category_emoji_manual）。
  *
@@ -222,10 +226,13 @@ export interface FormState {
   cardId?: string | null;
   /** 只有帳單會用：這筆是退款（資料庫存負數，畫面填正數） */
   refund?: boolean;
+  /** 代購。帳單沒有 */
+  px?: ProxyForm;
 }
 
 /** 這一筆有誰參與。`single`（只算一個人）就是那一位。 */
-export function partsOfForm(f: FormState): string[] {
+export function partsOfForm(form: FormState): string[] {
+  const f = withProxy(form);
   return f.kind === 'single' ? (f.single ? [f.single] : []) : f.parts;
 }
 
@@ -250,7 +257,8 @@ export function hasNoParts(f: FormState): boolean {
 }
 
 /** 表單狀態換成 `calc()` 吃的形狀。金額一律用未帶正負號的原值，符號在 row 那層才套。 */
-export function formToExpense(f: FormState, parts: string[]) {
+export function formToExpense(form: FormState, parts: string[], cur = '') {
+  const f = withProxy(form);
   return {
     expense_type: f.kind === 'individual' ? 'individual' : 'shared',
     individual_member_id: f.kind === 'single' ? f.single : null,
@@ -266,6 +274,7 @@ export function formToExpense(f: FormState, parts: string[]) {
       split_amount:         f.fillCur === 'FOR' ? null : parseAmount(f.indiv[id]),
       split_amount_foreign: f.fillCur === 'FOR' ? parseAmount(f.indiv[id]) : null,
     })),
+    expense_proxy_items: proxyItems(f, cur),
   };
 }
 
@@ -304,9 +313,9 @@ export function buildRows(
 } {
   /* 🔴 修-12　存檔前把整數欄四捨五入。游標還在欄位裡就按存檔（沒觸發離開）也一樣，
      不准把 `150.5` 當 `1505` 或 `150.5` 存進去 */
-  f = roundWholeFields(f, decimalsFor(trip.currency));
+  f = roundWholeFields(withProxy(f), decimalsFor(trip.currency));
   const parts = partsOfForm(f);
-  const c = calc(formToExpense(f, parts) as never, trip, members);
+  const c = calc(formToExpense(f, parts, trip.currency) as never, trip, members);
   const sign = f.sponsor ? -1 : 1;
   const forRaw = parseAmount(f.forAmt), twdRaw = parseAmount(f.twdAmt);
   const forNum = forRaw == null ? null : sign * forRaw;
@@ -390,16 +399,17 @@ function blank(
     pay: paymentsOf(trip)[0],
     payer: null, kind: 'shared', parts: members.map(m => m.id), single: null,
     indiv: {}, fillCur: 'TWD', indivAlt: {}, indivOwn: false, indivAltOwn: false,
-    partsOpen: false, onSpot: false, sponsor: false, note: '',
+    partsOpen: false, onSpot: false, sponsor: false, note: '', px: NO_PROXY,
   };
 }
 
 /** 存著的帳 → 表單。匯出給單元測試直接驗「打開再存，金額不變」 */
 export function fromExpense(
   e: ExpenseWithSplits, members: TripWithMembers['trip_members'],
-  trip: Pick<TripWithMembers, 'cash_rate_twd' | 'cash_rate_foreign'>,
+  trip: Pick<TripWithMembers, 'cash_rate_twd' | 'cash_rate_foreign'>, cur: string,
 ): FormState {
   const on = e.expense_splits.filter(s => s.is_participating).map(s => s.member_id);
+  const px = fromProxies(e, cur);
   const indiv: Record<string, string> = {};
   for (const s of e.expense_splits) {
     const v = e.split_fill_currency === 'FOR' ? s.split_amount_foreign : s.split_amount;
@@ -418,7 +428,8 @@ export function fromExpense(
     kind: e.individual_member_id ? 'single' : (e.expense_type === 'individual' ? 'individual' : 'shared'),
     /* 🔴 R-10　0 人的舊帳**照實顯示 0 人**，不准自動變成全部勾選——
        那等於使用者沒動手、帳就被改掉了。`personal`（自己的）本來就沒有參與列，維持原樣。 */
-    parts: on.length || e.expense_type !== 'personal' ? on : members.map(m => m.id),
+    /* 代購「剩下的算我自己的」只存了付款人一位，切回「一起分」要是大家 */
+    parts: !px.on || px.rest === 'all' ? (on.length || e.expense_type !== 'personal' ? on : members.map(m => m.id)) : members.map(m => m.id),
     single: e.individual_member_id,
     /* 載入既有紀錄：存的那一邊是**使用者的**（不准被切幣別覆蓋），另一邊是空的 */
     indiv, fillCur: e.split_fill_currency,
@@ -426,7 +437,7 @@ export function fromExpense(
     /* 0 人時直接展開名單，提示與可以重新勾的人一起出現 */
     partsOpen: on.length === 0 && e.expense_type !== 'personal' && !e.individual_member_id,
     onSpot: e.settled_on_spot, sponsor: e.is_sponsor,
-    note: e.note ?? '',
+    note: e.note ?? '', px,
   };
   /* 台幣是系統用匯率換算的：跟新增時一樣留空、顯示「自動」。填成使用者打的，改了外幣台幣不會跟著變，
      之後改匯率也不會重算。現在算出來的跟存著的不一樣（匯率清掉了）就照存著的，不追溯 */
@@ -480,7 +491,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     queryFn: async () => {
       if (!expenseId) return null;
       const { data, error } = await supabase
-        .from('expenses').select('*, expense_splits(*)').eq('id', expenseId).single();
+        .from('expenses').select(EXPENSE_ROW).eq('id', expenseId).single();
       if (error) throw error;
       return data as ExpenseWithSplits;
     },
@@ -539,6 +550,11 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   };
   const keepDraft = () => saveDraft(tripId, { id: idRef.current, sent: sentRef.current, mixed: mixedRef.current, apart: [...apart.current], f });
 
+  /* 這張表單送過代購件：之後關掉代購再存，要說清楚是清空 */
+  const pxSent = useRef(false);
+  /* 存的時候才知道的、資料庫現在的代購件（別人剛改過） */
+  const nowRef = useRef<ExpenseProxyItem[] | null>(null);
+
   const [f, setF] = useState<FormState>(() => draft?.f ?? fresh());
   const members = book ? membersFor(trip, book, f.cardId) : base;
   useEffect(() => {
@@ -559,6 +575,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const [errors, setErrors] = useState<Record<string, string>>({});
   const payerRowRef = useRef<HTMLDivElement | null>(null);
   const noPartsRef = useRef<HTMLDivElement | null>(null);
+  const pxRef = useRef<HTMLDivElement | null>(null);
   /* 每次因為 0 人被擋下就 +1；當作提示的 key，讓閃一下的動畫每次都重播 */
   const [nudge, setNudge] = useState(0);
 
@@ -569,7 +586,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const opened = useRef<{ version: number; snap: string; row: CurrentExpense } | null>(null);
   useEffect(() => {
     if (!loaded || (opened.current && snapshot(latest.current) !== opened.current.snap)) return;
-    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members, trip), loaded, trip, book) : fromExpense(loaded, base, trip);
+    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members, trip, cur), loaded, trip, book) : fromExpense(loaded, base, trip, cur);
     opened.current = { version: loaded.version, snap: snapshot(next), row: loaded as CurrentExpense };
     setF(next);
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -629,9 +646,12 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       /* 提示早就在畫面上時，擋下之後畫面毫無變化，跟「按了沒反應」分不出來——閃一下 */
       setNudge(x => x + 1);
     }
+    const px = book ? '' : proxyError(f, cur, c.twdPending ? null : c.twdTotal);
+    if (px) errs.px = px;
     setErrors(errs);
     /* jsdom 沒實作 scrollIntoView，真實瀏覽器有——多一個 ?. 讓測試不要噴 unhandled error */
     if (errs.payer) payerRowRef.current?.scrollIntoView?.({ block: 'center' });
+    else if (errs.px) requestAnimationFrame(() => pxRef.current?.scrollIntoView?.({ block: 'center' }));
     /* 等名單展開畫好再捲——先捲的話，展開後提示會被推到「記下來」底下 */
     else if (errs.parts) requestAnimationFrame(() =>
       noPartsRef.current?.scrollIntoView?.({ block: 'center' }));
@@ -649,18 +669,18 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
      而且**與存進去的數字也是同一套**（`buildRows()` 走的是同一個 `formToExpense`）。 */
   const parts = partsOfForm(f);
   const c = useMemo(
-    () => calc(formToExpense(f, parts) as never, trip, members),
+    () => calc(formToExpense(f, parts, trip.currency) as never, trip, members),
     [f, parts, trip, members]);
 
-  const rate = tripRate(trip);
+  const rate = tripRate(trip), eff = withProxy(f);
 
   // ── 存檔 ──────────────────────────────────────────────────────────────────────
   /** 我改的跟資料庫現在的差在哪裡，用畫面上的說法比 */
   const factsCtx = { currency: cur, members: base.map(m => m.id), name: nameOfMember(base) };
-  const factsOf = (e: CurrentExpense) => facts({ ...e }, e.expense_splits.map(s => ({ ...s })), factsCtx);
+  const factsOf = (e: CurrentExpense) => facts({ ...e }, e.expense_splits.map(s => ({ ...s })), factsCtx, e.expense_proxy_items);
   const against = (now: CurrentExpense): Diff[] => {
     const mine = buildRows(f, trip, members, { tripId });
-    return diffFacts(facts(mine.row, mine.splitRows, factsCtx), factsOf(now));
+    return diffFacts(facts(mine.row, mine.splitRows, factsCtx, book ? undefined : proxyItems(withSpare(f), cur)), factsOf(now));
   };
   /** 對方那次跟我打開時看到的一樣（只是重存一次），或改得跟我一樣：不用問 */
   const sameToMe = (now: CurrentExpense) =>
@@ -697,7 +717,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     setLooking(true);
     try {
       const late = new Promise<{ data: null; error: true }>(r => { timer = setTimeout(() => { ctl.abort(); r({ data: null, error: true }); }, LOOK_MS); });
-      const { data, error } = await Promise.race([late, supabase.from('expenses').select('*, expense_splits(*)')
+      const { data, error } = await Promise.race([late, supabase.from('expenses').select(EXPENSE_ROW)
         .eq('trip_id', tripId).eq('expense_date', f.date).is('deleted_at', null).abortSignal(ctl.signal)]);
       if (!error) rows = data as ExpenseWithSplits[];
     } catch { /* 用清單上那一份 */ } finally { clearTimeout(timer); setLooking(false); }
@@ -709,16 +729,23 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const save = useMutation({
     mutationFn: guardedWrite(async () => {
       const rows = async () => {
-        const r = buildRows(f, trip, members, { tripId });
-        return book ? placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null) : r;
+        const r = buildRows(g, trip, members, { tripId });
+        if (book) return placeRows(toCardRows(f, r, loaded ?? null), f, trip, book, loaded ?? null);
+        const there = nowRef.current ?? opened.current?.row.expense_proxy_items ?? [];
+        const proxies = proxyRows(await settlePeople(dropHidden(g, there), qc, there), cur);
+        /* 沒有代購、以前也沒有過，就不送：這一筆跟代購無關 */
+        const send = proxies.length || there.length || loaded?.expense_proxy_items?.length || mayExist.current || pxSent.current;
+        pxSent.current ||= proxies.length > 0;
+        return { ...r, ...(send ? { proxies } : {}) };
       };
-      const sent = snapshot(f);
+      let g = f;
       let before: { sent: string | null; mixed: boolean } = { sent: null, mixed: false };
       if (!isEdit) {
-        if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) newDraftId();
+        if (mayExist.current && sentRef.current && isAnother(sentRef.current, f)) { newDraftId(); g = renewIds(f); setF(g); }
         before = { sent: sentRef.current, mixed: mixedRef.current };
-        mixedRef.current ||= sentRef.current !== null && sentRef.current !== sent;
+        mixedRef.current ||= sentRef.current !== null && sentRef.current !== snapshot(g);
       }
+      const sent = snapshot(g);
       const eid = expenseId ?? idRef.current;
       if (!isEdit) {
         sentRef.current = sent;
@@ -743,7 +770,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         let version = isEdit && !book ? opened.current?.version : undefined, kept;
         for (let i = 0; ; i++) {
           try { kept = await writeExpense(eid, { rows, sent, version }, { create: !isEdit }); break; } catch (e) {
-            if (i < 2 && e instanceof ExpenseClash && e.current && e.kind === 'conflict' && sameToMe(e.current)) { version = e.current.version; continue; }
+            if (i < 2 && e instanceof ExpenseClash && e.current && e.kind === 'conflict' && sameToMe(e.current)) { version = e.current.version; nowRef.current = e.current.expense_proxy_items ?? []; continue; }
             throw e;
           }
         }
@@ -832,10 +859,14 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     onError: (e: Error) => { console.error(e); toast(isLocked(e) ? msgSettledMate(role.owner) : isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); },
   });
   /* 那筆已經刪掉，把我打的重新記成一筆 */
+  const againRef = useRef<FormState | null>(null);
   const again = useMutation({
     mutationFn: guardedWrite(async () => {
       const { row, splitRows } = buildRows(f, trip, members, { tripId });
-      await writeExpense(idRef.current, { rows: async () => ({ row, splitRows }), sent: snapshot(f) }, { create: true });
+      /* 這是新的一筆：件的編號也要新的，舊的還跟著刪掉的那筆。再按一次要是同一組編號 */
+      againRef.current ??= renewIds(f);
+      const proxies = proxyRows(await settlePeople(dropHidden(againRef.current, []), qc, []), cur);
+      await writeExpense(idRef.current, { rows: async () => ({ row, splitRows, ...(proxies.length ? { proxies } : {}) }), sent: snapshot(f) }, { create: true });
     }),
     onSuccess: () => {
       for (const k of ['expenses', 'expense-dates', 'trip-member-usage']) void qc.invalidateQueries({ queryKey: [k, tripId] });
@@ -1057,23 +1088,35 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
                 <Avatar emoji={m.emoji} name={m.name} index={members.indexOf(m)} size={20} /> {m.name}
               </button>
             ))}
-            <span className="paysep" />
+            {f.px?.on ? null : <><span className="paysep" />
             {/* #17-10「當場各付各的」本來就是在回答「誰付的」——答案是沒有人代墊 */}
             <button className={`chip alt${f.onSpot ? ' on' : ''}`}
               onClick={() => {
                 /* 存著的當場清，付款人可能是系統帶的第一位，不是有人選的。取消時清掉，讓使用者自己選 */
                 setF(s => ({ ...s, onSpot: !s.onSpot, ...(s.onSpot && opened.current?.row.settled_on_spot ? { payer: null } : {}) }));
                 setErrors(e => ({ ...e, payer: '' }));
-              }}>當場就清了</button>
+              }}>當場就清了</button></>}
           </div>
           {errors.payer && <p className="err">{errors.payer}</p>}
         </div>
         </>}
 
+        {/* 代購：幫誰買、多少。分帳方式只剩「剩下的怎麼分」 */}
+        {!book && f.px && !f.onSpot && !f.sponsor && (
+          <div className="fld" ref={pxRef}>
+            <ProxyBlock px={f.px} payer={f.payer} me={role.mate ? role.me : trip.owner_member_id} members={members} currency={cur} split={c.proxy}
+              onChange={px => { setF(s => ({ ...s, px: !px.on || s.px?.on ? px
+                /* 原本就記好的「一起分」不能因為按了代購就變成付款人一個人的 */
+                : { ...px, rest: isEdit && s.kind === 'shared' ? 'all' : px.rest }, ...(px.on && !s.px?.on && s.kind === 'single' ? { parts: members.map(m => m.id) } : {}) })); setErrors(e => ({ ...e, px: '' })); }} />
+            {errors.px && <p className="err" role="alert">{errors.px}</p>}
+          </div>
+        )}
+
         {/* S-04-11　分帳方式 */}
-        {!(book && f.sponsor) && <div className="fld">
-          <span className="lbl">分帳方式</span>
-          <Seg
+        {!(book && f.sponsor) && !(f.px?.on && (!f.px.items.length || c.proxy?.whole) && !hasNoParts(f)) && <div className="fld">
+          <span className="lbl">{f.px?.on ? '剩下的怎麼分' : '分帳方式'}</span>
+          {f.px?.on ? <Seg options={[{ value: 'all' as const, label: '一起分' }, { value: 'own' as const, label: f.payer && f.payer === (role.mate ? role.me : trip.owner_member_id) ? '算我自己的' : '付的人自己' }]}
+            value={f.px.rest} onChange={rest => setF(s => ({ ...s, px: { ...s.px!, rest } }))} /> : <Seg
             options={[
               { value: 'shared',     label: '一起分' },
               ...(f.refund ? [] : [{ value: 'individual' as const, label: '各付各的' }]),
@@ -1081,17 +1124,17 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             ]}
             value={f.kind}
             onChange={k => setF(s => switchKind(s, k, members))}
-          />
+          />}
 
           {/* R2（已定案）：預設全員均分、只顯示結果；要排除人才點開 */}
-          {f.kind === 'shared' && (
+          {eff.kind === 'shared' && (
             <div style={{ marginTop: 10 }}>
               <div className="sharedhead">
                 <div className="shareline">
                   <span className="text-body">{n} 人均分</span>
                   <span className="sep" aria-hidden="true">·</span>
                   <span className="money">
-                    {c.twdPending || n === 0 ? '每人 —' : `每人 $ ${Math.round(c.twdTotal / n).toLocaleString()}`}
+                    {c.twdPending || n === 0 ? '每人 —' : `每人 $ ${Math.round((c.proxy ? c.proxy.rest! : c.twdTotal) / n).toLocaleString()}`}
                   </span>
                 </div>
                 {/* R-10　0 人時名單固定展開、不給收合鈕：人全排除了，「要排除誰？」講反了，
@@ -1110,7 +1153,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
           {/* 「各付各的」只會從舊資料以 0 人打開（從 0 人切過來會把大家勾回來）。
               它沒有自己的勾選名單，給同一份名單，提示裡的「沒勾」才有地方勾 */}
-          {f.kind === 'individual' && n === 0 && (
+          {eff.kind === 'individual' && n === 0 && (
             <div style={{ marginTop: 10 }}>
               <PartsList members={members} parts={f.parts} onToggle={togglePart} />
             </div>
@@ -1118,7 +1161,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
 
           {/* R-10　一個人都沒勾：參與者下方立刻提示，不彈視窗；重新勾任何人就消失。
               「各付各的」吃的是同一份參與者名單，所以也會碰到 0 人，同一句提示。 */}
-          {f.kind !== 'single' && n === 0 && (
+          {eff.kind !== 'single' && n === 0 && (
             <div key={nudge} className={`note warn${nudge ? ' nudge' : ''}`}
               ref={noPartsRef} data-testid="noparts">
               <Icon name="warn" size={14} />
@@ -1126,7 +1169,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
                 {MSG_NO_PARTS}
                 <div className="noparts-act">
                   <button type="button" className="ratelink"
-                    onClick={() => { setF(s => switchKind(s, 'single', members));
+                    onClick={() => { setF(s => s.px?.on ? { ...s, px: { ...s.px, rest: 'own' } } : switchKind(s, 'single', members));
                       setErrors(e => ({ ...e, parts: '' })); }}>
                     {LABEL_TO_SINGLE}
                   </button>
@@ -1136,7 +1179,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           )}
 
           {/* S-04-17　只算一個人：要能選人，存 individual_member_id */}
-          {f.kind === 'single' && (
+          {eff.kind === 'single' && !f.px?.on && (
             <div style={{ marginTop: 10 }}>
               <span className="lbl">算誰的？</span>
               {book && errors.parts && !f.single && <p className="err">先選這筆算誰的</p>}
@@ -1152,7 +1195,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           )}
 
           {/* 0 人時不畫金額區：沒有人可以填，底下的比對列會顯示「$0／$0 ✓」，跟紅字提示互相矛盾 */}
-          {f.kind === 'individual' && n > 0 && (
+          {eff.kind === 'individual' && n > 0 && (
             <EachAmounts
               f={f} c={c} cur={cur} sym={sym} twdOnly={Boolean(book)} members={members} parts={parts}
               onFillCur={v => setF(s => switchFillCur(s, v, decimalsFor(cur),
@@ -1164,7 +1207,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         </div>}
 
         {/* S-04-19／20 */}
-        <div className="fld">
+        {!f.px?.on && <div className="fld">
           <span className="lbl">這筆是</span>
           {/* 贊助要進結算，得知道誰代收：原本是當場清的，付款人不算有人選過 */}
           {f.refund ? <p className="hint">退款，會從要還的金額裡扣掉</p> : <div className="chips">
@@ -1176,7 +1219,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
               金額會記成負數，由 {n} 人均分扣抵。「誰付的」請選<b>實際代收這筆錢的人</b>
             </p>
           )}
-        </div>
+        </div>}
 
         {/* 實作-S-3　備註。Rozi 2026-09-07：「『記一筆』要多一個備注欄，
             但這個備注不用列在總行程頁。」
@@ -1223,7 +1266,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           <div className="dlgwrap">
             <div className="dlg">
               <p className="dlgt">{role.shared ? `刪掉「${loaded?.title || f.title || '這一筆'}」？` : '刪掉這一筆？'}</p>
-              <p className="dlgs">{role.shared ? '之後可以在「最近的變動」還原。' : '這筆會從清單與結算裡拿掉。'}</p>
+              <p className="dlgs">{f.px?.items.some(i => i.who?.kind === 'person') ? '收過的錢會列成要退給對方。' : role.shared ? '之後可以在「最近的變動」還原。' : '這筆會從清單與結算裡拿掉。'}</p>
               <div className="dlgrow">
                 <button className="btn qt" onClick={() => setShowDelete(false)}>算了</button>
                 <button className="btn dg" disabled={del.isPending}
@@ -1243,7 +1286,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       {clash && !clash.now && <Dialog title="這一筆已經被刪掉了" sub="要留著你改的內容，可以重新記成一筆。" actions={<>
         <button className="btn gh" onClick={drop}>不用了</button>
         <button className="btn" disabled={again.isPending} onClick={() => again.mutate()}>{again.isPending ? '存檔中…' : '重新記一筆'}</button></>} />}
-      {clash?.now && <ClashDialog diff={clash.diff} busy={save.isPending} onTheirs={drop} onMine={() => { opened.current = { version: clash.now!.version, snap: '', row: clash.now! }; setClash(null); save.mutate(); }}
+      {clash?.now && <ClashDialog diff={clash.diff} busy={save.isPending} onTheirs={drop} onMine={() => { nowRef.current = clash.now!.expense_proxy_items ?? []; opened.current = { version: clash.now!.version, snap: '', row: clash.now! }; setClash(null); save.mutate(); }}
         who={clash.now.updated_by && clash.now.updated_by === myId() ? '另一支手機' : role.nameOf(clash.now.updated_by) ?? '有人'} />}
     </div>,
     document.body,

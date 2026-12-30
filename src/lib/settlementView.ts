@@ -11,6 +11,7 @@
  *   `items` 傳 null／undefined ＝ 沒有 confirmed 結算
  *   其他（planned／active，包含「重新計算」之後）→ 一律即時值
  */
+import type { PastSettlement } from './proxy';
 import type { Tx } from './summary';
 
 export interface FrozenItem { from_member_id: string; to_member_id: string; amount: number; via_household?: boolean }
@@ -43,6 +44,16 @@ export function settlementView(
   return { frozen, tx, net, stale };
 }
 
+/** 即時值要扣掉哪幾次已經付清的。`L` 由新到舊。
+ *  已結算的行程要跟最近那一次用同一個算法：它只算差額，就扣更早的；它是全額，就一毛都不扣 */
+export function pastFor(status: string, L: PastSettlement[]): { past: PastSettlement[]; carry?: boolean } {
+  if (!(status === 'settled' || status === 'archived') || !L.length) return { past: L };
+  return L[0].carries ? { past: L.slice(1), carry: true } : { past: [], carry: false };
+}
+
+/** 日常那次改回還沒之後，兩個人剛好抵掉：上面列的那筆不用轉（兩個方向都算） */
+export const skipIdsOf = (rows: { from: string; to: string; left: number | null; undone?: boolean }[] | null | undefined): string[] =>
+  (Array.isArray(rows) ? rows : []).flatMap(r => r.undone && r.left === 0 ? [`${r.from}>${r.to}`, `${r.to}>${r.from}`] : []);
 /** 標過付清、但在日常那邊還要再給的那幾筆（`付的人>收的人`）。left 正＝from 還要給 to、負＝to 要給 from。
  *  看差額的方向，不看之前付過誰：重算後方向可能反過來。多收的那一筆不算（錢確實付了），由說明那句講要退 */
 export const partIdsOf = (rows: { from: string; to: string; left: number | null }[] | null | undefined): string[] =>

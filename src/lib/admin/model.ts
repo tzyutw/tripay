@@ -25,6 +25,8 @@ export interface ModelTrip<T extends TripWithMembers = TripWithMembers> {
   members: TripMember[];
   expenses: ExpenseWithSplits[];
   confirmed: ConfirmedSettlement | null;
+  /** 確認過的每一次，由新到舊（有代購的行程，付清過的要扣掉） */
+  done: ConfirmedSettlement[];
   health: HealthIssue[];
   problemCount: number;
   /** 紅點上的數字＝資料問題 ＋ 近 7 天的錯誤紀錄 */
@@ -62,6 +64,7 @@ export function buildTrips<T extends TripWithMembers>(
       trip, status, statusLabel: STATUS_LABEL[status],
       members: [...trip.trip_members].sort((a, b) => a.sort_order - b.sort_order),
       expenses: ex, confirmed: latest.get(trip.id) ?? null,
+      done: settlements.filter(s => s.trip_id === trip.id && s.status === 'confirmed').sort((a, b) => b.created_at.localeCompare(a.created_at)),
       health, problemCount,
       anomalyCount: problemCount + (trip.recent_error_count ?? 0),
     };

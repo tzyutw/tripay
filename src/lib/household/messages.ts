@@ -5,6 +5,8 @@ import { spaced, type Candidate } from './ledger';
 
 export const MSG_READ_FAIL_T = '現在讀不到你的日常記帳';
 export const MSG_ELSEWHERE_FAIL = '旅遊和副卡帳單現在讀不到';
+export const MSG_PROXY_FAIL = '代購的帳現在讀不到';
+export const MSG_PROXY_WAIT = '台幣還沒填的先記著了，補上就會算進來。';
 export const MSG_SETTLED = '這筆結清過了，要先到「跟家人的帳」改回還沒';
 export const MSG_CHANGED_ENTRY = '家人剛改過這筆。再按一次會用你的蓋掉';
 export const MSG_CHANGED_BILL = '帳剛剛有變動，再看一次數字';

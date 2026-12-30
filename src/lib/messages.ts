@@ -228,6 +228,12 @@ export const MSG_USAGE_UNKNOWN = '還沒讀到這位有沒有消費紀錄，先�
 
 /** 沒有任何人要轉帳。結算頁與複製的文字摘要共用 */
 /* 結算頁：這兩個人在「日常」一起結過這一趟。left 正＝from 還要給 to；null＝重新打開了、還沒再結算 */
+/* 日常結過、後來改回還沒：上面的轉帳已經扣掉那一次，照著轉會少給或多給。
+   left null＝重新打開了、還沒再結算；'' ＝剛好抵掉。listed＝上面列著這兩個人還沒付的一筆 */
+export const msgDailyUndone = (from: string, to: string, left: string | null, listed: boolean) => `${from}和${to}在「日常」結的那次改回還沒了。` + (
+  left === null ? '上面沒算到那次，結算之後再轉'
+  : left ? `${from}總共還要給${to} ${left}，${listed ? '上面那筆已經算在裡面，' : ''}在日常「跟家人的帳」裡結`
+  : '兩邊剛好抵掉，上面那筆不用轉');
 export const msgDailyPaid = (from: string, to: string, paid: string, left: string | null) => left
   ? `${from}和${to}在「日常」結過 ${paid}。帳改過之後${from}還要給${to} ${left}，記在日常「跟家人的帳」裡`
   : `${from}在「日常」給過${to} ${paid} 了，再結算時只會算差的`;

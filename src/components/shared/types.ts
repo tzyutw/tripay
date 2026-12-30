@@ -48,6 +48,8 @@ export interface SharedCalc {
   forTotalAuto?: boolean;
   /** 實作-U-2　算到每個人頭上的台幣。算不出來時是 null（`calc()` 本來就有這個值） */
   shares?: Record<string, number | null>;
+  /** 每個人的份裡，幫沒同行的人買的（不算他的花費） */
+  outside?: Record<string, number>;
 }
 
 /** tripSummary() 的結果 */
@@ -59,6 +61,10 @@ export interface SharedSummary {
   per: Record<string, number>;            // 每人分擔
   /** 決策 75　贊助替大家付掉的總額（正數）。統計卡另列一行，Σper＋這一行＝總花費 */
   sponsorAdj?: number;
+  /** 幫沒同行的人買的：不在 total 裡 */
+  outsideTotal?: number;
+  /** 每一筆的代購小標籤，照看的人不同 */
+  buys?: Record<string, { text: string; lack: boolean }[]>;
   approx: Record<string, boolean>;        // 哪幾個人的分擔是「約」
   readonly?: boolean;
   /* 實作-T-7　外幣視角的總花費：填過外幣的那幾筆用原值加總（`forTotalRaw`），

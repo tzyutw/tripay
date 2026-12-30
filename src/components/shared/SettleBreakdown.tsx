@@ -32,6 +32,8 @@ export interface BreakdownLike {
   sponsor: number; sponsorN: number;
   /** 代收要發出去。**負數**，只有收下贊助的那個人有 */
   sponsorHeld: number; sponsorHeldN: number;
+  /** 前幾次結算已經付清的，正的＝他付出去的。沒有就不顯示 */
+  settled?: number;
   /** 他付出去的**全部**（含自己買給自己的）。AC-2 明訂保留原意，供其他斷言用 */
   paid: number;
   /** 實-12　每一行是哪幾筆（`breakdownFor()` 在累加的同一處記下） */
@@ -97,7 +99,7 @@ export default function SettleBreakdown({ t, tx, net, breakdownOf, onOpenExpense
         const mine = tx.filter(x => x.from === m.id || x.to === m.id);
         /* 差額 ＝ 第一行 − 第二行 − 第三行。**三行真的加得起來**，
            不是把結果印出來就算數——這一頁存在的理由就是讓人能自己對一遍。 */
-        const diff = b.fronted - b.shared - b.each + b.sponsor + b.sponsorHeld;
+        const diff = b.fronted - b.shared - b.each + b.sponsor + b.sponsorHeld + (b.settled ?? 0);
         /* 一行：筆數 ≥ 1 整列可點，右邊 20px chevron；筆數 0 不可點、沒有箭頭但留同寬空位讓金額對齊 */
         const row = (part: PartKey, label: string, n: number, value: number,
                      fmt: (v: number) => string, cls = '', tail: ReactNode = null) => {
@@ -159,6 +161,8 @@ export default function SettleBreakdown({ t, tx, net, breakdownOf, onOpenExpense
               {/* 🔴 實作-AD-2（B 案）：**只有收下贊助的那個人**才有這一行。
                   併進「贊助折抵」的話 Ning 會顯示 −$37,500，看不出那 5 萬是代收的。 */}
               {b.sponsorHeldN > 0 && row('sponsorHeld', '代收要發出去', b.sponsorHeldN, b.sponsorHeld, signedAmt)}
+              {b.settled ? <div className="partrow" data-part="settled"><span>之前已經付清</span><i />
+                <b className="money">{signedAmt(b.settled)}</b><span className="chv" /></div> : null}
               <div className="partsline" />
               <div className="partrow diffline"><span>差額</span><i />
                 <b className="money">{signedAmt(diff)}</b><span className="chv" /></div>

@@ -26,7 +26,7 @@ export function StatCardTotal({ S, open, money: mo, onToggleTotal }: StatCardPro
   /* 「約」看的是**行程狀態**（S.readonly：已結算／已封存就不再標約），
      不是 readonly prop——那個只管「這一頁能不能點」。分享頁照樣要看到「約」。 */
   const showApprox = S.t.members.some(m => S.approx[m.id]) && !S.readonly;
-  return (
+  return (<>
     <button className="tot" onClick={onToggleTotal}>
       {/* 🔴 實作-X-1　開關打開之後這個數字**不再是「這趟花了多少」**，
           標題還寫「總花費」的話，那個數字就是在說謊。 */}
@@ -39,7 +39,8 @@ export function StatCardTotal({ S, open, money: mo, onToggleTotal }: StatCardPro
         <Icon name={open ? 'up' : 'down'} size={16} />
       </span>
     </button>
-  );
+    {(S.outsideTotal ?? 0) > 0 && <div className="totnote">不含幫沒同行的人買的 {money(S.outsideTotal!, mo)}</div>}
+  </>);
 }
 
 export function StatCardPerList({ S, readonly, money: mo, onPickMember }: StatCardProps) {

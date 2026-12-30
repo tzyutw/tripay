@@ -25,6 +25,7 @@ export function newId(): string {
 
 /** 有沒有值得留的東西。只選了付款人或日期不算 */
 export function worthKeeping(f: FormState): boolean {
+  if (f.px?.items.some(i => i.who || i.amt.trim())) return true;
   return [f.title, f.forAmt, f.twdAmt, f.note, ...Object.values(f.indiv)].some(v => v.trim() !== '');
 }
 
@@ -102,11 +103,13 @@ export function loadDraft(
     f.parts = f.parts.filter(has);
     f.payer = has(f.payer) ? f.payer : null;
     f.single = has(f.single) ? f.single : null;
+    /* 代購：不在的人變回還沒填，那一件留著 */
+    if (f.px) f.px = { ...f.px, items: f.px.items.map(i => ({ ...i, by: has(i.by) ? i.by : null, who: i.who?.kind === 'member' && !has(i.who.id) ? null : i.who })) };
     if (f.kind === 'single' && !f.single && f.cardId === undefined) f.kind = 'shared';   // 帳單的不退回一起分：會算到別人頭上，留空讓他重選
     if (!worthKeeping(f)) return null;
     /* 分帳的人也要齊才算存好；只存到一半的留著，再按一次會補完 */
     const row = !d.mixed && d.sent === snapshot(d.f) ? saved.find(e => e.id === d.id) : undefined;
-    const need = f.kind === 'single' ? 1 : f.parts.length;
+    const need = (f.px?.on ? f.px.rest === 'own' : f.kind === 'single') ? 1 : f.parts.length;
     if (row && row.expense_splits.length >= need) { clearDraft(tripId, d.id); return null; }
     return { id: d.id, sent: d.sent ?? null, mixed: d.mixed, apart: d.apart, f };
   } catch { return null; }
