@@ -570,4 +570,23 @@ describe('L-④　⋯ 是獨立頁面，不是彈層', () => {
     expect([...document.querySelectorAll('.shopt.mi')].map(x => x.textContent?.trim()))
       .toEqual(['分享', '複製成新的一趟', '刪除行程']);
   });
+
+  it('已結算：⋯ 裡可以補記漏掉的一筆，按了直接開記一筆', async () => {
+    state.trips = [{ ...trip, status: 'settled' }];
+    await show();
+    fireEvent.click(document.querySelector('button[aria-label="更多"]')!);
+    expect([...document.querySelectorAll('.shopt.mi')].map(x => x.textContent?.trim())).toEqual(expect.arrayContaining(['補記一筆', '封存行程']));
+    fireEvent.click(screen.getByText('補記一筆'));
+    await waitFor(() => expect(screen.getByText('記下來')).toBeInTheDocument());
+  });
+
+  it('還沒結算、已封存：直接打補記的網址也不會跳出來', async () => {
+    for (const status of ['active', 'archived']) {
+      state.trips = [{ ...trip, status }];
+      const { unmount } = render(<Page />, { route: '/trips/t1?add=1', path: TRIP_PATHS });
+      await waitFor(() => expect(screen.getAllByText('2026 濟州島四寶團').length).toBeGreaterThan(0));
+      expect(screen.queryByText('記下來')).toBeNull();
+      unmount();
+    }
+  });
 });

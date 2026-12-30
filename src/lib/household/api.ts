@@ -205,7 +205,7 @@ export const useSaveEntry = () => useWrite((a: SaveArgs) => rpc<Saved>('save_hou
 export const useDeleteEntry = () => useWrite((id: string) => rpc<null>('delete_household_entry', { p_entry: id }),
   (H, id) => ({ ...H, entries: H.entries.filter(e => e.id !== id) }));
 /** 一起結會改到行程和帳單的「付清了沒」 */
-const TRIP_KEYS = ['settlement', 'statements', 'trip-household-paid', 'my-cards'];
+const TRIP_KEYS = ['settlement', 'statements', 'trip-household-paid', 'bill-left', 'my-cards'];
 export interface SettleArgs { other: string; on: string; plan: SettlePlan; newId: string }
 export const useSettle = () => useWrite((a: SettleArgs) =>
   rpc<string>('settle_household', { p_other: a.other, p_amount: a.plan.amount, p_on: a.on, p_items: a.plan.items, p_new_id: a.newId, p_trips: a.plan.trips }), applySettle, TRIP_KEYS);

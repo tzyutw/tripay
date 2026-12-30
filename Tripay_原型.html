@@ -1500,7 +1500,8 @@ function statusOf(t) {
 }
 const STATUS_LABEL = { planned:'出發前', active:'旅途中', settled:'已結算', archived:'已封存' };
 function dateRange(s, e) {
-  const y = s.slice(0,4);
+  const y = s.slice(0,4), y2 = (e || s).slice(0,4);
+  if (y2 !== y) return `${md(s)} – ${md(e)} · ${y}–${y2}`;
   return e && e !== s ? `${md(s)} – ${md(e)} · ${y}` : `${md(s)} · ${y}（單日）`;
 }
 
@@ -3285,6 +3286,8 @@ function s03MoreSheet(st) {
   const rule = `<div class="mrule"></div>`;
   let body = '';
   if (st !== 'archived') body += item('S-03-3', 'edit', '編輯行程');
+  /* 結算後才想到漏記一筆：已結算的底部沒有「記一筆」，從這裡補 */
+  if (st === 'settled') body += item('S-03-38', 'add', '補記一筆');
   body += item('S-03-5', 'share', '分享') + rule + item('S-03-4', 'copy', '複製成新的一趟') + rule;
   if (st === 'settled') body += item(null, 'archive', '封存行程');
   body += item('S-03-25', 'del', '刪除行程', true);
@@ -4793,6 +4796,7 @@ INDEX.s01.push(['S-01-19','主功能選擇頁','op','<b>新（Rozi 2026-12-29）
 INDEX.s01.push(['S-01-20','選單','op','<b>新（Rozi 2026-12-29）</b>：旅遊、日常、帳單，標出現在這一個；下面是設定。點旁邊、✕ 都能關']);
 INDEX.s01.push(['S-01-17','帳單分段的內容','op','<b>新</b>：與 S-10 同一份（<code>billListHTML()</code>），但<b>不顯示金額</b>——決策 22 首頁不顯示任何金額，D7 沒有推翻它。只列月份、起訖、筆數；金額與誰要還多少點進去看，或從設定 → 帳單（S-10）看']);
 INDEX.s03.push(['S-03-36','帳單頂列','op','<b>新（Phase 2 A）</b>：帳單不套旅遊封面色調，改用純色 <code>.bar</code>＋<code>.ic2</code>。標題「9 月帳單」；右上直接是分享（帳單沒有「編輯行程／複製成新的一趟」）']);
+INDEX.s03.push(['S-03-38','補記一筆','op','<b>新</b>：只有已結算時出現在 ⋯ 裡，開 S-04。存了之後結算頁提示要重新計算。旅伴看不到']);
 INDEX.s03.push(['S-03-37','哪張卡 · 哪幾天','st','<b>新</b>：主卡識別＋起訖日。日期分組在帳單裡只寫日期與星期，不寫「第 N 天」']);
 INDEX.s04.push(['S-04-40','哪張卡？','op','<b>新（D1）</b>：只在帳單裡出現，<b>旅遊行程的記一筆沒有這一列</b>。取代「怎麼付的？」的位置（同一件事：用什麼付的），排在分帳方式之前——選了卡才知道預設算誰。選了卡：誰付的固定是主卡人（「誰付的？」整列不畫）、預設只算持卡人（D2）']);
 INDEX.s04.push(['S-04-41','記在 N 月帳單','st','<b>新（D5）</b>：依日期與主卡結帳日即時算出這筆會記在哪個月；存檔提示也會說「已存，記在 9 月帳單。」']);

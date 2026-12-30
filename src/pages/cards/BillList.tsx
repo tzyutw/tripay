@@ -7,7 +7,7 @@ import { Icon } from '@/components/Icon';
 import ReadError from '@/components/shared/ReadError';
 import Avatar from '@/components/shared/Avatar';
 import { CardName, PersonAvatar } from '@/components/shared/PersonBits';
-import { billRow, markBillsFrom, primaryCards, useCards, usePeople, useStatements, type Statement } from '@/lib/cards';
+import { billRow, markBillsFrom, primaryCards, useBillLeft, useCards, usePeople, useStatements, type BillLeft, type Statement } from '@/lib/cards';
 import { dateRange, money } from '@/lib/format';
 import { MSG_NO_BILL_B, MSG_NO_BILL_T, MSG_NO_CARD_B, MSG_NO_CARD_T, MSG_READ_FAIL_BILLS_T } from '@/lib/messages';
 import type { Person } from '@/types/database';
@@ -15,7 +15,7 @@ import type { Person } from '@/types/database';
 /* holder＝上面已經有「我的副卡」：自己沒有卡也不說「還沒有卡片」，只留加卡的入口 */
 export default function BillList({ noMoney, holder }: { noMoney?: boolean; holder?: boolean }) {
   const navigate = useNavigate(), [adding, setAdding] = useState(false);
-  const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
+  const qPeople = usePeople(), qCards = useCards(), qSts = useStatements(), left = useBillLeft().data;
   const qs = [qPeople, qCards, qSts];
   if (qs.some(q => q.isError)) return <ReadError title={MSG_READ_FAIL_BILLS_T} onRetry={() => { for (const q of qs) q.refetch(); }} />;
   if (!qPeople.data || !qCards.data || !qSts.data) return <div className="spin"><i /></div>;
@@ -39,7 +39,7 @@ export default function BillList({ noMoney, holder }: { noMoney?: boolean; holde
         return mine.length > 0 && (
           <section key={p.id}>
             <div className="sec cardsec"><PersonAvatar id={p.holder_person_id} people={people} size={20} /><CardName card={p} /></div>
-            {mine.map(s => <Row key={s.id} st={s} people={people} noMoney={noMoney} onOpen={() => { markBillsFrom(noMoney ? '/?tab=bill' : '/bills'); navigate(`/trips/${s.id}`); }} />)}
+            {mine.map(s => <Row key={s.id} st={s} left={left && (left[s.id] ?? { in: 0, out: 0 })} people={people} noMoney={noMoney} onOpen={() => { markBillsFrom(noMoney ? '/?tab=bill' : '/bills'); navigate(`/trips/${s.id}`); }} />)}
           </section>
         );
       })}
@@ -48,7 +48,7 @@ export default function BillList({ noMoney, holder }: { noMoney?: boolean; holde
   );
 }
 
-function Row({ st, people, noMoney, onOpen }: { st: Statement; people: Person[]; noMoney?: boolean; onOpen: () => void }) {
+function Row({ st, left, people, noMoney, onOpen }: { st: Statement; left?: BillLeft; people: Person[]; noMoney?: boolean; onOpen: () => void }) {
   const r = billRow(st);
   return (
     <button className="rowb stmtrow" onClick={onOpen}>
@@ -58,7 +58,7 @@ function Row({ st, people, noMoney, onOpen }: { st: Statement; people: Person[];
           {dateRange(st.start_date, st.end_date)} · {r.count} 筆
           {r.pending > 0 && <span style={{ color: 'var(--out)' }}> · 有 {r.pending} 筆還沒算清楚</span>}
         </span>
-        {!noMoney && (r.owes.length > 0 || r.cleared) && (
+        {!noMoney && (r.owes.length > 0 || r.cleared || r.changed) && (
           <span className="owe">
             {r.owes.map(({ member: m, amount }) => (
               <span key={m.id} className="mtag">
@@ -66,7 +66,13 @@ function Row({ st, people, noMoney, onOpen }: { st: Statement; people: Person[];
                 <span>{m.name} 要還 <b className="money inline">{money(amount)}</b></span>
               </span>
             ))}
-            {r.cleared && <span>都還清了</span>}
+            {/* 差額還沒讀到就先不說，不能先寫還清再改口 */}
+            {r.cleared && left && <>
+              {left.in > 0 && <span>還差 <b className="money inline">{money(left.in)}</b></span>}
+              {left.out > 0 && <span>多收了 <b className="money inline">{money(left.out)}</b></span>}
+              {!left.in && !left.out && <span>都還清了</span>}
+            </>}
+            {r.changed && <span style={{ color: 'var(--out)' }}>結算後帳有變動，要重新計算</span>}
           </span>
         )}
       </span>

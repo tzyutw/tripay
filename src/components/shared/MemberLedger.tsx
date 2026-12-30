@@ -60,7 +60,8 @@ export default function MemberLedger(
          逐筆列出來的是 −12,500、小計卻多算 25,000（＝12,500 × 2）。
          **段小計 ＝ 底下逐筆金額的加總**，贊助照它實際的負數算。 */
       return { e, mine: raw,
-               paid: !e.sponsor && e.payer === memberId ? S.calcOf(e).twdTotal : null };
+               /* 「當場就清了」沒有人代墊，資料庫的付款人只是帶第一位，不能寫成他付的 */
+               paid: !e.sponsor && !e.onSpot && e.payer === memberId ? S.calcOf(e).twdTotal : null };
     });
 
   const any = SEGS.some(x => rowsOf(x.key).length);

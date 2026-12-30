@@ -56,6 +56,22 @@ export async function fetchStatements(cardId?: string): Promise<Statement[]> {
 export const usePeople = () => useQuery({ queryKey: ['people'], queryFn: fetchPeople });
 export const useCards = () => useQuery({ queryKey: ['cards'], queryFn: fetchCards });
 export const useStatements = (enabled = true) => useQuery({ queryKey: ['statements'], queryFn: () => fetchStatements(), enabled });
+/** 每一期帳單在「還沒結的帳」那邊還差多少：in＝還要收、out＝多收了要退。逐人分開算，一個欠一個多付不能互抵成還清。
+ *  帳單標過付清、重算後差額歸日常管，只看帳單會以為還清了。這支只讀，不會替人建立日常的帳本 */
+export interface BillLeft { in: number; out: number }
+export const useBillLeft = () => useQuery({
+  queryKey: ['bill-left'],
+  queryFn: async (): Promise<Record<string, BillLeft>> => {
+    const { data, error } = await supabase.rpc('household_trip_dues' as never), by: Record<string, BillLeft> = {};
+    if (error) throw error;
+    for (const d of (Array.isArray(data) ? data : []) as { trip_id: string; left: number | null }[]) {
+      if (!d.left) continue;
+      const x = by[d.trip_id] ??= { in: 0, out: 0 };
+      if (d.left > 0) x.in += d.left; else x.out -= d.left;
+    }
+    return by;
+  },
+});
 /** 通訊錄副標「N 趟旅遊」用。只要人，不要帳 */
 export const useTripPeople = () => useQuery({
   queryKey: ['trip-people'],
@@ -106,7 +122,9 @@ export function billRow(st: Statement) {
   if (view.frozen) for (const i of done.settlement_items) if (i.is_cleared) owe[i.from_member_id] += i.amount;
   const owes = [...st.trip_members].sort((a, b) => a.sort_order - b.sort_order)
     .filter(m => Math.round(owe[m.id]) < 0).map(m => ({ member: m, amount: -owe[m.id] }));
-  return { count: st.expenses.length, total: S.total, pending: S.unsettledList.length, owes, cleared: view.frozen && !owes.length };
+  return { count: st.expenses.length, total: S.total, pending: S.unsettledList.length, owes,
+    /* 結算之後帳又變了，付過的就不等於現在該付的，不能說還清了 */
+    changed: view.frozen && !owes.length && view.stale, cleared: view.frozen && !owes.length && !view.stale };
 }
 
 /** 刪除框要講清楚會少掉什麼 */

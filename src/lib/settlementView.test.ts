@@ -1,7 +1,7 @@
 /* 修-11　凍結值還是即時值（分享頁與結算頁共用）＋ money() 負零 */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { settlementView } from './settlementView';
+import { settlementView, partIdsOf } from './settlementView';
 import { money } from './format';
 
 const items = [
@@ -64,5 +64,14 @@ describe('修-11 money() 負零', () => {
     expect(money(-5)).toBe('$ -5');
     expect(money(-0.2, { sym: '₩', rate: 1 })).toBe('₩ 0');
     expect(money(0, { sym: '₩', raw: -0.4 })).toBe('₩ 0');
+  });
+});
+
+describe('partIdsOf：付清過、日常那邊還要再給', () => {
+  it('看差額的方向，反過來也抓得到；沒差或讀不到就沒有', () => {
+    expect(partIdsOf([{ from: 'b', to: 'a', left: 30 }])).toEqual(['b>a']);
+    expect(partIdsOf([{ from: 'b', to: 'a', left: -550 }])).toEqual(['a>b']);
+    expect(partIdsOf([{ from: 'b', to: 'a', left: 0 }, { from: 'c', to: 'a', left: null }])).toEqual([]);
+    expect(partIdsOf(undefined)).toEqual([]);
   });
 });

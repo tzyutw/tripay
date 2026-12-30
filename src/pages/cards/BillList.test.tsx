@@ -51,10 +51,37 @@ describe('S-10 帳單列表', () => {
     await bills('p2=1', () => {
       sep().status = 'settled';
       rows().settlements.push({ id: 's1', trip_id: sep().id, status: 'confirmed', created_at: '2026-09-20' });
-      rows().settlement_items.push({ id: 'i', settlement_id: 's1', from_member_id: mem('p-mei'), to_member_id: mem('p-rozi'), amount: 4380, is_cleared: true });
+      /* 金額要跟帳算出來的一樣（小美 2,080、小明 2,300），不一樣就是結算後又改了帳 */
+      for (const [p, amount] of [['p-mei', 2080], ['p-ming', 2300]] as const)
+        rows().settlement_items.push({ id: p, settlement_id: 's1', from_member_id: mem(p), to_member_id: mem('p-rozi'), amount, is_cleared: true });
     });
-    expect(row(/8\/16/)).toHaveTextContent('都還清了');
+    await waitFor(() => expect(row(/8\/16/)).toHaveTextContent('都還清了'));
     expect(row(/8\/16/)).not.toHaveTextContent('要還');
+  });
+  it.each([
+    ['還差的在日常那邊', [60], '還差 $ 60', /都還清了|多收了/],
+    ['一個還欠、一個多付：分開講，不互抵成還清', [500, -500], '還差 $ 500多收了 $ 500', /都還清了/],
+  ])('全部付清但%s', async (_n, lefts, want, not) => {
+    await bills('p2=1', () => {
+      const sb = stub() as unknown as { rpc: (fn: string, a?: unknown) => unknown }, real = sb.rpc.bind(sb);
+      sb.rpc = (fn, a) => fn === 'household_trip_dues' ? Promise.resolve({ data: lefts.map(left => ({ trip_id: sep().id, left })), error: null }) : real(fn, a);
+      sep().status = 'settled';
+      rows().settlements.push({ id: 's1', trip_id: sep().id, status: 'confirmed', created_at: '2026-09-20' });
+      for (const [p, amount] of [['p-mei', 2080], ['p-ming', 2300]] as const)
+        rows().settlement_items.push({ id: p, settlement_id: 's1', from_member_id: mem(p), to_member_id: mem('p-rozi'), amount, is_cleared: true });
+    });
+    await waitFor(() => expect(row(/8\/16/).textContent).toContain(want));
+    expect(row(/8\/16/).textContent).not.toMatch(not);
+  });
+  it('付清之後帳又變了：不說還清了，說要重新計算', async () => {
+    await bills('p2=1', () => {
+      sep().status = 'settled';
+      rows().settlements.push({ id: 's1', trip_id: sep().id, status: 'confirmed', created_at: '2026-09-20' });
+      for (const [p, amount] of [['p-mei', 2080], ['p-ming', 2000]] as const)
+        rows().settlement_items.push({ id: p, settlement_id: 's1', from_member_id: mem(p), to_member_id: mem('p-rozi'), amount, is_cleared: true });
+    });
+    expect(row(/8\/16/)).not.toHaveTextContent('都還清了');
+    expect(row(/8\/16/)).toHaveTextContent('結算後帳有變動，要重新計算');
   });
   it('金額還沒填的那筆要講，不然總數看起來像完整的', async () => {
     await bills('p2=1', () => { rows().expenses.find(e => e.id === 'e-px')!.twd_amount = null; });
