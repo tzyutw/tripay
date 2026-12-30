@@ -121,7 +121,7 @@
 .hh .panel .btnrow { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
 .hh .fld.first { padding-top: 18px }
 .hh .lbl.gap { margin-top: 10px }
-.hhdlg .dlg { position: relative; width: min(394px, calc(100% - 36px)); margin: 0 }
+.hhdlg .dlg { position: relative }
 .hh .dlgs { overflow-wrap: anywhere }
 .hh .chip { max-width: 100%; overflow-wrap: anywhere; text-align: left }
 .hh .chip.alt { gap: 4px; color: var(--wi) }

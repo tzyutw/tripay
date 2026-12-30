@@ -41,6 +41,8 @@
   const audit = async m => {
     await sleep(320);   // 面板進場動畫 0.25 秒
     const bad = [], W = document.documentElement.clientWidth, box = scopeEl();
+    /* 跳出來的框跟旅遊同一種寬度（C20 同一把尺） */
+    if (window.__WIDE__) for (const x of window.__WIDE__()) if (!x.ok) bad.push(`${x.kind}「${x.name}」寬 ${x.w}，應該是 ${x.want}`);
     if (document.documentElement.scrollWidth > W) bad.push(`整頁 ${document.documentElement.scrollWidth}＞${W}`);
     for (const x of $$('.cgwrap,.dock,.panelbody,.keys,.meta,.dlg,.hhpage,.cg')) if (x.scrollWidth > x.clientWidth + 1) bad.push(`${x.className} ${x.scrollWidth}＞${x.clientWidth}`);
     const L = $$('button,input,a,select,textarea,[role=button]', box).filter(e => e.offsetParent && !e.disabled);

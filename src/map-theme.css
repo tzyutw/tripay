@@ -356,7 +356,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 
 /* ── 多人一起記 ── */
 .s00tag.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.5 }
-.dlgfit { width: min(394px, calc(100% - 36px)); margin: 0; max-height: 90%; overflow-y: auto; overflow-wrap: anywhere }
 /* 「是同一筆嗎？」裡列的帳：不能點，跟框同寬 */
 .samelist { margin: 0 0 14px }
 .samelist .exprow { width: 100%; margin: 0 0 5px }

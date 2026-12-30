@@ -6,6 +6,7 @@ const fs = require('fs'), path = require('path'), { spawn } = require('child_pro
 const H = require('./lib/harness.cjs');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const FLOWS = fs.readFileSync(path.join(__dirname, 'lib', 'daily-flows.js'), 'utf8');
+const WIDE = require('./C20_彈窗寬度.cjs').measure;
 const SHOT = arg('shots', '');
 
 async function chrome() {
@@ -46,7 +47,7 @@ async function webkit() {
     if (!names.length) throw new Error('一個流程都沒掃到');
     for (const [w, h] of sizes) for (const name of names) {
       t = await B.at(w, h, base); await t.run(FLOWS + ';0'); const q = await t.run(`__DAILY__.q(${JSON.stringify(name)})`); await t.close();
-      t = await B.at(w, h, base + q); await t.run(FLOWS + ';0');
+      t = await B.at(w, h, base + q); await t.run(`window.__WIDE__=${WIDE};` + FLOWS + ';0');
       const R = await t.run(`__DAILY__.run(${JSON.stringify(name)})`); R.push(...t.errs.map(m => ({ ok: false, m: '程式錯誤：' + m })));
       if (SHOT) await t.shot(path.join(SHOT, `${w}_${name}.png`));
       await t.close(); n += R.length; const b = R.filter(r => !r.ok); bad += b.length;
