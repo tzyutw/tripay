@@ -21,6 +21,7 @@ import { dropGmail, gmailBack } from '@/lib/gmail/session';
 import { markDone } from '@/lib/gmail/banks';
 import { fetchDailyBook } from '@/lib/household/api';
 import { useSelf } from '@/lib/self';
+import StickyFoot from '@/components/shared/StickyFoot';
 import { gap as spaced, money } from '@/lib/format';
 import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/write';
 
@@ -76,10 +77,10 @@ export default function ImportPage() {
   const qs = [qPeople, qCards, qSts, qTrips, qDaily, qSelf];
   /* 從 Google 回來的，上一頁是 Google，不能退回去 */
   const leave = () => { stop(); if (fromGoogle) navigate('/bills', { replace: true }); else navigate(-1); };
-  const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean) => (
+  const wrap = (bar: React.ReactNode, body: React.ReactNode, foot?: React.ReactNode, col?: boolean, /** 按了按鈕之後要說的，跟按鈕黏在一起 */ note?: React.ReactNode) => (
     <div className="min-h-screen bg-bg flex flex-col">
       {bar}<main className="impmain">{body}</main>
-      {foot && <div className={`btnrow sticky${col ? ' col' : ''}`}>{foot}</div>}
+      {foot && <StickyFoot note={note} col={col}>{foot}</StickyFoot>}
     </div>
   );
   const top = <Bar title={TITLE} close onBack={leave} />;
@@ -152,8 +153,8 @@ export default function ImportPage() {
 
   if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
     <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
-      <textarea id="billtext" className="pastebox" value={text} onChange={e => setText(e.target.value)} placeholder="從網路銀行複製明細，整段貼上，連小計那一行一起" /></div>{errLine}</>,
-  <button className="btn" onClick={() => review(parseText(text, known), [], '', 'paste', null)}>讀這些明細</button>);
+      <textarea id="billtext" className="pastebox" value={text} onChange={e => setText(e.target.value)} placeholder="從網路銀行複製明細，整段貼上，連小計那一行一起" /></div></>,
+  <button className="btn" onClick={() => review(parseText(text, known), [], '', 'paste', null)}>讀這些明細</button>, false, errLine);
 
   if (view === 'pw') {
     const go = () => { const f = pwDone.current; pwDone.current = null; f?.(pw); setPw(''); };
@@ -296,10 +297,9 @@ export default function ImportPage() {
       {move > 0 && <p className="hint">有 {move} 筆你記在別的月份，會搬到{billName(ym)}。</p>}
       {free > 0 && <p className="hint">{placesOf(isSame) || '旅遊或日常'}算過的 {money(free)} 會留在帳單，不再跟家人要一次。</p>}
       {others.map(r => { const t = twins.other.get(r.id)!; return <p className="hint" key={r.id}>{t.where}記了「{t.title}」是{t.payer}付的，跟 {r.date} 的{r.name}像同一筆。刷的卡和付的人不一樣，有空看一下{t.place}那筆。</p>; })}
-      {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}
-    {closed ? <p className="err pad" role="alert">{closedText}</p> : errLine}</>,
+      {twins.unknown > 0 && <p className="hint">旅遊有 {twins.unknown} 筆還沒有台幣金額，沒辦法比對有沒有重複。</p>}</div>}</>,
   <button className="btn" disabled={closed || save.isPending || all.length - dup === 0} onClick={() => { setErr(''); save.mutate({ secs, ym, primaryId, counted }); }}>
-    {save.isPending ? '記錄中…' : all.length > 0 && all.length === dup ? '這些都記過了' : `沒錯，記進 ${billName(ym)}`}</button>);
+    {save.isPending ? '記錄中…' : all.length > 0 && all.length === dup ? '這些都記過了' : `沒錯，記進 ${billName(ym)}`}</button>, false, closed ? <p className="err pad" role="alert">{closedText}</p> : errLine);
 }
 
 function SubInput({ onOk }: { onOk: (n: number) => void }) {

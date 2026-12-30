@@ -12,6 +12,8 @@
  *   ④ C1 成員識別【同版注入】：把 S-03 一顆填色圓底的底色改成白色（沒 emoji 組）
  *   ⑤ C2 宣告＝渲染【同版注入】：把 S-01 一顆 `.ic2` 改成 36px 寬
  *   ⑥ C18 黏住的那一列【同版注入】：把 S-01 頂部列補回 `translateX(0)`
+ *   ⑦ C20 彈窗寬度【同版注入】：登出確認的寬度改回跟著字
+ *   ⑧ C21 換頁【同版注入】：讓換頁時的「回到最上面」沒有作用
  * 判定：每一隻「原狀全綠、弄壞後至少一列紅，而且紅的那一列講的就是被弄壞的那個東西」
  */
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -100,6 +102,12 @@ module.exports = {
     await inj('C18_黏住列不殘留位移', 'S-01 行程列表', () => {
       document.querySelector('.topbarwrap').style.transform = 'translateX(0)';
     }, '⑥ C18 黏住的那一列（補回殘留的位移）', /topbarwrap.*matrix/);
+    await inj('C20_彈窗寬度', 'S-07 登出確認', () => {
+      const d = document.querySelector('.dlg'); if (d) d.style.setProperty('width', 'auto', 'important');
+    }, '⑦ C20 彈跳視窗寬度（登出確認縮成跟字一樣寬）', /登出.*寬 1\d\d/);
+    const quick = ['screen=s03&px=paid'];
+    judge('⑧ C21 換頁從最上面開始（換頁不歸零）', await C('C21_換頁與提示').run({ ...ctx, quick }),
+      await C('C21_換頁與提示').run({ ...ctx, quick, inject: p => p.evaluate(() => { window.scrollTo = () => {}; }) }), /按「更多」.*標題列在 -/);
     return { rows };
   },
 };

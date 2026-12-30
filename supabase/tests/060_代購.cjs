@@ -239,6 +239,17 @@ console.log('— 混著來：行程標付清、日常付一部分、改回還沒
   ok(`${steps} 步，每一步金額都對`, wrong.slice(0, 4), []); ok(`四種操作都真的跑到（${did}）`, did.every(x => x >= 5));
 }
 
+{ /* 新開的行程沒標「哪一位是自己」：查不到要收回的錢。補標（前端 lib/self.ts 的同一句）之後就查得到 */
+  const T5 = id(320), [q1, q2] = [id(321), id(322)], e5 = next(), D5 = () => raw(A).filter(d => d.trip_id === T5).map(d => d.left);
+  run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${T5}','${A}','ZZ新開的','TWD','2026-12-01','2026-12-05','active','trip') returning id`);
+  run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${q1}','${T5}','甲',0,'${id(11)}'),('${q2}','${T5}','小美',1,'${id(12)}') returning id`);
+  run(A, save(A, e5, { payer: q1, f: 1000, t: 1000 }, [it({ buyer_member_id: q1, outside: true, amount_twd: 300, person_id: PAL, name: '甲的朋友' })], true).replaceAll(T, T5).replaceAll(m1, q1).replaceAll(m2, q2).replace(/,\{"member_id":"[^"]*0103"[^}]*\}/, ''));
+  const before = D5(), mark = `update trips set owner_member_id='${q1}' where id='${T5}' and owner_member_id is null returning id`;
+  const hit = run(A, mark), again = run(A, mark);
+  ok('新開的行程：沒標查不到，補標之後查得到 300，標過的不會再改', [before, hit, again, D5()], [[], T5, '', [300]]);
+  ok('別人補不了我的行程', run(B, mark.replace(' and owner_member_id is null', '')), '');
+}
+
 console.log('— 刪整趟');
 run(A, `delete from settlements where trip_id='${T}' returning id`); run(A, `delete from trips where id='${T}' returning id`);
 ok('有代購件的行程刪得掉，件也跟著消失', [sql(`select count(*) from trips where id='${T}'`), sql(`select count(*) from expense_proxy_items i join expenses e on e.id=i.expense_id where e.trip_id='${T}'`)], ['0', '0']);

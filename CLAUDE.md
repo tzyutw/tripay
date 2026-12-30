@@ -61,6 +61,8 @@
 
 - **不得橫向滑動**：320／375／414 每一頁、每個 sheet 都不行，量真正會捲動的那個容器，動畫途中也要量。寬內容自己包 `overflow-x:auto`；元素 `max-width:100%`。sheet 開啟時鎖住底層捲動，關閉還原。
 - Sheet／彈窗一律 `createPortal` 到 `document.body`，否則頁面進場的 transform 會讓 `position:fixed` 錯位。
+- 彈窗寬度只由 `src/index.css` 的 `.dlg` 決定（手機寬 − 36，最寬 394），不另設寬度（常設 C20）。
+- 換頁從最上面開始：換網址的由 `PageSlide` 管，網址沒換但整頁換掉的用 `useTopOnOpen`；按鈕貼在下緣的頁面用 `StickyFoot`，回話放它的 `note`（常設 C21）。
 - **函式元件一律定義在模組層級**，不寫在另一個元件裡，否則每打一個字輸入框就重建、鍵盤收起來。`useCallback` 沒有用。
 - 重繪不得重建正在輸入的欄位。回歸：`原型_輸入回歸測試.cjs`。
 - **禁止 `autofocus`**，使用者真的觸發時才呼叫 `.focus()`。重繪後只把焦點還給本來就聚焦的輸入框。

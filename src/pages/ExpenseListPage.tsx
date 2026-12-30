@@ -1,3 +1,4 @@
+import { useTopOnOpen } from '@/hooks/useTopOnOpen';
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -157,6 +158,7 @@ export default function ExpenseListPage() {
   });
   /* 摘要行點進去的那一頁：被收起來的那幾筆 */
   const selfView = sp.get('self') === '1';
+  useTopOnOpen(selfView ? 'self' : memberView ? `m-${memberView}` : unsettledView && 'unsettled');
   /* 從「⋯」補記：那是另一個 route，state 帶不過來，跟編輯一樣走 query */
   const adding = sp.get('add') === '1';
   const formOpen      = newOpen || adding || Boolean(qExpense);
@@ -598,7 +600,7 @@ export default function ExpenseListPage() {
           )}
 
           {!bill && !isArchived && <ProxyTodos trip={trip} expenses={expenses} me={me} onEdit={openEdit} />}
-          {!bill && <ProxyDues tripId={trip.id} expenses={expenses} />}
+          {!bill && <ProxyDues trip={trip} expenses={expenses} />}
 
           {/* 🔴 實作-Z-3　「只看共同的帳」搬進清單標頭那一行的右邊
               （Rozi：「按鈕有點太大了，長得太明顯」）。字級與左邊的標頭同一級、

@@ -11,6 +11,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { guardedWrite, isOffline, MSG_COPY_MANUAL, MSG_READ_FAIL_EXP_T, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
 import { inviteUrl } from '@/lib/myCards';
 import { JOIN, newTripInvite, removeCompanion, stopTripInvites, useCompanions } from '@/lib/together';
+import StickyFoot from '@/components/shared/StickyFoot';
 import WhoAreYou from '@/components/shared/WhoAreYou';
 import { gap } from '@/lib/format';
 import { useSelf } from '@/lib/self';
@@ -73,15 +74,13 @@ export default function TripInvitePage() {
           {m.id === trip.data!.owner_member_id ? '你' : joined.has(m.id) ? `已加入 · ${joined.get(m.id) ?? ''}` : '還沒加入'}</span></span>
         {joined.has(m.id) && <button className="textact" aria-label={`移出${m.name}`} onClick={() => { setStopToo(false); setKick(m); }}>移出</button>}
       </div>)}</div>
-      {url && say === 'manual' && <div className="fld"><p className="inviteurl">{url}</p></div>}
     </main>
-    <p className="hint midhint" role="status">{say === 'dead' ? '舊的連結已經不能用了，加入的人不受影響。' : say === 'manual' ? MSG_COPY_MANUAL : say === 'copied' ? '複製好了，貼到群組就可以。'
-      : '加入的人看得到這趟每一筆，包含備註。連結 14 天內有效。'}</p>
-    <div className="btnrow sticky">
+    <StickyFoot note={<><p className="hint" role="status">{say === 'dead' ? '舊的連結已經不能用了，加入的人不受影響。' : say === 'manual' ? MSG_COPY_MANUAL : say === 'copied' ? '複製好了，貼到群組就可以。'
+      : '加入的人看得到這趟每一筆，包含備註。連結 14 天內有效。'}</p>{url && say === 'manual' && <p className="inviteurl">{url}</p>}</>}>
       {live && <button className="btn gh" disabled={stop.isPending} onClick={() => stop.mutate()}>{stop.isPending ? '停用中…' : '停用連結'}</button>}
       <button className="btn" disabled={invite.isPending} onClick={() => url ? void copy(url) : invite.mutate()}>
         {invite.isPending ? '準備中…' : say === 'dead' ? '產生新的連結' : '複製邀請連結'}</button>
-    </div>
+    </StickyFoot>
 
     {kick && <Dialog title={gap(`把${kick.name}移出這趟？`)} sub={gap(`${kick.name}的帳號會馬上看不到這趟，記過的帳都會留著。`)} onClose={() => setKick(null)}
       actions={<><button className="btn gh" onClick={() => setKick(null)}>先不要</button>

@@ -26,6 +26,7 @@ import TransferView from '@/components/shared/TransferView';
 import { dateRange } from '@/lib/format';
 import NotFound from '@/components/shared/NotFound';
 import { StatCardTotal, StatCardPerList, StatCardFoot } from '@/components/shared/StatCard';
+import { useTopOnOpen } from '@/hooks/useTopOnOpen';
 import { useState } from 'react';
 import type { Trip, TripMember, ExpenseProxyItem, ExpenseWithSplits } from '@/types/database';
 
@@ -71,6 +72,7 @@ export default function SharePage() {
      走 query 不走 state：裝置的返回鍵才會如預期回到分享頁。 */
   const [sp, setSp] = useSearchParams();
   const memberView = sp.get('member');
+  useTopOnOpen(memberView);
 
   const { data, isLoading, isLoadingError: isError, refetch } = useQuery<SharedPayload | null>({
     queryKey: ['share', token],

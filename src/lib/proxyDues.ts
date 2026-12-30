@@ -1,5 +1,5 @@
 /* 幫沒同行的人買的，還要跟誰收多少：一位、一筆消費一列（資料庫 `my_proxy_dues`，只有自己看得到） */
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabaseClient';
 import { calc } from '@/lib/summary';
 import { EXPENSE_ROW, type ExpenseWithSplits, type TripWithMembers } from '@/types/database';
@@ -16,6 +16,9 @@ export interface ProxyDue {
   /** 這個人已經不在那一筆裡了 */
   gone: boolean;
 }
+
+/** 記一筆、改一筆、刪一筆之後：行程頁那一列就在表單底下，不重讀會停在舊的金額。還在路上的那次也不算數 */
+export const refreshDues = (qc: QueryClient) => { void qc.cancelQueries({ queryKey: ['household'] }).then(() => qc.invalidateQueries({ queryKey: ['household'] })); };
 
 /* 開頭用 household：存帳、結清之後跟日常一起重讀 */
 export const proxyDues = () => queryOptions({
@@ -56,6 +59,18 @@ export const proxyPast = () => queryOptions({
       .eq('user_id', await myId()).order('settled_on', { ascending: false }).order('created_at', { ascending: false });
     if (error) throw error;
     return (data ?? []) as unknown as ProxyPast[];
+  },
+});
+
+/** 還沒標「哪一位是自己」、裡面又有要跟沒同行的人收的錢：上面那支不會算進來，要說出來 */
+export const unknownDues = (trips: string[]) => queryOptions({
+  queryKey: ['household', 'proxy-unknown', ...trips], retry: false, enabled: trips.length > 0,
+  queryFn: async () => {
+    const { data, error } = await supabase.from('expenses')
+      .select('trip_id, trips!expenses_trip_id_fkey!inner(name), px:expense_proxy_items!inner(outside, cash, expense_proxy_names!inner(item_id))' as '*')
+      .is('deleted_at', null).in('trip_id', trips).eq('px.outside', true).eq('px.cash', false);
+    if (error) throw error;
+    return [...new Map((data as unknown as { trip_id: string; trips: { name: string } }[]).map(e => [e.trip_id, { id: e.trip_id, name: e.trips.name }])).values()];
   },
 });
 

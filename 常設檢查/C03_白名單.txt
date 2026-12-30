@@ -198,3 +198,12 @@ src/lib/settlementView.test.ts
 
 # 帳目移出公開 repo（2026-12-30）
 .gitignore
+# 真手機測出的問題＋彈窗寬度（2026-12-30）
+src/lib/self.ts
+src/hooks/*
+src/household.css
+src/pages/owed/*
+src/pages/together/*
+src/pages/daily/*
+src/pages/admin/*
+supabase/tests/060_代購.cjs

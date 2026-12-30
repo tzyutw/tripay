@@ -356,7 +356,6 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 
 /* ── 多人一起記 ── */
 .s00tag.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.5 }
-.dlgfit { width: min(394px, calc(100% - 36px)); margin: 0; max-height: 90%; overflow-y: auto; overflow-wrap: anywhere }
 /* 「是同一筆嗎？」裡列的帳：不能點，跟框同寬 */
 .samelist { margin: 0 0 14px }
 .samelist .exprow { width: 100%; margin: 0 0 5px }
@@ -365,6 +364,11 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .textact { flex: none; min-width: 44px; min-height: 44px; padding: 0 6px; color: var(--wi); font-size: var(--fs-body) }
 .rowb.pick { padding-left: 10px; padding-right: 10px }
 .rowb.pick.on { background: var(--btn); border-bottom-color: var(--w) }
+/* 貼在下緣的按鈕＋按了之後的那句話（StickyFoot） */
+.stickyfoot { position: sticky; bottom: 0; z-index: 5; background: var(--bg); border-top: 1px solid var(--ln) }
+.stickyfoot .btnrow { border-top: 0 }
+.stickyfoot > .hint, .stickyfoot > .err { margin: 0; padding: 10px 14px 0; text-align: center }
+.stickyfoot > .inviteurl { margin: 6px 14px 0 }
 .midhint { margin: 0; padding: 2px 14px 6px; text-align: center }
 .byline { padding: 14px 14px 0; font-size: var(--fs-sub); color: var(--gr); text-align: center; overflow-wrap: anywhere }
 .chg { display: flex; gap: 9px; align-items: flex-start; margin: 0 14px; padding: 12px 0; border-bottom: 1px solid var(--ln) }

@@ -3,6 +3,7 @@
  * **hub 模式的兩段式呈現（S-05-26）留到實作-C**，本節只做 direct——
  * 不過 `settleTrip()` 與 `TransferView` 兩邊本來就都含 hub 分支，
  * 硬把它們拆一半反而會製造第二份路徑。這裡照原型整套搬，C-2 負責驗與接引導。 */
+import { useTopOnOpen } from '@/hooks/useTopOnOpen';
 import CatEmoji from '@/components/shared/CatEmoji';
 import { useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -197,6 +198,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const [showDetails,   setShowDetails]   = useState(false);
   const { toast: showToast } = useToast();
   const [showWarnSheet, setShowWarnSheet] = useState(false);
+  useTopOnOpen(showWarnSheet ? 'warn' : null);
   /* 實-12　計算依據明細點某一筆 → 打開那一筆的編輯（與行程頁同一個 `ExpenseFormSheet`） */
   const [editExpenseId, setEditExpenseId] = useState<string | null>(null);
 
@@ -785,7 +787,7 @@ export function SettleProxies({ trip, expenses, me, tx, paid, stale, share = fal
     {noTwd > 0 && <p className="hint pxline">還有 {noTwd} 筆台幣沒填，上面少算了它。</p>}
     {paid.length > 0 && <><div className="listhd"><span>已經付清</span></div>
       {paid.map(p => <div className="pxline paidline" key={`${p.from}>${p.to}`}><span>{pair(p.from, p.to)}</span><span className="money">{money(p.amount)}</span></div>)}</>}
-    {!share && <ProxyDues tripId={trip.id} expenses={expenses} />}
+    {!share && <ProxyDues trip={trip} expenses={expenses} />}
   </>;
 }
 
