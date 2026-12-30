@@ -14,7 +14,7 @@ export function AskRestore({ what, title, body, warn, onClose }: { what: Gone; t
     <>
       <div className="scrim" onClick={onClose} />
       <div className="dlgwrap">
-        <div className="dlg" role="dialog" aria-modal="true" aria-label="救回來" style={{ overflowWrap: 'anywhere', width: 'min(394px, calc(100% - 36px))' }}>
+        <div className="dlg" role="dialog" aria-modal="true" aria-label="救回來">
           <p className="dlgt">救回「{title}」？</p>
           <p className="dlgs">{body}</p>
           {warn.map(w => <p key={w} className="dlgs" style={{ color: 'var(--out)' }}>{w}</p>)}

@@ -176,6 +176,10 @@ const SCAN = [
   { q: 'screen=s06&ledger=long',           name: 'S-06 計算依據展開某一行（長帳本）', expand: ['查看計算依據'],
     steps: [{ sel: '[data-settle-row] .partrow[data-part="shared"]' }] },
   { q: 'screen=s07',                       name: 'S-07 設定' },
+  { q: 'screen=s07',                       name: 'S-07 登出確認', steps: [{ text: '登出' }] },
+  { q: 'screen=s03',                       name: 'S-03 分享選單', steps: [{ sel: '[aria-label="更多"]' }, { text: '分享' }] },
+  { q: 'screen=s03&expense=e4',            name: 'S-03 刪一筆（自己記的）', steps: [{ text: '刪除這筆' }] },
+  { q: 'screen=owed&px=paid&who=p-ming',   name: '跟沒同行的人的帳，改回還沒結', steps: [{ text: '改回還沒' }] },
   /* ── 副卡記帳（2026-12-24）。資料要帶 p2＝；long 是人名、卡名都很長 ── */
   { q: 'screen=people&p2=1',               name: '通訊錄' },
   { q: 'screen=people&p2=long',            name: '通訊錄（長名字）' },

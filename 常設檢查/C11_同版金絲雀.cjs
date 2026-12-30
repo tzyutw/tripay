@@ -100,6 +100,9 @@ module.exports = {
     await inj('C18_黏住列不殘留位移', 'S-01 行程列表', () => {
       document.querySelector('.topbarwrap').style.transform = 'translateX(0)';
     }, '⑥ C18 黏住的那一列（補回殘留的位移）', /topbarwrap.*matrix/);
+    await inj('C20_彈窗寬度', 'S-07 登出確認', () => {
+      const d = document.querySelector('.dlg'); if (d) d.style.setProperty('width', 'auto', 'important');
+    }, '⑦ C20 彈跳視窗寬度（登出確認縮成跟字一樣寬）', /登出.*寬 1\d\d/);
     return { rows };
   },
 };
