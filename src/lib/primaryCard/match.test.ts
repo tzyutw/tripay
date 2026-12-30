@@ -1,0 +1,203 @@
+/* 正卡每一筆該記在哪裡。帳單、人名、店名、金額都是編的（跟原型同一份）。 */
+import { describe, it, expect } from 'vitest';
+import { parseText } from '@/lib/billImport/engine';
+import { sumOf, toImport, type ImportRow } from '@/lib/billImport/plan';
+import type { Statement } from '@/lib/cards';
+import type { HEntry, Household } from '@/lib/household/types';
+import type { Card } from '@/types/database';
+import { already, billDate, bookDate, foreignOf, guess, isPay, partOf, peelPays, planPrimary, primarySection, shopOf, takenByPrimary, titleOf, type Answers, type PrimaryCtx, type PrimaryRow, type RowPick, type TripBook } from './match';
+import { primaryPayload } from './api';
+
+const NOV = `10/16 10/18 晴天超市－大安店 1,286 3821
+10/18 10/20 雲朵咖啡 165 3821
+10/20 10/23 ＭＯＯＮ線上購物 2,380 3821
+10/21 10/24 OSAKA METRO JPY 3,000 640 3821
+10/22 10/25 DOTONBORI RAMEN JPY 8,400 1,789 3821
+10/23 10/26 SUN DRUG JPY 12,600 2,684 3821
+10/24 10/27 AIRPORT GIFT JPY 5,400 1,150 3821
+10/28 11/01 ＭＯＯＮ線上購物退款 -680 3821
+10/30 10/30 自動轉帳繳款 -9,870 3821
+09/10 11/12 大象電器分期 03/12 1,500 3821
+10/03 11/12 星光健身年約分期 02/06 1,000 3821
+11/05 11/07 木木家居 1,580 3821
+11/06 11/08 暖暖燈具 650 3821
+11/10 11/11 雲朵咖啡 150 3821
+11/12 11/13 晴天超市－大安店 320 3821
+11/13 11/15 青山水電費 2,140 3821
+11/14 11/15 ＹＵＮＧ ＳＨＥＮＧ ＴＲＡＤＩＮＧ 880 3821
+正卡本期消費 17,634`;
+const CARDS = [{ id: 'main', last4: '3821', parent_card_id: null, holder_person_id: 'p1' }, { id: 'sub', last4: '5521', parent_card_id: 'main', holder_person_id: 'p2' }] as unknown as Card[];
+const read = (t: string) => peelPays(primarySection(toImport(parseText(t), CARDS, 'main'))!);
+const entry = (id: string, d: string, title: string, amount: number, x: { with?: number; kind?: 'in'; payer?: string; scope?: 'home'; category?: string } = {}): HEntry => ({
+  id, kind: x.kind ?? 'out', entry_date: d, category: x.category ?? '其他', category_emoji: '📦', title, amount, payer_member_id: x.payer ?? 'me', split_mode: x.with ? 'split' : 'self', created_by: 'u', created_at: d, updated_at: d,
+  household_shares: [{ member_id: 'me', amount: amount - (x.with ?? 0), fixed: false, repaid: 0, waived: 0, scope: x.scope ?? 'personal' }, ...(x.with ? [{ member_id: 'mei', amount: x.with, fixed: false, repaid: 0, waived: 0, scope: 'home' as const }] : [])],
+});
+const exp = (id: string, d: string, title: string, f: number | null, w: number | null, payer = 'o1', x = {}) => ({ id, expense_date: d, title, foreign_amount: f, twd_amount: w, payer_member_id: payer, deleted_at: null, is_sponsor: false, payment_method: 'credit_card', payment_label: null, individual_member_id: null, card_id: null, ...x });
+const trip = (x = {}) => ({ id: 'osaka', owner_id: 'u', name: '大阪賞楓', currency: 'JPY', start_date: '2026-10-21', end_date: '2026-10-25', status: 'active', owner_member_id: 'o1', cash_rate_twd: null, cash_rate_foreign: null,
+  trip_members: [{ id: 'o1', name: '小安', user_id: null }, { id: 'o2', name: '小美', user_id: null }],
+  expenses: [exp('ramen', '2026-10-22', '道頓堀晚餐', 8400, 1789), exp('drug', '2026-10-23', '藥妝', 12600, null, 'o1', { expense_proxy_items: [{ expense_proxy_names: { name: '阿華👨‍👩‍👧' } }] }), exp('bus', '2026-10-21', '機場巴士', 3000, 640, 'o2')], ...x }) as unknown as TripBook;
+const st = (x = {}) => ({ id: 'st', card_id: 'main', name: '11 月帳單', end_date: '2026-11-15', trip_members: [{ id: 's1', name: '小安' }, { id: 's2', name: '小美' }],
+  expenses: [exp('lamp', '2026-11-06', '檯燈', null, 650, 's1', { card_id: 'sub', individual_member_id: 's2' })], ...x }) as unknown as Statement;
+const DAILY = [entry('washer', '2026-09-10', '洗衣機', 18000), entry('market', '2026-10-16', '超市買菜', 1286, { with: 643 }), entry('coffee', '2026-10-18', '咖啡', 165), entry('box', '2026-11-05', '收納箱', 980), entry('pillow', '2026-11-05', '枕頭套', 600), entry('lunch', '2026-11-10', '午餐', 320)];
+const ctx = (x: Partial<PrimaryCtx> = {}, entries = DAILY): PrimaryCtx => ({ ym: '2026-11', cardId: 'main', trips: [trip()], sts: [st()], past: [], claimed: new Set(),
+  H: { me: 'me', owner: 'me', members: [{ id: 'me', name: '小安', user_id: 'u' }, { id: 'mei', name: '小美', user_id: null }], entries, settlements: [], dues: null, categories: [] } as unknown as Household, ...x });
+const NONE: Answers = { said: new Map(), side: {}, picks: {} };
+const of = (rows: ImportRow[], s: string) => rows.find(r => r.name.includes(s))!;
+/** 一直回答到沒有題目；no＝這幾筆說不是 */
+function answer(rows: ImportRow[], c: PrimaryCtx, no: string[] = [], a = NONE) {
+  const said = new Map(a.said); let asked = 0;
+  for (;;) {
+    const p = planPrimary(rows, c, { ...a, said });
+    if (!p.ask.length) return { p, said, asked };
+    asked += p.ask.length;
+    for (const r of p.ask) { const t = p.twins.get(r.id)!; said.set(t.key, !no.some(x => t.refs.includes(x))); }
+  }
+}
+const kinds = (p: ReturnType<typeof planPrimary>) => Object.fromEntries(p.decided.map(d => [titleOf(d.r.name), d.kind]));
+const save = (p: ReturnType<typeof planPrimary>, pays: ImportRow[], c = ctx()) => primaryPayload(p.decided, pays, { ym: c.ym, cardId: c.cardId, past: c.past, saveId: 's' });
+/** 存下來之後再讀回來的樣子 */
+const stored = (pay: ReturnType<typeof save>): PrimaryRow[] => pay.rows.map(r => ({ ...r, card_id: pay.card_id, ym: pay.ym, refs: r.entry ? [r.entry.id] : r.add ? [r.add.id] : r.refs, added: Boolean(r.add), filled: r.fill }));
+
+describe('讀懂帳單上的一筆', () => {
+  it('外幣、第幾期、繳款、店名', () => {
+    expect(foreignOf('DOTONBORI RAMEN JPY 8,400')).toEqual({ cur: 'JPY', amt: 8400, text: '¥ 8,400' });
+    expect(foreignOf('雲朵咖啡')).toBeNull(); expect(foreignOf('X USD 0')).toBeNull();
+    for (const n of ['大象電器分期 03/12', '大象電器分期03/12', '大象電器分期第3期/共12期', '大象電器分期(3/12)']) expect(partOf(n)).toEqual({ name: '大象電器分期', n: 3, of: 12 });
+    expect(partOf('大象電器分期 13/12')).toBeNull(); expect(partOf('捷運 03/12')).toBeNull();
+    expect(isPay({ name: '自動轉帳繳款', amt: -1 })).toBe(true); expect(isPay({ name: 'ＭＯＯＮ退款', amt: -1 })).toBe(false); expect(isPay({ name: '電信繳費', amt: 499 })).toBe(false);
+    expect([shopOf('晴天超市－大安店'), shopOf('MOON線上購物退款'), shopOf('大象電器分期 04/12')]).toEqual(['晴天超市', 'MOON線上購物', '大象電器分期']);
+    expect(titleOf(' JPY 300')).toBe('沒讀到店名');
+  });
+  it('分期：記在入帳那個月；消費日每一期都推回同一天，超過一年也一樣', () => {
+    const r = (n: number, of: number, post: string) => ({ id: 0, t: 'row' as const, date: '9/10', post, name: `大象電器分期 ${n}/${of}`, amt: 1500, last4: '' });
+    expect([billDate(r(3, 12, '11/12'), '2026-11'), bookDate(r(3, 12, '11/12'), '2026-11')]).toEqual(['2026-09-10', '2026-11-12']);
+    /* 24 期：從第 1 期到最後一期 */
+    for (let n = 1; n <= 24; n++) { const t = 2025 * 12 + 9 + n - 1, ym = `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; expect([n, billDate(r(n, 24, '1/1'), ym)]).toEqual([n, '2025-09-10']); }
+    const plain = { ...r(3, 12, '1/3'), name: '超市', date: '12/28' }; expect([billDate(plain, '2027-01'), bookDate(plain, '2027-01')]).toEqual(['2026-12-28', '2026-12-28']);
+  });
+  it('繳款拿出來；小計有沒有把它算進去都對得上', () => {
+    const a = read(NOV); expect([a.pays.length, a.sec.rows.length, a.sec.sub, sumOf(a.sec)]).toEqual([1, 16, 17634, 17634]);
+    const b = read(NOV.replace('17,634', '7,764')); expect([b.sec.sub, sumOf(b.sec)]).toEqual([17634, 17634]);
+    const c = read(NOV.replace('17,634', '9,999')); expect(c.sec.sub).toBe(9999);       // 真的對不上的不遮掩
+  });
+});
+
+describe('11 月這份帳單', () => {
+  const { sec, pays } = read(NOV), rows = sec.rows;
+  it('像同一筆的都問，同一天同金額先選好；每一種的說法', () => {
+    const p = planPrimary(rows, ctx(), NONE), t = (s: string) => p.twins.get(of(rows, s).id)!;
+    expect(p.ask.map(r => titleOf(r.name)).sort()).toEqual(['晴天超市-大安店', '雲朵咖啡', 'DOTONBORI RAMEN', 'SUN DRUG', '大象電器分期 03/12', '木木家居', '暖暖燈具', '晴天超市-大安店'].sort());
+    expect(p.ask.filter(r => p.twins.get(r.id)!.sure).map(r => p.twins.get(r.id)!.refs[0]).sort()).toEqual(['coffee', 'drug', 'market', 'ramen']);
+    expect(t('晴天超市').line).toContain('跟小美一起的');
+    expect([t('木木家居').refs, t('木木家居').sure]).toEqual([['box', 'pillow'], false]);
+    expect([t('SUN DRUG').fill, t('SUN DRUG').line.includes('幫阿華👨‍👩‍👧代購的')]).toEqual([2684, true]);
+    expect(t('DOTONBORI').fill).toBeUndefined();
+    expect(t('大象電器').plan).toBe('大象電器分期|12|2026-09-10');
+    expect([t('暖暖燈具').kind, t('暖暖燈具').line.includes('算小美刷的')]).toEqual(['bill', true]);
+  });
+  it('別人付的那筆巴士不算同一筆；行程裡沒有的列出來問', () => {
+    const p = planPrimary(rows, ctx(), NONE);
+    expect([...p.missed.keys()].map(i => titleOf(rows.find(r => r.id === i)!.name))).toEqual(['OSAKA METRO', 'AIRPORT GIFT']);
+  });
+  it('全部答完：每一筆都有去處，加起來等於帳單小計；送出去的形狀', () => {
+    const side = { [of(rows, 'METRO').id]: 'split' as const, [of(rows, 'GIFT').id]: 'mine' as const }, yung = of(rows, 'ＹＵＮＧ') ?? of(rows, 'YUNG');
+    const picks: Record<number, RowPick> = { [of(rows, '青山').id]: { title: 'x', category: null, emoji: '', scope: 'home', off: true } };
+    const { p } = answer(rows, ctx(), ['lunch'], { ...NONE, side, picks }), S = save(p, pays);
+    const by = (k: string) => S.rows.filter(r => r.kind === k).reduce((a, r) => a + r.amount, 0);
+    expect(['daily', 'had', 'trip', 'bill', 'skip', 'pay'].map(by)).toEqual([4050, 4531, 6263, 650, 2140, -9870]);
+    expect(4050 + 4531 + 6263 + 650 + 2140).toBe(17634);
+    expect(S.rows.filter(r => r.entry).length).toBe(S.rows.filter(r => r.kind === 'daily').length);
+    expect(S.rows.find(r => r.raw.includes('退款'))).toMatchObject({ kind: 'daily', amount: -680, book_date: '2026-10-28' });
+    expect(S.rows.find(r => r.raw.includes('星光'))).toMatchObject({ kind: 'daily', book_date: '2026-11-12', bill_date: '2026-10-03' });
+    expect(S.rows.find(r => r.raw.includes('METRO'))!.add).toMatchObject({ side: 'split', foreign: 3000 });
+    expect(S.rows.find(r => r.raw.includes('SUN DRUG'))).toMatchObject({ kind: 'trip', refs: ['drug'], fill: true, amount: 2684 });
+    expect(p.decided.find(d => d.r.id === yung.id)!.pick.category).toBeNull();
+    expect(new Set(S.rows.map(r => r.id)).size).toBe(S.rows.length);
+  });
+  it('同一份再匯：0 筆新的。照片讀出來店名差幾個字也一樣', () => {
+    const c0 = ctx(), { p } = answer(rows, c0), past = stored(save(p, pays));
+    expect(planPrimary(rows, ctx({ past }), NONE).decided).toEqual([]);
+    const blur = rows.map(r => ({ ...r, name: r.name.replace('雲朵', '雲朶').replace('家居', '家屆') }));
+    expect(planPrimary(blur, ctx({ past }), NONE).decided).toEqual([]);
+    /* 選錯月份再匯一次 */
+    expect(already(rows, { ym: '2026-12', cardId: 'main', past }).size).toBe(rows.length);
+  });
+  it('先匯一半、再匯整份：只多沒記過的；同一天同店同金額買兩次的，兩筆都在', () => {
+    const two = read('10/19 10/22 早餐店 85 3821\n10/19 10/22 早餐店 85 3821\n正卡本期消費 170').sec.rows, c = ctx({}, []);
+    const past = stored(save(planPrimary(two.slice(0, 1), c, NONE), [], c));
+    expect(planPrimary(two, ctx({ past }, []), NONE).decided).toHaveLength(1);
+    expect(planPrimary(two, c, NONE).decided.map(d => d.kind)).toEqual(['daily', 'daily']);
+  });
+  it('下個月第 4 期：認過整筆的不再問；當初那筆刪掉了就重新來過', () => {
+    const past = stored(save(answer(rows, ctx()).p, pays)), dec = read('09/10 12/12 大象電器分期 04/12 1,500 3821\n正卡本期消費 1,500').sec.rows;
+    const p = planPrimary(dec, ctx({ ym: '2026-12', past }), NONE);
+    expect([p.ask.length, p.decided[0].kind, p.decided[0].plan!.refs]).toEqual([0, 'had', ['washer']]);
+    expect(kinds(planPrimary(dec, ctx({ ym: '2026-12', past }, DAILY.filter(e => e.id !== 'washer')), NONE))).toEqual({ '大象電器分期 04/12': 'daily' });
+    expect(takenByPrimary(past).has('coffee')).toBe(true); expect(takenByPrimary(past).has('lamp')).toBe(false);
+  });
+});
+
+describe('比對的邊界', () => {
+  const one = (t: string) => read(`${t}\n正卡本期消費 ${t.split(' ').at(-2)}`).sec.rows;
+  const twin = (t: string, c: PrimaryCtx, said = new Map<string, boolean>()) => { const r = one(t); return planPrimary(r, c, { ...NONE, said }).twins.get(r[0].id); };
+  it('差 3 天問、差 4 天不問；別人付的不問；已經被附卡對走的不問', () => {
+    const c = (d: string, x = {}) => ctx({ trips: [], sts: [] }, [entry('a', d, '晚餐', 500, x)]);
+    expect(twin('11/05 11/06 餐廳 500 3821', c('2026-11-08'))?.sure).toBe(false); expect(twin('11/05 11/06 餐廳 500 3821', c('2026-11-09'))).toBeUndefined();
+    expect(twin('11/05 11/06 餐廳 500 3821', c('2026-11-05', { payer: 'mei' }))).toBeUndefined();
+    expect(twin('11/05 11/06 餐廳 500 3821', { ...c('2026-11-05'), claimed: new Set(['a']) })).toBeUndefined();
+  });
+  it('說不是，換下一筆來問；兩筆帳單搶同一筆日常，只有一筆認得到', () => {
+    const c = ctx({ trips: [], sts: [] }, [entry('a', '2026-11-05', '晚餐', 500), entry('b', '2026-11-06', '宵夜', 500)]), r = one('11/05 11/06 餐廳 500 3821');
+    expect(twin('11/05 11/06 餐廳 500 3821', c)?.refs).toEqual(['a']);
+    expect(twin('11/05 11/06 餐廳 500 3821', c, new Map([[`${r[0].id}|a`, false]]))?.refs).toEqual(['b']);
+    const two = read('11/05 11/06 餐廳 500 3821\n11/05 11/06 餐廳 500 3821\n正卡本期消費 1,000').sec.rows, p = planPrimary(two, ctx({ trips: [], sts: [] }, [entry('a', '2026-11-05', '晚餐', 500)]), NONE);
+    expect(p.decided.map(d => d.kind).sort()).toEqual(['daily', 'had']);
+  });
+  it('退款對日常的收入；不會對到同金額的支出', () => {
+    expect(twin('11/05 11/06 MOON退款 -500 3821', ctx({ trips: [], sts: [] }, [entry('a', '2026-11-05', '退錢', 500, { kind: 'in' })]))?.kind).toBe('had');
+    expect(twin('11/05 11/06 MOON退款 -500 3821', ctx({ trips: [], sts: [] }, [entry('a', '2026-11-05', '鞋子', 500)]))).toBeUndefined();
+  });
+  it('帳單沒印外幣：台幣差 8% 內才問，不先幫忙選；台幣沒填就用行程匯率估', () => {
+    expect(twin('10/22 10/25 DOTONBORI 1,900 3821', ctx())).toMatchObject({ refs: ['ramen'], sure: false });
+    expect(twin('10/22 10/25 DOTONBORI 2,100 3821', ctx())).toBeUndefined();
+    expect(twin('10/23 10/25 SUNDRUG 2,684 3821', ctx())).toBeUndefined();
+    expect(twin('10/23 10/25 SUNDRUG 2,684 3821', ctx({ trips: [trip({ cash_rate_twd: 2150, cash_rate_foreign: 10000 })] }))).toMatchObject({ refs: ['drug'], fill: 2684, sure: false });
+  });
+  it('外幣不同幣別、不同金額都不算同一筆', () => {
+    expect(twin('10/22 10/25 RAMEN KRW 8,400 200 3821', ctx())).toBeUndefined(); expect(twin('10/22 10/25 RAMEN JPY 8,401 1,789 3821', ctx())).toBeUndefined();
+  });
+  it('行程那筆寫付現：問，但不先選好', () => {
+    const t = trip(); t.expenses[0].payment_method = 'cash' as never; expect(twin('10/22 10/25 RAMEN JPY 8,400 1,789 3821', ctx({ trips: [t] }))?.sure).toBe(false);
+  });
+  it('結算過的行程：照樣認得出同一筆，但不補台幣、也不補新的進去', () => {
+    const c = ctx({ trips: [trip({ status: 'settled' })] }), r = read(NOV).sec.rows, p = planPrimary(r, c, NONE);
+    expect(p.twins.get(of(r, 'SUN DRUG').id)).toMatchObject({ kind: 'trip' }); expect(p.twins.get(of(r, 'SUN DRUG').id)!.fill).toBeUndefined(); expect(p.missed.size).toBe(0);
+  });
+  it('別人開、我加入的行程：我付的認得出來，但不能補', () => {
+    const t = trip({ owner_id: 'other', owner_member_id: 'o2' }); t.trip_members[0].user_id = 'u';
+    const r = read(NOV).sec.rows, p = planPrimary(r, ctx({ trips: [t] }), NONE);
+    expect(p.twins.get(of(r, 'RAMEN').id)?.refs).toEqual(['ramen']); expect(p.twins.get(of(r, 'SUN DRUG').id)!.fill).toBeUndefined(); expect(p.missed.size).toBe(0);
+  });
+  it('帳單頁手動記過、也是正卡刷的家具：同一天先選好；別張卡的帳單不比', () => {
+    const own = st({ expenses: [exp('sofa', '2026-11-05', '家具', null, 2400, 's1', { card_id: 'main' })] });
+    expect(twin('11/05 11/06 木木家居 2,400 3821', ctx({ sts: [own] }, []))).toMatchObject({ kind: 'bill', refs: ['sofa'], sure: true });
+    expect(twin('11/05 11/06 木木家居 2,400 3821', ctx({ sts: [{ ...own, card_id: 'x' } as Statement] }, []))).toBeUndefined();
+  });
+  it('0 元的不記；沒有回程日的行程只看出發那天', () => {
+    expect(planPrimary(one('11/05 11/06 回饋 0 3821'), ctx({}, []), NONE).decided[0].kind).toBe('skip');
+    const t = [trip({ end_date: null, expenses: [] })];
+    expect(planPrimary(one('10/21 10/24 METRO JPY 3,000 640 3821'), ctx({ trips: t }), NONE).missed.size).toBe(1);
+    expect(planPrimary(one('10/22 10/24 METRO JPY 3,000 640 3821'), ctx({ trips: t }), NONE).missed.size).toBe(0);
+  });
+});
+
+describe('分類', () => {
+  it('以前怎麼記同一家店就怎麼記（看最近那次）；沒記過看店名；猜不到留白；拿掉的類別不用', () => {
+    const E = [entry('e1', '2026-10-01', '買菜', 100, { category: '晚餐', scope: 'home' }), entry('e2', '2026-09-01', '買菜', 100, { category: '點心' })];
+    const past = ['e2', 'e1'].map(id => ({ kind: 'daily', raw: '晴天超市－永和店', refs: [id] })) as unknown as PrimaryRow[];
+    expect(guess('晴天超市－大安店', past, E, [], 'me')).toMatchObject({ name: '晚餐', scope: 'home' });
+    expect(guess('晴天超市－大安店', [], [], [], 'me')?.name).toBe('日用品');
+    expect(guess('YUNG SHENG', [], [], [], 'me')).toBeNull();
+    expect(guess('晴天超市', [], [], [{ kind: 'out', name: '日用品', emoji: '', scope: 'home', hidden: true }], 'me')).toBeNull();
+  });
+});
