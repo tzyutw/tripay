@@ -1,5 +1,6 @@
 /* S-09 卡片管理：列表、加主卡、加副卡、編輯、刪除。照 Tripay_原型.html 的 renderS09()。
    右上的 ＋ 只加主卡；副卡在自己的主卡底下加，才不會選錯主卡。 */
+import { useTopOnOpen } from '@/hooks/useTopOnOpen';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -32,6 +33,7 @@ export default function CardsPage() {
   const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
   const people = qPeople.data ?? [], cards = qCards.data ?? [], sts = qSts.data ?? [];
   const [f, setF] = useState<Editing | null>(null);
+  useTopOnOpen(f && 'form');
   const [del, setDel] = useState<string | null>(null);       // 刪除框裡打的字；null＝沒打開
 
   const patch = (p: Partial<Editing>) => setF(x => x && { ...x, ...p, err: '' });

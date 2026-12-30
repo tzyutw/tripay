@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useToast } from '@/contexts/ToastContext';
 import { guardedWrite, isOffline, MSG_COPY_MANUAL, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE } from '@/lib/messages';
+import StickyFoot from '@/components/shared/StickyFoot';
 import Bar from '@/pages/cards/Bar';
 
 type Say = [title: string, text: string];
@@ -19,8 +20,8 @@ export default function AccountLink({ name, face, linked, email, say, onInvite, 
   const invite = useMutation({ mutationFn: guardedWrite(onInvite), onSuccess: (u: string) => { setUrl(u); void copy(u); }, onError });
   const unlink = useMutation({ mutationFn: guardedWrite(onUnlink), onSuccess: () => { setCut(true); setUrl(''); }, onError });
 
-  const wrap = (body: React.ReactNode, foot: React.ReactNode) =>
-    <div className="min-h-screen bg-bg flex flex-col"><Bar title={`${name}的帳號`} onBack={onBack} /><main className="impmain">{body}</main><div className="btnrow sticky">{foot}</div></div>;
+  const wrap = (body: React.ReactNode, foot: React.ReactNode, note?: React.ReactNode) =>
+    <div className="min-h-screen bg-bg flex flex-col"><Bar title={`${name}的帳號`} onBack={onBack} /><main className="impmain">{body}</main><StickyFoot note={note}>{foot}</StickyFoot></div>;
   const head = ([t, s]: Say) => <><h1 className="txtitle">{t}</h1><p className="txsub">{s}</p></>;
 
   if (linked) return wrap(<>{head(say.linked)}
@@ -29,8 +30,7 @@ export default function AccountLink({ name, face, linked, email, say, onInvite, 
 
   return wrap(<>{head(cut ? say.cut : say.invite)}
     <div className="fld">{say.rules.map(([t, s]) => <div className="rowb" key={t}><span className="mid"><span className="t">{t}</span><span className="s">{s}</span></span></div>)}</div>
-    {url && <div className="fld"><p className="hint" role="status">{copied ? `複製好了，貼給${name}就可以。之前傳過的連結不能用了。` : MSG_COPY_MANUAL}</p>
-      <p className="inviteurl">{url}</p></div>}
     <p className="hint" style={{ padding: '0 14px' }}>連結 7 天內有效，只能連一個帳號</p></>,
-  <button className="btn" disabled={invite.isPending} onClick={() => invite.mutate()}>{invite.isPending ? '準備中…' : url ? '換一條新的連結' : '複製邀請連結'}</button>);
+  <button className="btn" disabled={invite.isPending} onClick={() => invite.mutate()}>{invite.isPending ? '準備中…' : url ? '換一條新的連結' : '複製邀請連結'}</button>,
+  url && <><p className="hint" role="status">{copied ? `複製好了，貼給${name}就可以。之前傳過的連結不能用了。` : MSG_COPY_MANUAL}</p><p className="inviteurl">{url}</p></>);
 }

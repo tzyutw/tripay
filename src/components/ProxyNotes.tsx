@@ -7,6 +7,8 @@ import Dialog from '@/components/shared/Dialog';
 import { askText, proxyTodos, viewerOf } from '@/lib/proxyView';
 import { duesSum, proxyDues, proxyPast } from '@/lib/proxyDues';
 import { gap, money } from '@/lib/format';
+import { saidNone, sayNone, useTripSelf } from '@/lib/self';
+import { SelfChips, WHO_T } from '@/components/shared/WhoAreYou';
 import type { ExpenseWithSplits, TripWithMembers } from '@/types/database';
 
 /** 誰有幾筆代購還缺資料。自己的點進去補，旅伴的複製一段文字傳給他 */
@@ -31,10 +33,18 @@ export function ProxyTodos({ trip, expenses, me, onEdit }: { trip: TripWithMembe
 }
 
 /** 這一趟還要跟沒同行的人收多少。都收齊了也留著，按錯才改得回來。讀不到就不顯示，不擋整頁 */
-export function ProxyDues({ tripId, expenses }: { tripId: string; expenses: { id: string }[] }) {
+export function ProxyDues({ trip, expenses }: { trip: TripWithMembers; expenses: Pick<ExpenseWithSplits, 'id' | 'expense_proxy_items'>[] }) {
   const { data = [] } = useQuery(proxyDues()), navigate = useNavigate();
-  const s = duesSum(data.filter(d => d.trip_id === tripId));
+  const ask = useTripSelf(trip), [asking, setAsking] = useState(false), [none, setNone] = useState(() => saidNone(trip.id));
+  const s = duesSum(data.filter(d => d.trip_id === trip.id));
   const { data: past = [] } = useQuery(proxyPast());
+  /* 不知道哪一位是你，就不知道這些錢是不是你要收的。不說的話，看起來像沒有要收的 */
+  if (!none && ask.length && expenses.some(e => e.expense_proxy_items?.some(i => i.outside && !i.cash && i.expense_proxy_names))) return <>
+    <button className="owerow" onClick={() => setAsking(true)}>
+      <span className="mid"><b>代購・先選哪一位是你</b><span>選了才看得到要跟誰收多少</span></span><Icon name="next" size={16} /></button>
+    {asking && <Dialog title={WHO_T} onClose={() => setAsking(false)} actions={<button className="btn gh" onClick={() => setAsking(false)}>先不要</button>}>
+      <div style={{ marginBottom: 14 }}><SelfChips ask={ask} onNone={() => { sayNone(trip.id); setNone(true); }} /></div></Dialog>}
+  </>;
   if (!s.people && !past.some(p => p.proxy_payments.some(x => expenses.some(e => e.id === x.expense_id)))) return null;
   if (!s.people) return <button className="owerow" onClick={() => navigate('/owed')}>
     <span className="mid"><b>代購・都結清了</b></span><Icon name="next" size={16} /></button>;

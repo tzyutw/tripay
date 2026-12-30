@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { proxyDues, proxyPast, type ProxyDue, type ProxyPast } from '@/lib/proxyDues';
+import type { TripWithMembers } from '@/types/database';
 import { ProxyDues } from './ProxyNotes';
 
 const past = { id: 's', person_id: 'p', person_name: '阿明', person_emoji: '', amount: 630, settled_on: '2026-03-20', created_at: '', household_settlement_id: null,
@@ -11,7 +12,7 @@ const past = { id: 's', person_id: 'p', person_name: '阿明', person_emoji: '',
 const show = (D: Partial<ProxyDue>[], P: ProxyPast[], ids = ['e1']) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   qc.setQueryData(proxyDues().queryKey, D as ProxyDue[]); qc.setQueryData(proxyPast().queryKey, P);
-  render(<QueryClientProvider client={qc}><MemoryRouter><ProxyDues tripId="t1" expenses={ids.map(id => ({ id }))} /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={qc}><MemoryRouter><ProxyDues trip={{ id: 't1', kind: 'trip', owner_member_id: 'm1' } as TripWithMembers} expenses={ids.map(id => ({ id }))} /></MemoryRouter></QueryClientProvider>);
 };
 afterEach(cleanup);
 describe('行程頁的代購那一列', () => {
