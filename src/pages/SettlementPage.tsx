@@ -241,12 +241,14 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   const { data: settlements, isLoadingError: settleError, refetch: refetchSettlement } = useQuery({ ...settlementsOf(tripId), ...fresh });
   const settlement = settlements && (settlements[0] ?? null);
 
-  /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算 */
-  const { data: dailyPaid } = useQuery<DailyPaid[] | null>({
-    queryKey: ['trip-household-paid', tripId], retry: false,
+  /* 051　有人在「日常」跟家人一起結過這一趟。讀不到就不顯示，不擋結算。
+     跟著那一次結算走：重算之後、或重讀失敗，都不能沿用舊的答案，不然會把還沒付的說成不用轉 */
+  const { data: dailyRows, isError: dailyFailed } = useQuery<DailyPaid[] | null>({
+    queryKey: ['trip-household-paid', tripId, settlement?.id ?? null], retry: false,
     queryFn: () => call<DailyPaid[] | null>('trip_household_paid', { p_trip: tripId }),
-    enabled: Boolean(tripId), ...fresh,
+    enabled: Boolean(tripId) && settlements !== undefined, ...fresh,
   });
+  const dailyPaid = dailyFailed ? undefined : dailyRows;
 
   // UX-2：從已確認的 settlement_items 反推每人淨額。
   // 原本的「計算依據」只吃「算清楚」那次 mutation 的暫存回應，重整後就空了，

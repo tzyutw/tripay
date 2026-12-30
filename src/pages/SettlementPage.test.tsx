@@ -2,8 +2,10 @@
  * 資料沿用原型的 demoExpenses()；fixture s05 是原型在 partial 狀態抓的。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, screen, waitFor, fireEvent, render as rtlRender } from '@testing-library/react';
-import { Routes, Route } from 'react-router-dom';
+import { act, cleanup, screen, waitFor, fireEvent, render as rtlRender } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ToastProvider } from '@/contexts/ToastContext';
 import screens from '@/test/fixtures/screens.json';
 import { render, makeSupabaseMock, Providers } from '@/test/utils';
 import { breakdownFor } from './SettlementPage';
@@ -78,7 +80,7 @@ const state = vi.hoisted(() => ({
   settlements: [] as unknown[],
   daily: [] as unknown,
 }));
-vi.mock('@/lib/myCards', async o => ({ ...(await o() as object), call: async (n: string) => (n === 'trip_household_paid' ? state.daily : null) }));
+vi.mock('@/lib/myCards', async o => ({ ...(await o() as object), call: async (n: string) => { if (n !== 'trip_household_paid') return null; if (state.daily === 'fail') throw new Error('讀不到'); return state.daily; } }));
 vi.mock('@/lib/supabaseClient', async () => {
   const { makeSupabaseMock: mk2 } = await import('@/test/utils');
   return {
@@ -721,5 +723,29 @@ describe('跟日常剛好抵掉的那一筆', () => {
     only(['i1', 'i2'], null, false);
     await show('標記付清');
     expect(marks()).toBe(1);
+  });
+  it('重算之後日常那邊讀不到：不沿用舊的「不用轉」，新的那筆不能說成算清楚了', async () => {
+    only(['i2'], daily(0));
+    const c = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    rtlRender(<QueryClientProvider client={c}><ToastProvider><MemoryRouter initialEntries={['/trips/t1/settlement']}><Routes>
+      <Route path="/trips/:id/settlement" element={<SettlementPage />} /></Routes></MemoryRouter></ToastProvider></QueryClientProvider>);
+    await waitFor(() => expect(flat()).toContain('帳算清楚了'));
+    const old = state.settlements[0] as { settlement_items: object[] };
+    const again = (id: string) => { state.settlements = [{ ...old, id, settlement_items: [{ ...old.settlement_items[0], amount: 17000 }] }]; };
+    /* 同一次結算，重讀失敗 */
+    state.daily = 'fail';
+    await act(async () => { await c.invalidateQueries({ queryKey: ['trip-household-paid'] }); });
+    await waitFor(() => expect(flat()).toContain('0/1筆已確認'));
+    expect(flat()).not.toContain('不用轉');
+    /* 換了一次結算，也讀不到 */
+    again('s2');
+    await act(async () => { await c.invalidateQueries(); });
+    await waitFor(() => expect(flat()).toContain('17,000'));
+    expect(flat()).not.toContain('帳算清楚了');
+    expect(marks()).toBe(0);
+    /* 讀到了、已經不抵掉：照常標記 */
+    state.daily = daily(17000);
+    await act(async () => { await c.invalidateQueries(); });
+    await waitFor(() => expect(marks()).toBe(1));
   });
 });
