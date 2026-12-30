@@ -291,9 +291,12 @@ const IDS = () => {
   /* 15　設定從行程頁移到首頁 */
   console.log('\n=== 15　設定入口移到首頁 ===');
   const settings = await page.evaluate(() => {
+    /* 2026-12-29 起設定收在首頁的選單裡 */
+    store.s01Menu = true; renderS01();
     store.s03Tab = 'exp'; store.s03Menu = false; renderS03(); renderS01();
     const inS03 = [...document.querySelectorAll('#scr-s03 [aria-label]')].map(x => x.getAttribute('aria-label'));
-    const inS01 = [...document.querySelectorAll('#scr-s01 [aria-label]')].map(x => x.getAttribute('aria-label'));
+    const inS01 = [...document.querySelectorAll('#scr-s01 [aria-label], #scr-s01 .ditem')].map(x => x.getAttribute('aria-label') || x.textContent.trim());
+    store.s01Menu = false; renderS01();
     return { inS03, inS01 };
   });
   console.log('   S-03 的 aria-label:', settings.inS03.join('／'), '｜S-01:', settings.inS01.join('／'));

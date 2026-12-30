@@ -187,3 +187,6 @@ supabase/migrations/060_purchasing_agent.sql
 supabase/tests/060_*
 # proxy.ts 前後端共用，Deno 要寫副檔名
 tsconfig.json
+
+# 上線前小檢查（2026-12-28）
+src/lib/household/elsewhere.test.ts

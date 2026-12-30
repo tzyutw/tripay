@@ -1,4 +1,4 @@
-/* S-12 匯入帳單：選檔案 → 核對（一頁只問一件事）→ 確認 → 記進那個月。
+/* S-12 匯入帳單：選照片或 PDF → 核對（一頁只問一件事）→ 確認 → 記進那個月。
    流程與文案照原型 bill-import/prototype/app.js。檔案只在這支手機上讀。 */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -26,7 +26,7 @@ import { ERR_CLOSED, importBill, type ImportResult } from '@/lib/billImport/writ
 
 type View = 'pick' | 'gmail' | 'paste' | 'pw' | 'read' | 'check' | 'done';
 interface Data { ev: Ev[]; shots: Ev[][]; ym: string; primaryId: string; secs: ImportSection[] }
-const TITLE = '匯入帳單';
+const TITLE = '匯入帳單', PICK_FILE = '選照片或 PDF';
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
 const num = (s: string) => { const n = parseFloat(s.normalize('NFKC').replace(/[,\s$]/g, '').replace('−', '-')); return Number.isFinite(n) ? n : null; };
 /** 前後各半年，加上讀出來的那個月 */
@@ -38,8 +38,8 @@ const months = (ym: string) => {
 export default function ImportPage() {
   const navigate = useNavigate(), [sp] = useSearchParams(), qc = useQueryClient();
   const qPeople = usePeople(), qCards = useCards(), qSts = useStatements();
-  const qTrips = useQuery({ queryKey: ['trip-books'], queryFn: fetchTripBooks });
-  /* 日常也可能記過同一筆。讀不到就不能匯入：比不出來會跟家人多要一次錢 */
+  const qTrips = useQuery({ queryKey: ['trip-books'], queryFn: fetchTripBooks, staleTime: 0 });
+  /* 旅遊、日常都可能記過同一筆，每次打開都重讀，剛記的才比得到。讀不到就不能匯入：比不出來會跟家人多要一次錢 */
   const qDaily = useQuery({ queryKey: ['daily-book'], queryFn: fetchDailyBook, staleTime: 0 }), qSelf = useSelf();
   /* 剛從 Google 的同意畫面回來，直接接著找帳單 */
   const [fromGoogle] = useState(() => gmailBack() !== null);
@@ -120,7 +120,7 @@ export default function ImportPage() {
           if (my !== run.current || !r) return;
           pdf.push(...r.ev);
         } else {
-          setMsg({ text: files.length > 1 ? `正在讀第 ${i + 1} 張，共 ${files.length} 張` : '正在讀截圖', slow: !ocrReady.current });
+          setMsg({ text: files.length > 1 ? `正在讀第 ${i + 1} 張，共 ${files.length} 張` : '正在讀照片', slow: !ocrReady.current });
           const ev = await R.readImage(f, onP); ocrReady.current = true;
           if (my !== run.current) return;
           shots.push(ev);
@@ -134,12 +134,11 @@ export default function ImportPage() {
       setView(old ? 'check' : from);
     }
   };
-  const fileBtn = (label: string, add: boolean, ghost?: boolean) => (
-    <label className={`btn filebtn${ghost ? ' gh' : ''}`}><Icon name="add" size={16} /> {label}
-      <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; if (!add) mailId.current = null; void start(fs, add); }} /></label>
-  );
+  /* 一顆按鈕：同時收 PDF 和圖片，iPhone 才會跳出內建選單（照片圖庫、拍照、選擇檔案）。只收 PDF 會直接開「檔案」；加 capture 會直接開相機（Rozi 2026-12-29 指定要選單） */
+  const fileIn = (add: boolean) =>
+    <input type="file" multiple accept="application/pdf,image/*" onChange={e => { const fs = [...e.target.files ?? []]; e.target.value = ''; if (!add) mailId.current = null; void start(fs, add); }} />;
 
-  if (view === 'gmail') return <GmailPick wrap={wrap} say={say} err={errLine} card={sp.get('card')} manual={(ghost = true) => fileBtn('自己選檔', false, ghost)}
+  if (view === 'gmail') return <GmailPick wrap={wrap} say={say} err={errLine} card={sp.get('card')} manual={(ghost = true) => <label className={`btn filebtn${ghost ? ' gh' : ''}`}>{PICK_FILE}{fileIn(false)}</label>}
     onBack={() => { setErr(''); setHome('pick'); setView('pick'); }} clearErr={() => setErr('')}
     onFile={(f, id) => { mailId.current = id; setHome('gmail'); setMsg({ text: '正在讀 PDF', slow: false }); setProg(0); setView('read'); void start([f], false, 'gmail'); }} />;
 
@@ -147,10 +146,9 @@ export default function ImportPage() {
     {say('選這個月的信用卡帳單', '帳單只在這支手機上讀，不會上傳。')}{errLine}
     <div className="fld">
       {GMAIL_CLIENT_ID && <button className="rowb" onClick={() => { setErr(''); setHome('gmail'); setView('gmail'); }}><span className="mid"><span className="t">從 Gmail 找</span><span className="s">自動列出銀行寄來的信用卡帳單</span></span><Icon name="next" size={16} /></button>}
-      <div className="rowb"><span className="mid"><span className="t">整份 PDF</span><span className="s">一次讀完，店名不會認錯</span></span></div>
-      <div className="rowb"><span className="mid"><span className="t">截圖</span><span className="s">可以一次選好幾張，要拍到每張附卡的小計</span></span></div>
-    </div></>,
-  <><button className="btn gh" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}>貼上文字</button>{fileBtn('選檔案', false)}</>);
+      <label className="rowb filebtn"><span className="mid"><span className="t">{PICK_FILE}</span><span className="s">照片可以選好幾張，要拍到附卡的小計</span></span><Icon name="next" size={16} />{fileIn(false)}</label>
+      <button className="rowb" onClick={() => { setErr(''); mailId.current = null; setView('paste'); }}><span className="mid"><span className="t">貼上文字</span><span className="s">從網路銀行複製明細，整段貼上</span></span><Icon name="next" size={16} /></button>
+    </div></>);
 
   if (view === 'paste') return wrap(<Bar title="貼上帳單明細" onBack={() => { setErr(''); setView('pick'); }} />, <>
     <div className="fld" style={{ paddingTop: 12 }}><label htmlFor="billtext" className="lbl">明細</label>
@@ -169,7 +167,7 @@ export default function ImportPage() {
   }
 
   if (view === 'read') return wrap(<Bar title={TITLE} close onBack={() => { stop(); setView(data ? 'check' : home); }} />, <>
-    {say(msg.text, msg.slow && '第一次讀截圖要先準備一下，之後會快很多')}
+    {say(msg.text, msg.slow && '第一次讀照片要先準備一下，之後會快很多')}
     <div className="track" role="progressbar" aria-label="讀取進度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(prog * 100)}><i style={{ width: `${Math.round(prog * 100)}%` }} /></div></>);
 
   // ── 核對 ────────────────────────────────────────────────────────────────────
@@ -235,14 +233,14 @@ export default function ImportPage() {
   if (i >= 0) {
     const s = secs[i], gap = gapOf(s), sum = sumOf(s), n = s.rows.length, shot = data.shots.length > 0, canShot = shot && (gap === null || gap > 0);
     const [t, p] = gap === null ? [`還沒看到${nm(s)}的小計`, `讀到 ${n} 筆，共 ${money(sum)}。要有帳單上的小計，才知道有沒有漏掉。`]
-      : gap > 0 ? [`${nm(s)}的消費還少 ${money(gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但只讀到 ${n} 筆，共 ${money(sum)}。${shot ? '多半是截圖漏了一段。' : ''}`]
+      : gap > 0 ? [`${nm(s)}的消費還少 ${money(gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但只讀到 ${n} 筆，共 ${money(sum)}。${shot ? '多半是漏拍了一段。' : ''}`]
       : gap < 0 ? [`${nm(s)}的消費多了 ${money(-gap)}`, `帳單上寫這張附卡刷了 ${money(s.sub as number)}，但讀到的 ${n} 筆共 ${money(sum)}，有一筆可能認錯了。`]
       : [`有 ${s.rows.filter(r => needsLook(s, r)).length} 筆看不清楚`, '其他的都讀好了，只要看這幾筆。'];
     return wrap(back, <>{say(t, p)}{errLine}
       {gap === null && <SubInput key={i} onOk={v => up(x => { x[i].sub = v; })} />}
       <div className="fld"><button className="rowb" onClick={() => setAt(i)}><span className="mid"><span className="t">{canShot ? `看讀到的 ${n} 筆，自己改` : '看是哪一筆'}</span></span><Icon name="next" size={16} /></button>
         <button className="rowb" onClick={() => setSec(i, { on: false })}><span className="mid"><span className="t">這張附卡這次不記</span></span></button></div></>,
-    canShot ? fileBtn('補一張截圖', true) : undefined);
+    canShot ? <label className="btn filebtn"><Icon name="add" size={16} />補一張照片{fileIn(true)}</label> : undefined);
   }
 
   // 2. 誰的卡
@@ -261,13 +259,14 @@ export default function ImportPage() {
   const twins = findTwins(secs, ym, me, people, trips, marks, qDaily.data, qSelf.data.person, said), found = secs.flatMap(s => s.on ? s.rows.filter(r => twins.ask.has(r.id)).map(r => ({ s, r })) : []);
   /* 說「不是」的會換下一筆來問，所以按過「選好了」還可能有新的 */
   const keyOf = (r: ImportRow) => pairKey(r.id, twins.ask.get(r.id)!.id), asks = found.filter(a => !said.has(keyOf(a.r))), isSame = found.filter(a => said.get(keyOf(a.r)));
-  const placesOf = (L: typeof found) => [...new Set(L.map(a => twins.ask.get(a.r.id)!.place))].join('和'), places = placesOf(asks);
+  const placesOf = (L: typeof found) => [...new Set(L.map(a => twins.ask.get(a.r.id)!.place))].join('和'), places = placesOf(asks), unsure = asks.some(a => twins.ask.get(a.r.id)!.unsure);
   if (asks.length) return wrap(back, <>
-    {say(`${places}好像記過這 ${asks.length} 筆`, spaced(`${places}那邊記的是${holder}付的，要還的會在那邊算。如果是同一筆，帳單就不再要一次。`))}
+    {say(`${places}好像記過這 ${asks.length} 筆`, spaced(unsure ? `同一筆而且是${holder}付的，要還的會在那邊算，帳單就不再要一次。那邊是別人付的，帳單照要。`
+      : `${places}那邊記的是${holder}付的，要還的會在那邊算。如果是同一筆，帳單就不再要一次。`))}
     {asks.map(({ s, r }) => { const t = twins.ask.get(r.id)!; return <div className="fld twin" key={r.id}>
       <div className="rowb"><span className="mid"><span className="t">{r.name}</span><span className="s">帳單 {r.date}，{nm(s)}的卡</span></span><span className="money">{money(r.amt as number)}</span></div>
-      <p className="hint">{t.where}{t.place === '日常' && ' '}{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」{t.owes !== undefined && spaced(t.owes ? `，${nm(s)}要出 ${money(t.owes)}` : `，沒有要${nm(s)}出`)}</p>
-      <div className="chips tapgap">{([[true, '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${same[keyOf(r)] === v ? ' on' : ''}`} aria-pressed={same[keyOf(r)] === v} onClick={() => setSame({ ...same, [keyOf(r)]: v })}>{l}</button>)}</div></div>; })}</>,
+      <p className="hint">{t.where}{t.place === '日常' && ' '}{+t.date.slice(5, 7)}/{+t.date.slice(8)} 記了「{t.title}」{unsure && t.payer && spaced(`，${t.payer}付的`)}{t.owes !== undefined && spaced(t.owes ? `，${nm(s)}要出 ${money(t.owes)}` : `，沒有要${nm(s)}出`)}</p>
+      <div className="chips tapgap">{([[true, t.unsure ? spaced(`同一筆，${holder}付的`) : '是同一筆'], [false, '不是']] as const).map(([v, l]) => <button key={l} className={`chip tapchip${same[keyOf(r)] === v ? ' on' : ''}`} aria-pressed={same[keyOf(r)] === v} onClick={() => setSame({ ...same, [keyOf(r)]: v })}>{l}</button>)}</div></div>; })}</>,
   <button className="btn" disabled={asks.some(a => same[keyOf(a.r)] === undefined)} onClick={() => { setSaid(new Map([...said, ...asks.map(a => [keyOf(a.r), same[keyOf(a.r)]] as const)])); window.scrollTo(0, 0); }}>選好了</button>);
 
   // 4. 確認

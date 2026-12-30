@@ -8,11 +8,11 @@
  *   ?as=mei                換成小美的角度　　?joined=0　小美還沒加入
  *   ?route=/daily-invite/demo&inv=ok|move|joined|self|busy|bad|late|anon   點開邀請連結
  *   ?paidby=mei  旅遊那幾筆是小美付的
- *   ?fail=read|write|slow|changed|nearby   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到
+ *   ?fail=read|write|slow|changed|nearby|late|stuck   讀不到、存不了、第一次很慢才回、家人剛改過、旅遊讀不到、旅遊 1.5 秒才讀到、一直讀不完
  * 樁照 030_household.sql 的規則擋，規則本身由 supabase/tests/030_household_test.sql 驗。 */
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { localToday } from '@/lib/tripDays';
 import type { HCategoryRow, HEntry, HMember, Household, HSettlement, Scope, SplitMode, TripDue } from '@/lib/household/types';
@@ -188,6 +188,7 @@ const READ_DOWN = { data: null, error: { message: 'Failed to fetch' } };
     let rows: Record<string, unknown>[] | null = null, page: [number, number] | null = null;
     const q: Record<string, unknown> = {
       then: (res: (v: unknown) => unknown) => {
+        if (t === 'expenses' && (fail === 'late' || fail === 'stuck')) return new Promise(r => setTimeout(r, fail === 'late' ? 1500 : 60_000)).then(() => ({ data: rows, error: null })).then(res);
         if ((fail === 'read' && t !== 'expenses') || (fail === 'nearby' && t === 'expenses')) return Promise.resolve(READ_DOWN).then(res);
         const all = rows ?? ((TABLE[t]?.() ?? []) as Record<string, unknown>[]);
         return Promise.resolve(ok(page ? all.slice(page[0], page[1] + 1) : all)).then(res);
@@ -212,7 +213,8 @@ const { default: DailyPage } = await import('@/pages/daily/DailyPage');
 const { default: OwedPage } = await import('@/pages/owed/OwedPage');
 const { default: TripListPage } = await import('@/pages/TripListPage');
 const { default: InvitePage } = await import('@/pages/cards/InvitePage');
-function Where() { const l = useLocation(); (window as unknown as { __AT__: string }).__AT__ = l.pathname + l.search; return null; }
+/* __BACK__：手機的返回手勢，不經過畫面上的按鈕 */
+function Where() { const l = useLocation(), go = useNavigate(); Object.assign(window, { __AT__: l.pathname + l.search, __KEY__: l.key, __BACK__: () => go(-1) }); return null; }
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ToastProvider>

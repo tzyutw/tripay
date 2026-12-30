@@ -1,4 +1,4 @@
-/* S-10 帳單列表、首頁「旅遊｜帳單」分段，以及列表上「誰要還多少」怎麼算 */
+/* S-10 帳單列表、首頁「帳單」那一格，以及列表上「誰要還多少」怎麼算 */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { render } from '@/test/utils';
@@ -78,17 +78,17 @@ describe('S-10 帳單列表', () => {
   });
 });
 
-describe('首頁分段', () => {
+describe('首頁的旅遊與帳單', () => {
   const home = async (route: string) => { await bootStub('p2=1'); render(<TripListPage />, { route }); await ready(); };
   it('旅遊那格：沒有任何帳單混進來', async () => {
     await home('/');
-    expect(screen.getByRole('tab', { name: '旅遊' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: '旅遊' })).toBeInTheDocument();
     expect(text()).toContain('記新的一趟');
     expect(text()).not.toContain('月帳單');
   });
   it('切到帳單：看得到每個月，一個金額都沒有；旅遊的東西不在', async () => {
     await home('/');
-    fireEvent.click(screen.getByRole('tab', { name: '帳單' })); await ready();
+    fireEvent.click(screen.getByRole('button', { name: '選單' })); fireEvent.click(screen.getByRole('button', { name: /^帳單/ })); await ready();
     expect(screen.getAllByText('9 月帳單').length).toBeGreaterThan(0);
     expect(text()).toMatch(/·\d筆/);
     expect(text()).not.toMatch(/\$|要還|還清/);
@@ -97,6 +97,6 @@ describe('首頁分段', () => {
   });
   it('網址帶著 ?tab=bill 打開就停在帳單（從某個月返回時靠這個）', async () => {
     await home('/?tab=bill');
-    expect(screen.getByRole('tab', { name: '帳單' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: '帳單' })).toBeInTheDocument();
   });
 });

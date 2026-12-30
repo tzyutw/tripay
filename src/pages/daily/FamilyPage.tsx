@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { proxyPast } from '@/lib/proxyDues';
 import type { Household } from '@/lib/household/types';
-import { allClear, duesWith, invitable, netAll, openWith, pendingWith, proxiesWith, restText, settlementsWith } from '@/lib/household/ledger';
+import { duesWith, invitable, netAll, openWith, pendingWith, proxiesWith, restText, settlementsWith } from '@/lib/household/ledger';
 import { duesNet, owedPeople, owedText } from '@/lib/proxyLedger';
 import { useBack } from '@/lib/household/hooks';
 import { useAddMember } from '@/lib/household/api';
@@ -17,8 +17,8 @@ import { Face, OwedRow, TitleBar, twd } from '@/components/household/bits';
 export default function FamilyPage({ H }: { H: Household }) {
   const navigate = useNavigate(), back = useBack('/daily');
   const rows = H.members.filter(m => m.id !== H.me).map(m => {
-    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id), P = proxiesWith(H, m.id), pend = pendingWith(H, m.id).length;
-    return { m, open: L.length + T.length + P.length, pend, net: netAll(L, T, H.me, m.id, P), done: settlementsWith(H.settlements, H.me, m.id).length, rest: restText(H, [m.id]) };
+    const L = openWith(H.entries, H.me, m.id), T = duesWith(H, m.id), P = proxiesWith(H, m.id), pend = pendingWith(H, m.id).length, done = settlementsWith(H.settlements, H.me, m.id).length;
+    return { m, open: L.length + T.length + P.length, pend, net: netAll(L, T, H.me, m.id, P), done, rest: restText(H, [m.id], done > 0) };
   }).filter(r => r.open || r.done || r.rest).sort((a, b) => b.open - a.open);
   /* 幫不在日常裡的人代購的：一樣是還沒結的帳，放在家人下面 */
   const { data: solo = [] } = useQuery(proxyPast());
@@ -30,7 +30,7 @@ export default function FamilyPage({ H }: { H: Household }) {
         <button className="exprow" key={m.id} onClick={() => navigate(`/daily/family/${m.id}`)}>
           <span className="ic"><Face H={H} id={m.id} /></span>
           <span className="mid"><span className="t">{m.name}</span>
-            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結${pend ? `，${pend} 筆代購台幣還沒填` : ''}` : pend ? rest : done ? allClear(H) : rest}</span></span>
+            <span className="s">{open ? `${net > 0 ? '要還你' : net < 0 ? '你要給' : '互相抵掉了'}，${open} 筆還沒結${pend ? `，${pend} 筆代購台幣還沒填` : ''}` : rest}</span></span>
           {open + done > 0 && <span className="a"><span className={`money${net ? '' : ' z'}`}>{twd(Math.abs(net))}</span></span>}
         </button>
       ))}

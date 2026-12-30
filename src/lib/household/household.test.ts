@@ -6,8 +6,7 @@ import {
   billText, canWaive, invitable, mayDeleteEntry, categorySums, cost, defaultRest, draftOf, draftShares, findDuplicate, isOver, leftWith, maybeSame, monthList, monthSum,
   needsWho, netWith, openWith, recentTitles, settlementsWith, settlePlan, spaced, splitAmounts, toggleWho, withMode, withPayer,
   type Draft, type Payer,
-  duesWith, netAll, oldDuesWith, settledText, waitingWith,
-} from './ledger';
+  duesWith, netAll, oldDuesWith, settledText, waitingWith, restText } from './ledger';
 import { applySettle } from './api';
 import type { TripDue, HEntry, HMember, Household, HShare } from './types';
 
@@ -297,6 +296,12 @@ describe('旅遊、副卡、日常一起結（051）', () => {
     const h = H({ dues: [due(), due({ trip_id: 't2', old: true }), due({ trip_id: 't3', left: null }), due({ trip_id: 't4', member_id: 'ming' })] });
     expect([duesWith(h, 'mei'), oldDuesWith(h, 'mei'), waitingWith(h, 'mei')].map(L => L.map(d => d.trip_id))).toEqual([['t1'], ['t2'], ['t3']]);
     expect(duesWith(H({ dues: null }), 'mei')).toEqual([]);
+  });
+  it('一趟有兩位家人只算一筆；結清過也不能把還沒結算的說成都結清了', () => {
+    const wait = H({ dues: [due({ left: null }), due({ left: null, member_id: 'ming' })] }), old = H({ dues: [due({ old: true }), due({ old: true, member_id: 'ming' })] });
+    for (const done of [false, true]) expect(restText(wait, ['mei', 'ming'], done)).toBe('1 筆旅遊或副卡還沒結算');
+    expect([restText(old, ['mei', 'ming']), restText(old, ['mei', 'ming'], true)]).toEqual(['開始記日常之前還有 1 筆', '都結清了']);
+    expect([restText(H(), ['mei']), restText(H(), ['mei'], true)]).toEqual(['', '都結清了']);
   });
   it('日常我欠 930、旅遊他欠 8,949：淨額 8,019，兩邊各自付清', () => {
     const L = [power()], p = settlePlan(L, 'me', 'mei', 8019, 'off', [due()]);

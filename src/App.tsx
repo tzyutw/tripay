@@ -10,6 +10,7 @@ import PrivacyPage from '@/pages/PrivacyPage';
 import TermsPage from '@/pages/TermsPage';
 import LoginPage from '@/pages/LoginPage';
 import TripListPage from '@/pages/TripListPage';
+import HomePage from '@/pages/HomePage';
 import ExpenseListPage from '@/pages/ExpenseListPage';
 import SettlementPage from '@/pages/SettlementPage';
 import SettingsPage from '@/pages/SettingsPage';
@@ -98,7 +99,7 @@ export default function App() {
             <Route path="/terms"   element={<TermsPage />} />
             <Route element={<ProtectedLayout />}>
               {/* /trips/new auto-opens TripFormSheet in TripListPage */}
-              <Route path="/"          element={<TripListPage />} />
+              <Route path="/"          element={<HomePage />} />
               <Route path="/trips/new" element={<TripListPage />} />
               <Route path="/trips/:id"           element={<ExpenseListPage />} />
               <Route path="/trips/:id/edit"       element={<ExpenseListPage />} />

@@ -263,9 +263,44 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .chips.tapgap { row-gap: 12px }
 .tapx { position: relative }
 .tapx::after { content: ''; position: absolute; inset: -12px }
-/* 首頁分段：字和字之間留寬一點就看得出是切換，不另外加底線 */
-.homeseg { padding: 0 14px }
-.homeseg .seg { border-bottom: 0 }
+/* ── 首頁頂部列與選單 ── */
+.homebar { display: flex; align-items: center; gap: 4px; padding: 16px 14px 6px 4px }
+.homebar .where { margin: 0; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
+.homemenu { position: fixed; inset: 0; z-index: 70; overflow: hidden }
+.drawer { position: absolute; z-index: 71; left: 0; top: 0; bottom: 0; width: min(304px, 84%); box-sizing: border-box; background: #fff; outline: none;
+  padding: calc(12px + var(--sat)) 10px calc(12px + var(--sab)); display: flex; flex-direction: column; gap: 4px; overflow-y: auto; animation: menu-in .22s ease-out }
+@keyframes menu-in { from { transform: translateX(-100%) } }
+.dhd { display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px 14px; flex: none; font-size: var(--fs-title); font-weight: 500; color: var(--wi) }
+.ditem { flex: none; display: block; width: 100%; min-height: 48px; padding: 11px 14px; border-radius: var(--r-base); text-align: left }
+.ditem .t { display: block; font-size: var(--fs-strong); font-weight: 500; line-height: 24px; color: var(--ink) }
+.ditem .s { display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-sub); line-height: 19px; color: var(--gr) }
+.ditem.on { background: var(--btn) }
+.ditem.on .t, .ditem.on .s { color: var(--btnfg) }
+.ditem.one { display: flex; align-items: center; gap: 10px; color: var(--md) }
+.dline { flex: none; height: 1px; margin: 8px 14px; background: var(--ln) }
+/* ── 主功能選擇頁 ── */
+.homepick { min-height: 100dvh; box-sizing: border-box; background: #fff; display: flex; flex-direction: column; gap: 12px; padding: calc(16px + var(--sat)) 14px calc(16px + var(--sab)) }
+.pkhd { flex: none }
+.pkhd .brand { font-size: var(--fs-title); font-weight: 500; line-height: 40px; color: var(--wi) }
+.pkhd h1 { margin: 6px 0 2px; font-size: 26px; font-weight: 500; line-height: 34px; color: var(--ink) }
+.pkhd .hint { margin: 0 0 4px; line-height: 20px }
+.door { flex: 1 0 auto; max-height: 260px; display: flex; flex-direction: column; padding: 0; text-align: left; background: #fff; border: 1px solid var(--fl); border-radius: 14px; overflow: hidden }
+.door:active { background: var(--btn) }
+.pic { position: relative; display: block; flex: 1 1 76px; min-height: 76px; overflow: hidden; background: var(--sea) }
+.pic.daily { background: #EAF8F2 }
+.pic.bill { background: var(--pl) }
+.pic > svg, .pic .homemap { position: absolute; inset: 0 }
+.pic > svg { width: 100%; height: 100%; overflow: visible }
+.pic .mapsvg { -webkit-mask-image: none; mask-image: none }
+.pictxt { fill: var(--ink) }
+.nowdot { fill: var(--now); stroke: var(--halo); stroke-width: 8 }
+.cardbox { fill: #fff; stroke: var(--line); stroke-width: 1.75 }
+.cardline { stroke: var(--line); stroke-width: 5 }
+.cap { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 18px 11px; color: var(--md) }
+.cap .mid { flex: 1; min-width: 0 }
+.cap .t { display: block; font-size: var(--fs-title); font-weight: 500; line-height: 28px; color: var(--ink) }
+.cap .s { display: block; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 21px; color: var(--gr) }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none } }
 /* 帳單列表的一個月 */
 .stmtrow { margin: 0 14px; width: calc(100% - 28px) }
 .stmtrow .mid { flex: 1; min-width: 0; display: flex; flex-direction: column }
@@ -314,6 +349,7 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .impmain .track { height: 4px; margin: 14px; border-radius: 4px; background: var(--ln); overflow: hidden }
 .impmain .track i { display: block; height: 100%; width: 0; background: var(--line); transition: width .25s }
 .filebtn { position: relative; cursor: pointer; overflow: hidden }
+.btn.filebtn { display: flex; align-items: center; justify-content: center; gap: 4px }
 .filebtn input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .filebtn:focus-within { outline: 2px solid var(--in); outline-offset: 2px }
 @media (prefers-reduced-motion: reduce) { .impmain .track i { transition: none } }

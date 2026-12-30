@@ -7,7 +7,7 @@
   const norm = s => (s || '').replace(/\s+/g, '');
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const until = async (f, what) => { for (let i = 0; i < 80; i++) { const v = f(); if (v) return v; await sleep(50); } throw new Error('等不到 ' + what); };
-  const scopeEl = () => { const L = $$('.hhsheet,.hhdlg'); return L[L.length - 1] || document; };
+  const scopeEl = () => { const L = $$('.hhsheet,.hhdlg,.homemenu'); return L[L.length - 1] || document; };
   /* 找不到就丟錯：點不到不可以當成通過 */
   const click = async (t, r) => {
     const el = await until(() => t.startsWith('.') ? $(t, r || scopeEl()) : $$('button', r || scopeEl()).find(b => norm(b.textContent) === norm(t) || norm(b.getAttribute('aria-label')) === norm(t))
@@ -165,6 +165,26 @@
       await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); ok(has('拉麵') && has('宜蘭兩天一夜'), '國外的台幣差 8% 以內也問'); await audit('這筆好像記過了');
       await click('是另一筆'); await home(); await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg'), '詢問'); const n = calls('save_household_entry').length;
       await click('不用再記'); await home(); eq(calls('save_household_entry').length, n, '不用再記就沒有送出');
+      await openNew(); await keys('1040'); await click('記下來'); await until(() => $('.hhdlg') && has('拉麵'), '先問旅遊那筆'); await click('是另一筆');
+      await until(() => $('.hhdlg') && !has('拉麵') && has('日常裡有一筆'), '接著問日常那筆'); eq(calls('save_household_entry').length, n, '還沒問完不會先存');
+      await click('是另一筆'); await home(); eq(calls('save_household_entry').length, n + 1, '都不是才存，只存一筆');
+    } },
+    '馬上存也會問': { q: 'fail=late', async run() {
+      const n = calls('save_household_entry').length, saved = () => calls('save_household_entry').length;
+      await openNew(); await keys('1040'); await click('記下來'); ok(has('存檔中…') && $('.hhpage.rec').hasAttribute('inert'), '還在讀別處的帳：先等，畫面鎖住'); eq(saved(), n, '等的時候沒有先存');
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '9' })); await sleep(60); ok(norm($('.amtbar .x').textContent).includes('1,040'), '等的時候打字不會改到金額');
+      await until(() => $('.hhdlg'), '詢問'); ok(has('拉麵'), '讀到了就問'); ok(!$('.hhpage.rec').hasAttribute('inert'), '問的時候畫面解開'); eq(saved(), n, '還沒回答不會存');
+      await click('不用再記'); await home(); eq(saved(), n, '不用再記就沒有送出');
+      await openNew(); await keys('777'); await click('前一天'); await click('記下來'); await home(); ok(!$('.hhdlg'), '沒有一樣的，等完直接存'); eq(saved(), n + 1, '只存一筆');
+    } },
+    '等的時候按手機返回': { q: 'fail=late&route=/daily', async run() {
+      const n = calls('save_household_entry').length; await openNew(); await keys('1040'); await click('記下來'); ok(has('存檔中…'), '正在等'); window.__BACK__(); await home(); const k = window.__KEY__;
+      await sleep(2200); eq(calls('save_household_entry').length, n + 1, '照存，只存一筆'); eq([window.__KEY__, !!$('.hhdlg')], [k, false], '沒有再多退一頁，也沒有跳出詢問'); ok($$('.rt-row .money').some(e => num(e.textContent) === 1040), '首頁看得到這筆');
+      await openNew(); ok(!has('上次打到一半'), '存好了就不當成打到一半');
+    } },
+    '別處一直讀不完': { q: 'fail=stuck', async run() {
+      const n = calls('save_household_entry').length; await openNew(); await keys('1040'); await click('記下來'); await sleep(3000); eq(calls('save_household_entry').length, n, '3 秒還在等');
+      await sleep(1200); await home(); eq(calls('save_household_entry').length, n + 1, '4 秒後照存，不會卡住，只存一筆');
     } },
     '別人付的不問': { q: 'paidby=mei', async run() {
       const n = calls('save_household_entry').length;
@@ -271,13 +291,13 @@
     '都不是我': { q: 'who=ask', async run() {
       await until(() => has('哪一位是你'), '先問'); await click('都不是我'); await home(); eq(calls('update trips').length, 0, '沒有亂標'); localStorage.removeItem('tripay.self.none');
     } },
-    '首頁三格': { q: '', async run() {
-      await home(); const tabs = () => $$('.homeseg button').map(b => b.textContent), on = () => $('.homeseg .on')?.textContent;
-      const top = () => { const s = $('.homeseg').getBoundingClientRect(); return [Math.round(s.top), Math.round(s.left), Math.round(s.width)]; };
-      eq(tabs(), ['旅遊', '日常', '帳單'], '順序'); eq(on(), '日常', '停在日常'); await sleep(350); const d = top();
-      await click('帳單', $('.homeseg')); await until(() => at() === '/?tab=bill', '帳單'); eq(on(), '帳單', '停在帳單'); await sleep(350); eq(top(), d, '分段的位置跟日常一樣'); await audit('首頁帳單');
-      await click('旅遊', $('.homeseg')); await until(() => at() === '/', '旅遊'); await until(() => has('宜蘭兩天一夜'), '行程'); eq(on(), '旅遊', '停在旅遊'); await sleep(350); eq(top(), d, '分段的位置跟日常一樣');
-      await click('日常', $('.homeseg')); await home(); ok(true, '回到日常');
+    '選單切換': { q: '', async run() {
+      await home(); const where = () => $('.homebar .where')?.textContent, bar = () => { const r = $('.homebar').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left), Math.round(r.width), Math.round(r.height)]; };
+      const go = async name => { await click('選單'); await until(() => document.querySelector('.drawer'), '選單'); await sleep(300); await audit('選單'); await click(name, document.querySelector('.drawer')); };
+      eq(where(), '日常', '標題是日常'); eq($$('.homeseg').length, 0, '上面沒有分段了'); await sleep(350); const d = bar();
+      await go('帳單'); await until(() => at() === '/?tab=bill', '帳單'); eq(where(), '帳單', '標題是帳單'); await sleep(350); eq(bar(), d, '頂部列的位置跟日常一樣'); await audit('首頁帳單');
+      await go('旅遊'); await until(() => at() === '/', '旅遊'); await until(() => has('宜蘭兩天一夜'), '行程'); eq(where(), '旅遊', '標題是旅遊'); await sleep(350); eq(bar(), d, '頂部列的位置跟日常一樣');
+      await go('日常'); await home(); eq(where(), '日常', '回到日常');
     } },
     '邀家人': { q: 'route=/daily/family&joined=0', async run() {
       await until(() => has('一起記的家人'), '清單'); ok(has('現在只有你在記'), '說現在只有你'); await click('邀家人一起記'); await audit('邀誰');

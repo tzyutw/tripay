@@ -22,6 +22,7 @@ import { amountOf, nameOfMember, diffFacts, facts, type Diff } from '@/lib/expen
 import { amountsOf, findTwins, type Twin } from '@/lib/sameExpense';
 import { freshWhen, isLocked, myId, useRole } from '@/lib/together';
 import { useNearbyElsewhere } from '@/lib/household/api';
+import { useAfterRead, useInert } from '@/lib/household/hooks';
 import { findDuplicate, surelyDifferent, type Candidate, type Payer } from '@/lib/household/ledger';
 import { DUP_APART, DUP_SAME, DUP_T, dupText } from '@/lib/household/messages';
 import {
@@ -330,7 +331,9 @@ export function buildRows(
   const row: Record<string, unknown> = {
     /* 誰記的由資料庫認登入的人，這裡不送：編輯時送了，別人記的帳會變成自己記的 */
     trip_id: ctx.tripId,
-    payer_member_id: f.payer,
+    /* 「當場就清了」不用選付款人，但資料庫這一欄不能空，空著整筆存不進去。
+       帶第一位成員（跟「只算一個人」沒選付款人時同一條規則）；這筆不進結算，不影響誰欠誰 */
+    payer_member_id: f.payer ?? (f.onSpot && !f.sponsor ? members[0]?.id ?? null : null),
     title: f.title.trim(), category_emoji: f.emoji,
     category_emoji_manual: f.emojiManual,
     expense_date: f.date,
@@ -400,7 +403,11 @@ function blank(
   };
 }
 
-function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_members'], cur: string): FormState {
+/** 存著的帳 → 表單。匯出給單元測試直接驗「打開再存，金額不變」 */
+export function fromExpense(
+  e: ExpenseWithSplits, members: TripWithMembers['trip_members'],
+  trip: Pick<TripWithMembers, 'cash_rate_twd' | 'cash_rate_foreign'>, cur: string,
+): FormState {
   const on = e.expense_splits.filter(s => s.is_participating).map(s => s.member_id);
   const px = fromProxies(e, cur);
   const indiv: Record<string, string> = {};
@@ -408,11 +415,14 @@ function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_member
     const v = e.split_fill_currency === 'FOR' ? s.split_amount_foreign : s.split_amount;
     if (v != null) indiv[s.member_id] = formatAmount(String(v), 2);
   }
-  return {
+  /* 贊助存的是負數，表單裡一律正數，存檔時 `buildRows()` 才加負號。
+     帶著負號打開再存會負負得正，扣抵變成支出，結算差兩倍 */
+  const show = (v: number | null) => (v == null ? '' : formatAmount(String(e.is_sponsor ? Math.abs(v) : v), 2));
+  const f: FormState = {
     title: e.title, emoji: e.category_emoji, emojiManual: e.category_emoji_manual,
     date: e.expense_date,                                   // 編輯既有消費沿用該筆原本的日期
-    forAmt: e.foreign_amount != null ? formatAmount(String(e.foreign_amount), 2) : '',
-    twdAmt: e.twd_amount != null ? formatAmount(String(e.twd_amount), 2) : '',
+    forAmt: show(e.foreign_amount),
+    twdAmt: show(e.twd_amount),
     pay: e.payment_label ?? e.payment_method,
     payer: e.payer_member_id,
     kind: e.individual_member_id ? 'single' : (e.expense_type === 'individual' ? 'individual' : 'shared'),
@@ -429,6 +439,13 @@ function fromExpense(e: ExpenseWithSplits, members: TripWithMembers['trip_member
     onSpot: e.settled_on_spot, sponsor: e.is_sponsor,
     note: e.note ?? '', px,
   };
+  /* 台幣是系統用匯率換算的：跟新增時一樣留空、顯示「自動」。填成使用者打的，改了外幣台幣不會跟著變，
+     之後改匯率也不會重算。現在算出來的跟存著的不一樣（匯率清掉了）就照存著的，不追溯 */
+  if (e.twd_from_rate && e.twd_amount != null) {
+    const auto = { ...f, twdAmt: '' }, c = calc(formToExpense(auto, partsOfForm(auto)) as never, trip, members);
+    if (c.twdFromRate && c.twdTotal === Math.abs(e.twd_amount)) return auto;
+  }
+  return f;
 }
 
 export default function ExpenseFormSheet(props: Props) {
@@ -569,7 +586,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   const opened = useRef<{ version: number; snap: string; row: CurrentExpense } | null>(null);
   useEffect(() => {
     if (!loaded || (opened.current && snapshot(latest.current) !== opened.current.snap)) return;
-    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members, cur), loaded, trip, book) : fromExpense(loaded, base, cur);
+    const next = book ? fromCardExpense(fromExpense(asPeople(loaded, trip), members, trip, cur), loaded, trip, book) : fromExpense(loaded, base, trip, cur);
     opened.current = { version: loaded.version, snap: snapshot(next), row: loaded as CurrentExpense };
     setF(next);
   }, [loaded]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -585,7 +602,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
   asking.current = twins !== null || elsewhere !== null;
   /* 正在查別人有沒有記過：還沒真的送出，這時關掉會像存好了、其實沒有。最多幾秒，先不給關 */
   const [looking, setLooking] = useState(false);
-  const tryClose = () => { if (!looking) onClose(); };
+  const tryClose = () => { if (!looking && !waiting) onClose(); };
   const gone = useRef(false);
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
 
@@ -620,7 +637,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     const errs: Record<string, string> = {};
     /* 「當場就清了」＝沒有人代墊，本來就不需要付款人 */
     if (book && !book.cards.some(c => c.id === f.cardId)) errs.payer = '先選是哪張卡刷的';
-    else if (!f.onSpot && !f.payer) errs.payer = '先選這筆是誰付的';
+    /* 贊助不算當場清，要知道錢在誰手上 */
+    else if ((!f.onSpot || f.sponsor) && !f.payer) errs.payer = '先選這筆是誰付的';
     /* R-10　0 人的帳存不進去（結算時錢算進付款人付出、卻沒有人分攤）。
        提示本身已經在參與者下方，這裡只負責擋住並把畫面帶過去。 */
     if (hasNoParts(f)) {
@@ -670,13 +688,13 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
     !role.shared && (!now.updated_by || now.updated_by === trip.owner_id) || !against(now).length || Boolean(opened.current && !diffFacts(factsOf(opened.current.row), factsOf(now)).length);
 
   /** 日常、帳單（或旅遊）是不是已經記過這一筆：兩邊都記，家人會被要兩次錢。
-      打開表單時就先讀好；還沒讀到或讀不到就不問，不擋存檔 */
+      打開表單時就先讀好；還在讀就等（見 useAfterRead），讀不到就不問，不擋存檔 */
   function sameElsewhere(): Candidate | undefined {
     const { row, c: mine } = buildRows(f, trip, members, { tripId }), a = amountsOf(row, mine);
     if (!a.twd || a.twd <= 0 || row.is_sponsor) return undefined;
     /* 兩邊付的人不一樣就不問：例如日常記小美付的、帳單是主卡付的，兩邊各算各的剛好對，少記一邊反而會少要錢 */
     const holder = book && book.cards.find(x => x.id === f.cardId), main = holder && primaryOf(book.cards, holder).holder_person_id;
-    const person = book?.people.find(p => p.id === main), mate = book ? undefined : members.find(m => m.id === row.payer_member_id);
+    const person = book?.people.find(p => p.id === main), mate = book || f.onSpot ? undefined : members.find(m => m.id === f.payer);
     /* 旅伴在別人開的行程裡：這趟連的是別人的通訊錄，只認得出是不是自己 */
     const self = near.data?.self, myself = role.mate ? role.me : trip.owner_member_id;
     const by: Payer | null = person ? { person: person.id, name: person.name, me: self ? person.id === self : undefined }
@@ -740,7 +758,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
           throw new AskSame(same);
         }
-        const other = sameElsewhere();
+        const other = gone.current ? undefined : sameElsewhere();   // 離開了就沒有地方問，照存
         if (other) {
           sentRef.current = before.sent; mixedRef.current = before.mixed;
           saveDraft(tripId, { id: eid, sent: before.sent, mixed: before.mixed, apart: [...apart.current], f: latest.current });
@@ -807,6 +825,14 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
       toast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL);
     },
   });
+  /* 別處的帳還在讀就先等它，讀完才比得出是不是同一筆 */
+  const [waiting, wait] = useAfterRead(near.isFetching, () => { if (validate()) save.mutate(); }), panel = useInert<HTMLDivElement>(waiting);
+  asking.current ||= waiting;   // 等的時候前一次才存好：表單先不要清，會用同一個編號再存，不會變兩筆
+  const submit = () => {
+    if (waiting || blockedByLoad() || !validate()) return;
+    if (!isEdit && near.isFetching) { dateTouched.current = true; wait(); return; }   // 等的時候日期不可以自己變
+    save.mutate();
+  };
   /* 留對方的／不用了：我改的不要了，清單換成現在的 */
   const drop = () => { setClash(null); onClose(); };
   /* 不是同一筆：照記，這幾筆不再問 */
@@ -903,7 +929,7 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
           結構照 `TripFormSheet`：外層只負責高度上限與排版，
           中間一個 `flex-1 overflow-y-auto` 放內容，
           **footer 放在捲動區外面**——內容再長它都還在畫面上。 */}
-      <div className="relative bg-bg rounded-t-panel shadow-sheet max-h-[93%] flex flex-col animate-sheet-up">
+      <div ref={panel} className="relative bg-bg rounded-t-panel shadow-sheet max-h-[93%] flex flex-col animate-sheet-up">
         <div className="grab flex-shrink-0" />
 
         {/* S-04-1 */}
@@ -1066,7 +1092,8 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             {/* #17-10「當場各付各的」本來就是在回答「誰付的」——答案是沒有人代墊 */}
             <button className={`chip alt${f.onSpot ? ' on' : ''}`}
               onClick={() => {
-                set('onSpot', !f.onSpot);
+                /* 存著的當場清，付款人可能是系統帶的第一位，不是有人選的。取消時清掉，讓使用者自己選 */
+                setF(s => ({ ...s, onSpot: !s.onSpot, ...(s.onSpot && opened.current?.row.settled_on_spot ? { payer: null } : {}) }));
                 setErrors(e => ({ ...e, payer: '' }));
               }}>當場就清了</button></>}
           </div>
@@ -1182,9 +1209,10 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
         {/* S-04-19／20 */}
         {!f.px?.on && <div className="fld">
           <span className="lbl">這筆是</span>
+          {/* 贊助要進結算，得知道誰代收：原本是當場清的，付款人不算有人選過 */}
           {f.refund ? <p className="hint">退款，會從要還的金額裡扣掉</p> : <div className="chips">
             <button className={`chip${f.sponsor ? ' on' : ''}`}
-              onClick={() => setF(s => ({ ...(book ? pickCard(s, trip, book, s.cardId ?? null) : s), sponsor: !s.sponsor }))}>{book ? '不用還' : '贊助／回饋'}</button>
+              onClick={() => setF(s => ({ ...(book ? pickCard(s, trip, book, s.cardId ?? null) : s), sponsor: !s.sponsor, ...(s.onSpot && !s.sponsor ? { payer: null } : {}) }))}>{book ? '不用還' : '贊助／回饋'}</button>
           </div>}
           {f.sponsor && !book && (
             <p className="hint">
@@ -1225,9 +1253,9 @@ function Form({ tripId, trip, expenseId, onClose, book }: Props & { book?: CardB
             **在捲動區外面**，所以永遠按得到。 */}
         <div className="btnrow flex-shrink-0">
           <button className="btn gh" disabled={looking} onClick={tryClose}>取消</button>
-          <button className="btn" disabled={save.isPending}
-            onClick={() => { if (blockedByLoad()) return; if (validate()) save.mutate(undefined); }}>
-            {save.isPending ? '存檔中…' : '記下來'}
+          <button className="btn" disabled={save.isPending || waiting}
+            onClick={submit}>
+            {save.isPending || waiting ? '存檔中…' : '記下來'}
           </button>
         </div>
       </div>

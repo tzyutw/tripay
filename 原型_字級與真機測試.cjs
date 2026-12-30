@@ -416,6 +416,7 @@ const rgbLum = rgb => {
     t0.status = 'settled'; renderS03(); collect();            // 已結算的選單多一個 archive
     store.s05 = 'partial'; store.s05open = true; renderS05(); collect();   // 已付清那一列的 check
     store.s03Menu = false; t0.status = 'active'; renderS03();
+    store.s01Menu = true; renderS01(); collect(); store.s01Menu = false; renderS01();   // 首頁選單：settings
     return Object.keys(ICON).filter(k => !seen.has(k));
   }, EXPAND.toString());
   console.log('   沒人用的 icon:', dead.join(' ') || '（無）');

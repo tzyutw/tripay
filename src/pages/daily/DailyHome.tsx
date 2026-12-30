@@ -32,8 +32,7 @@ function owe(H: Household, soloPast: boolean): { text: string; open: boolean } |
   const outside = owedPeople((H.proxies ?? []).filter(d => !d.member_id), []);
   outside.forEach(p => { const v = duesNet(p.open); open = true; if (v > 0) get += v; else pay -= v; });
   if (!open) {
-    const rest = restText(H, others.map(m => m.id)), wait = others.some(m => pendingWith(H, m.id).length);
-    const text = !wait && (H.settlements.length || (soloPast && !rest)) ? allClear(H) : rest;
+    const text = restText(H, others.map(m => m.id), H.settlements.length > 0) || (soloPast ? allClear(H) : '');
     return text ? { text, open } : null;
   }
   const text = [get && `${outside.length ? '' : '家人'}要還你 ${twd(get)}`, pay && `你要給 ${twd(pay)}`].filter(Boolean).join('，') || (outside.length ? '還有代購沒結' : '互相抵掉了，按一下結清');

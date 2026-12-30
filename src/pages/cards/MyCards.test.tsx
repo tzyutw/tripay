@@ -7,6 +7,7 @@ import { bootStub, stub } from '@/test/stubSupabase';
 
 vi.mock('@/lib/supabaseClient', () => ({ get supabase() { return stub(); } }));
 import TripListPage from '@/pages/TripListPage';
+import { lastHome } from '@/lib/home';
 import { forgetInvite, inviteUrl, owes, pendingInvite, pendingInvitePath, rememberInvite, used } from '@/lib/myCards';
 import { myBooks } from '@/test/harness/myCardsRows';
 import InvitePage from './InvitePage';
@@ -119,8 +120,10 @@ describe('邀請', () => {
     expect(text()).toContain('你是小美嗎？');
     expect(text()).toContain('mei@example.com');
     expect(text()).not.toMatch(/\$|超市/);
+    expect(lastHome()).toBeNull();
     press('我是小美');
     await waitFor(() => expect(text()).toContain('$39,788'));
+    expect(lastHome(), '從邀請進來的人，下次打開不會再問').toBe('bill');
     expect(pendingInvite()).toBeNull();
   });
   it('不是我：不連上，可以換帳號', async () => {
