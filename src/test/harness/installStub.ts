@@ -25,7 +25,8 @@ const st = new URLSearchParams(location.search).get('state');
 const done = st === 'done';
 const settled = st === 'settled' || st === 'stale' || done;
 const allCleared = <T extends { is_cleared: boolean }>(a: T[]) =>
-  done ? a.map(i => ({ ...i, is_cleared: true })) : a;
+  /* `?daily=even`：最後一筆跟日常剛好抵掉，沒有標付清、也不用轉（`togetherStub` 會回 left 0） */
+  done ? a.map((i, k) => ({ ...i, is_cleared: !(k === a.length - 1 && new URLSearchParams(location.search).get('daily') === 'even') })) : a;
 /* `?state=archived`：封存態的列**維持唯讀**（決策 B），但點下去要有話講。
    已結算與封存是**兩件事**，所以兩個狀態都要有假資料走過。 */
 const archived = st === 'archived';

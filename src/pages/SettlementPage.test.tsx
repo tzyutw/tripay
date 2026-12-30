@@ -76,7 +76,9 @@ const state = vi.hoisted(() => ({
   trips: [] as Record<string, unknown>[],
   expenses: [] as unknown[],
   settlements: [] as unknown[],
+  daily: [] as unknown,
 }));
+vi.mock('@/lib/myCards', async o => ({ ...(await o() as object), call: async (n: string) => (n === 'trip_household_paid' ? state.daily : null) }));
 vi.mock('@/lib/supabaseClient', async () => {
   const { makeSupabaseMock: mk2 } = await import('@/test/utils');
   return {
@@ -92,7 +94,7 @@ vi.mock('@/lib/supabaseClient', async () => {
 import SettlementPage from './SettlementPage';
 
 beforeEach(() => {
-  state.trips = [baseTrip]; state.expenses = expenses; state.settlements = [];
+  state.trips = [baseTrip]; state.expenses = expenses; state.settlements = []; state.daily = [];
 });
 
 const flat = () => (document.body.textContent ?? '').replace(/\s+/g, '');
@@ -667,5 +669,57 @@ describe('AD　贊助拆兩行（breakdownFor）', () => {
       return b.fronted - b.shared - b.each + b.sponsor + b.sponsorHeld;
     });
     expect(diffs.reduce((a, x) => a + x, 0)).toBe(0);
+  });
+});
+
+/* 060　日常付清 → 重算出反方向的差額 → 日常改回還沒，兩邊剛好抵掉：那一筆不用轉，也不能讓整趟停在未付清 */
+describe('跟日常剛好抵掉的那一筆', () => {
+  const daily = (left: number, undone = true) => [{ from: M[2], to: M[0], paid: 0, left, undone }];
+  const only = (ids: string[], rows: unknown, carries = true) => {
+    confirmed(true);
+    const s = state.settlements[0] as { settlement_items: { id: string }[]; carries?: boolean };
+    s.settlement_items = s.settlement_items.filter(i => ids.includes(i.id)); s.carries = carries;
+    state.daily = rows;
+  };
+  const marks = () => screen.queryAllByText('標記付清').length;
+
+  it('只剩抵掉的那一筆：帳算清楚了，寫「不用轉」，可以分享', async () => {
+    only(['i1', 'i2'], daily(0));
+    await show('帳算清楚了');
+    expect(flat()).toContain('不用轉');
+    expect(flat()).toContain('已付清');
+    expect(flat()).toContain('分享給大家');
+    expect(marks()).toBe(0);
+  });
+  it('整趟只有抵掉的那一筆：一樣算清楚了', async () => {
+    only(['i2'], daily(0));
+    await show('帳算清楚了');
+    expect(flat()).toContain('不用轉');
+    expect(marks()).toBe(0);
+  });
+  it('還有別人沒付：進度不算抵掉的那一筆，沒付的還是能標', async () => {
+    only(['i1', 'i2', 'i3'], daily(0));
+    await show('不用轉');
+    expect(flat()).toContain('1/2筆已確認');
+    expect(flat()).not.toContain('帳算清楚了');
+    expect(marks()).toBe(1);
+  });
+  it('反向：日常還差錢、或沒有改回還沒，都照舊要付清才算完', async () => {
+    only(['i1', 'i2'], daily(500));
+    await show('標記付清');
+    expect(flat()).toContain('1/2筆已確認');
+    cleanup();
+    only(['i1', 'i2'], daily(0, false));
+    await show('標記付清');
+    expect(flat()).toContain('1/2筆已確認');
+  });
+  it('日常那邊還沒讀到：只算差額的先不給標，一般的照舊', async () => {
+    only(['i1', 'i2'], null);
+    await show('1 / 2 筆已確認');
+    expect(marks()).toBe(0);
+    cleanup();
+    only(['i1', 'i2'], null, false);
+    await show('標記付清');
+    expect(marks()).toBe(1);
   });
 });
