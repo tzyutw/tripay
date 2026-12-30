@@ -1,6 +1,6 @@
 -- 060　代購：一筆消費裡幫人買的那幾件、沒同行的人欠的錢、付清後才補只轉差額（2026-12-25）
 --
--- 狀態：**還沒套用正式資料庫**，要 Rozi 點頭。接在 051 之後，**不需要先套 052**（兩支互不相碰，誰先都可以）。
+-- 狀態：**還沒套用正式資料庫**，要 Rozi 點頭。接在 053 之後。
 -- 順序：這支 → 重新部署 calculate-settlement → 新版前端。舊版前端照常能用，不會動到代購件。
 -- 規格：/mnt/project-files/purchasing-agent/規格_代購.md、PRD 第 11 節。
 --
@@ -732,10 +732,11 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 
 -- 051 的那支，多了：在日常結過、後來改回還沒的。最近一次只算差額的行程，那一段已經從差額裡扣掉了，
--- 行程頁的轉帳看不到，不提醒就會少給。paid 0＝日常那邊現在一毛都沒付
+-- 行程頁的轉帳看不到，不提醒就會少給或多給。undone＝日常那邊現在一次都沒結
 create or replace function public.trip_household_paid(p_trip uuid)
 returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(jsonb_agg(jsonb_build_object('from', q.b, 'to', q.a, 'paid', case when s.times > 0 then s.paid else 0 end, 'left', s.owed) order by q.a, q.b), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('from', q.b, 'to', q.a, 'paid', case when s.times > 0 then s.paid else 0 end, 'left', s.owed,
+           'undone', s.times = 0) order by q.a, q.b), '[]'::jsonb)
     from (select distinct least(h.from_member_id, h.to_member_id) as a, greatest(h.from_member_id, h.to_member_id) as b
             from household_settlement_trips h where h.trip_id = p_trip and h.from_member_id is not null and h.to_member_id is not null and can_see_trip(p_trip)
           union
@@ -744,6 +745,32 @@ returns jsonb language sql stable security definer set search_path = public, pg_
            where s.trip_id = p_trip and s.status = 'confirmed' and i.via_household and can_see_trip(p_trip)
              and (select x.carries from settlements x where x.trip_id = p_trip and x.status = 'confirmed' order by x.created_at desc, x.id desc limit 1)) q
    cross join lateral household_trip_state(p_trip, q.a, q.b) s;
+$$;
+
+-- 053 的那支，「有份」多算一種：幫忙買的人、東西是買給他的人，不在分攤裡也算
+create or replace function public.household_trip_dues()
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('member_id', q.member_id, 'trip_id', q.id, 'name', q.name, 'kind', q.kind, 'date', q.end_date,
+           'mine', q.mine, 'left', q.owed, 'amount', q.amount, 'paid', q.paid, 'old', q.old) order by q.end_date desc, q.id), '[]'::jsonb)
+    from (
+      select o.id as member_id, t.id, t.name, t.kind, t.end_date, can_see_trip(t.id) as mine, s.owed, s.amount, s.paid,
+             (s.owed is not null and s.times = 0 and s.settled_at < home.created_at) as old
+        from household_members me
+        join households home on home.id = me.household_id
+        join household_members o on o.household_id = me.household_id and o.id <> me.id
+        join trips t on t.owner_id = me.user_id or t.id in (select m.trip_id from trip_members m left join people p on p.id = m.person_id
+                                                            where me.user_id in (m.user_id, p.account_id))
+       cross join lateral (select household_trip_member(me, t) as a, household_trip_member(o, t) as b) x
+       cross join lateral household_trip_state(t.id, x.a, x.b) s
+       where me.user_id = (select auth.uid()) and x.a <> x.b and household_trip_visible(t)
+         and (s.owed <> 0 or (s.owed is null and s.paid <> 0)     -- 付過的還是要列
+              -- 兩個人都有份就列，不必在同一筆：結算會跨筆互抵，甲欠乙、乙欠丙會變成甲直接給丙
+              or (s.owed is null and exists (select 1 from expenses e where e.trip_id = t.id and e.deleted_at is null and not e.settled_on_spot
+                    and (e.payer_member_id = x.a or exists (select 1 from expense_splits p where p.expense_id = e.id and p.member_id = x.a and p.is_participating)
+                      or exists (select 1 from expense_proxy_items i where i.expense_id = e.id and x.a in (i.buyer_member_id, i.for_member_id))))
+                  and exists (select 1 from expenses e where e.trip_id = t.id and e.deleted_at is null and not e.settled_on_spot
+                    and (e.payer_member_id = x.b or exists (select 1 from expense_splits p where p.expense_id = e.id and p.member_id = x.b and p.is_participating)
+                      or exists (select 1 from expense_proxy_items i where i.expense_id = e.id and x.b in (i.buyer_member_id, i.for_member_id))))))) q;
 $$;
 
 -- ── 6. 分享頁（013）與後台（018）讀得到代購件，才算得出一樣的數字 ────────────

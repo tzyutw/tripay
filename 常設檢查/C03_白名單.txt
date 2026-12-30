@@ -190,3 +190,12 @@ tsconfig.json
 
 # 上線前小檢查（2026-12-28）
 src/lib/household/elsewhere.test.ts
+src/lib/home.ts
+src/lib/format.dateRange.test.ts
+supabase/migrations/053_waiting_only_involved.sql
+supabase/rollback/053.sql
+歷史資料匯入/automation/settle-check.cjs
+歷史資料匯入/automation/standard.cjs
+歷史資料匯入/automation/verify.cjs
+歷史資料匯入/checkpoint.json
+src/lib/settlementView.test.ts

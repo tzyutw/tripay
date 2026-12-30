@@ -11,6 +11,8 @@ import StatCard from './StatCard';
 import TransferView from './TransferView';
 import ExpenseGroups from './ExpenseGroups';
 import MoreSheet from './MoreSheet';
+import { DailyPaidNote } from '@/pages/SettlementPage';
+import MemberLedger from './MemberLedger';
 import Seg from './Seg';
 import type { SharedSummary, SharedExpense, SharedCalc, SharedTrip, Transfer } from './types';
 
@@ -139,5 +141,31 @@ describe('Seg：S-03 分頁與 S-04 分帳方式共用', () => {
   it('三個選項都畫出來了', () => {
     const { container } = rtlRender(<Seg options={opts} value="a" />);
     expect(container.querySelectorAll('button')).toHaveLength(3);
+  });
+});
+
+describe('付款人和付清的說法要跟實際一樣', () => {
+  const tx = input.tx[0], k = `${tx.from}>${tx.to}`, t = { ...input.trip, settleMode: 'direct' as const, hubMember: null };
+  it('標過付清、日常那邊還差錢：寫「付了一部分」，不寫「已付清」', () => {
+    const one = (partIds: string[]) => texts(<TransferView t={t} tx={[tx]} withClear clearedIds={[k]} partIds={partIds} />);
+    expect(one([])).toContain('已付清');
+    expect(one([k])).toContain('付了一部分');
+    expect(one([k])).not.toContain('已付清');
+  });
+  it('日常那次改回還沒：講總共還差多少；剛好抵掉就說上面那筆不用轉；沒有要說的就不出現', () => {
+    const say = (o: object, open = [tx]) => texts(<DailyPaidNote rows={[{ from: tx.from, to: tx.to, paid: 0, left: 1210, undone: true, ...o }]} open={open} nameOf={x => x} />);
+    expect(say({})).toContain('1,210'); expect(say({})).toContain('上面那筆已經算在裡面');
+    expect(say({}, [])).not.toContain('上面那筆');
+    expect(say({ left: 0 })).toContain('上面那筆不用轉');
+    expect(say({ left: 0 }, [])).toBe('');
+    expect(say({ left: null })).toContain('結算之後再轉');
+    expect(say({ left: 0, undone: false })).toBe('');
+    expect(say({ paid: 1000, left: 210, undone: false })).toContain('結過$1,000');
+  });
+  it('「當場就清了」沒有人代墊，個人頁不寫成付款人付的', () => {
+    const e = input.list.find(x => !x.sponsor && !x.personal && !input.calcs[x.id].twdPending && x.parts?.includes(x.payer!))!;
+    const show = (onSpot: boolean) => texts(<MemberLedger S={{ ...S, list: [{ ...e, onSpot }] }} memberId={e.payer!} />);
+    expect(show(false)).toContain('你付的');
+    expect(show(true)).not.toContain('你付的');
   });
 });

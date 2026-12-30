@@ -14,7 +14,7 @@ import { tripSummary, settleTrip, prepaidShare, calc, isSelfPaid, toSharedExpens
 import { gap, money, memberLabel } from '@/lib/format';
 import { isOffline, MSG_SETTLE_OFFLINE, MSG_SETTLE_FAIL, MSG_READ_FAIL_SETTLE_T, MSG_SETTLE_CHANGED, MSG_SETTLED_STALE, MSG_SETTLE_RACE, MSG_SAVE_FAIL, MSG_SAVE_OFFLINE, msgDailyPaid, msgDailyUndone, msgSettledMate, msgWaitSettle, guardedWrite } from '@/lib/messages';
 import { clearItem, freshWhen, useRole } from '@/lib/together';
-import { pastFor, settlementView } from '@/lib/settlementView';
+import { partIdsOf, pastFor, settlementView } from '@/lib/settlementView';
 import { spaced } from '@/lib/household/ledger';
 import ReadError from '@/components/shared/ReadError';
 import { Icon } from '@/components/Icon';
@@ -368,6 +368,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['household'] });
       qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
@@ -398,6 +399,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['household'] });
       qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       refetchSettlement();
     },
     onError: (e: Error) => { console.error(e); showToast(isOffline(e) ? MSG_SAVE_OFFLINE : MSG_SAVE_FAIL); void refetchSettlement(); },
@@ -415,6 +417,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['household'] });
       qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       qc.invalidateQueries({ queryKey: ['settlement', tripId] });
     },
@@ -432,6 +435,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
       qc.invalidateQueries({ queryKey: ['statements'] });
       qc.invalidateQueries({ queryKey: ['household'] });
       qc.invalidateQueries({ queryKey: ['trip-household-paid'] });
+      qc.invalidateQueries({ queryKey: ['bill-left'] });
       qc.invalidateQueries({ queryKey: ['trip', tripId] });
       setTimeout(() => navigate(bill ? billsBack() : '/'), 1500);
     },
@@ -526,7 +530,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
   ) : null;
 
   const ProxyLines = bill ? null : <SettleProxies trip={trip} expenses={expenses} me={role.mate ? role.me : trip.owner_member_id} tx={txNow} paid={preview.paid} stale={view.stale} />;
-  const DailyNote = <DailyPaidNote rows={dailyPaid} nameOf={id => memberMap[id]?.name ?? ''} />;
+  const DailyNote = <DailyPaidNote rows={dailyPaid} open={txNow.filter(x => !clearedIds.includes(`${x.from}>${x.to}`))} nameOf={id => memberMap[id]?.name ?? ''} />;
 
   const StaleNote = staleSettlement ? (
     <p className="note warn" style={{ margin: '0 14px 8px' }}>
@@ -733,6 +737,7 @@ export default function SettlementPage({ inTab = false }: { inTab?: boolean }) {
         tx={txNow}
         withClear
         clearedIds={clearedIds}
+        partIds={partIdsOf(dailyPaid)}
         canClear={role.mate ? x => x.to === role.me : undefined}
         onClear={x => {
           const it = itemOf(x.from, x.to);
@@ -780,18 +785,20 @@ export function SettleProxies({ trip, expenses, me, tx, paid, stale, share = fal
   </>;
 }
 
-/** 正＝from 給 to。left 空的＝這一趟重新打開了、還沒再結算 */
-interface DailyPaid { from: string; to: string; paid: number; left: number | null }
-/** 只有會讓人多付或少付時才說：還差錢，或重新打開後上面寫的是全額 */
-function DailyPaidNote({ rows, nameOf }: { rows: DailyPaid[] | null | undefined; nameOf: (id: string) => string }) {
+/** 正＝from 給 to。left 空的＝這一趟重新打開了、還沒再結算。undone＝日常結過、後來改回還沒 */
+interface DailyPaid { from: string; to: string; paid: number; left: number | null; undone?: boolean }
+/** 只有會讓人多付或少付時才說：還差錢、重新打開後上面寫的是全額，或日常那次改回還沒了。`open`＝上面列著、還沒付的 */
+export function DailyPaidNote({ rows, open, nameOf }: { rows: DailyPaid[] | null | undefined; open: Tx[]; nameOf: (id: string) => string }) {
   if (!Array.isArray(rows)) return null;
-  const L = rows.filter(r => r.left === null ? r.paid !== 0 : r.left !== 0);
+  const listed = (r: DailyPaid) => open.some(x => (x.from === r.from && x.to === r.to) || (x.from === r.to && x.to === r.from));
+  const L = rows.filter(r => r.undone ? r.left !== 0 || listed(r) : r.left === null ? r.paid !== 0 : r.left !== 0);
   return <>{L.map(r => {
     const flip = (r.left ?? r.paid) < 0, [from, to] = (flip ? [r.to, r.from] : [r.from, r.to]).map(nameOf).map(spaced);
+    const left = r.left === null ? null : money(Math.abs(r.left));
     return (
       <p className="note calm" key={`${r.from}>${r.to}`} style={{ margin: '10px 14px 0' }}>
         <Icon name="warn" size={14} />{' '}
-        <span className="notebody">{(r.paid === 0 && r.left ? msgDailyUndone(from, to, money(Math.abs(r.left))) : msgDailyPaid(from, to, money(Math.abs(r.paid)), r.left === null ? null : money(Math.abs(r.left)))).trim()}</span>
+        <span className="notebody">{(r.undone ? msgDailyUndone(from, to, r.left === 0 ? '' : left, listed(r)) : msgDailyPaid(from, to, money(Math.abs(r.paid)), left)).trim()}</span>
       </p>
     );
   })}</>;

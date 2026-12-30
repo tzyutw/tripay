@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ORDER=(020_person_account_and_card_holder 021_card_holder_functions 030_household 032_household_invite
-       022_member_person_link 023_expense_version 024_save_expense 040_trip_invite 041_trip_access 042_trip_changes 051_settle_together 060_purchasing_agent)
+       022_member_person_link 023_expense_version 024_save_expense 040_trip_invite 041_trip_access 042_trip_changes 051_settle_together 053_waiting_only_involved 060_purchasing_agent)
 Q="psql -h /tmp/pg -p 5544 -U postgres -X -q -t -A -v ON_ERROR_STOP=1"; W=$(mktemp -d); export PGOPTIONS='-c client_min_messages=warning'
 ok(){ echo "✓ $1"; }; no(){ echo "✗ $1"; exit 1; }
 [ "$($Q -d postgres -c "select rolsuper from pg_roles where rolname='postgres'")" = f ] || no 'postgres 是 superuser，量不出權限不夠的問題'
@@ -31,7 +31,7 @@ run(){ $Q -d t -c "$(cat "$1")" > /dev/null || no "$1"; }
 run supabase/migrations/052_admin_household.sql; cat_ > "$W/c52"; run supabase/rollback/060.sql; run supabase/migrations/060_purchasing_agent.sql
 cat_ | diff "$W/c52" - > "$W/df" && ok '052 和 060 誰先套都一樣' || { head "$W/df"; no '052 和 060 互相影響'; }
 $Q -d postgres -c 'drop database t' -c 'create database t template tz_052'; 
-run supabase/rollback/060.sql; run supabase/rollback/051.sql; run supabase/rollback/040_042.sql; run supabase/migrations/023_expense_version.sql; run supabase/migrations/024_save_expense.sql
+run supabase/rollback/060.sql; run supabase/rollback/053.sql; run supabase/rollback/051.sql; run supabase/rollback/040_042.sql; run supabase/migrations/023_expense_version.sql; run supabase/migrations/024_save_expense.sql
 sed -n 's/^--  *\(drop function if exists public.can_see_expense.*\)$/\1/p' supabase/rollback/040_042.sql > "$W/drop"; [ -s "$W/drop" ] || no '找不到要刪的那幾支'; run "$W/drop"
 run supabase/rollback/022_024.sql; run supabase/rollback/020_032.sql
 # confirm_settlement 刻意不退：只是多核對登入的人

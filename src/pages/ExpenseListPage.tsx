@@ -157,7 +157,9 @@ export default function ExpenseListPage() {
   });
   /* 摘要行點進去的那一頁：被收起來的那幾筆 */
   const selfView = sp.get('self') === '1';
-  const formOpen      = newOpen || Boolean(qExpense);
+  /* 從「⋯」補記：那是另一個 route，state 帶不過來，跟編輯一樣走 query */
+  const adding = sp.get('add') === '1';
+  const formOpen      = newOpen || adding || Boolean(qExpense);
   const editExpenseId = qExpense ?? undefined;
   const setUnsettledView = (v: string | null) => setSp(v ? { unsettled: v } : {}, { replace: true });
   const openMember = (id: string) => setSp({ member: id }, { replace: true });
@@ -381,6 +383,7 @@ export default function ExpenseListPage() {
         onLeave={role.mate ? () => setLeaving(true) : undefined}
         status={display as 'planned' | 'active' | 'settled' | 'archived'}
         onEdit={openTripEdit}
+        onAdd={role.mate ? undefined : () => navigate(`/trips/${tripId}?add=1`, { replace: true })}
         onShare={() => navigate(`/trips/${tripId}/share`)}
         onCopy={() => navigate(`/trips/${tripId}/copy`)}
         /* 封存走的是 mutation 不是彈層，本來就會動——不要跟著改成 route */
@@ -731,14 +734,14 @@ export default function ExpenseListPage() {
         />
       )}
 
-      {formOpen && trip && (
+      {formOpen && trip && !(adding && (role.mate || !isSettled)) && (
         <ExpenseFormSheet
           tripId={tripId!}
           trip={trip}
           expenseId={editExpenseId}
           onClose={(saved?: boolean) => {
             setNewOpen(false);
-            if (qExpense) setSp({}, { replace: true });
+            if (qExpense || adding) setSp({}, { replace: true });
             /* 已結算的行程改了帳，結算數字就過期了——講出來，但**不自動重算**：
                自動作廢會抹掉已經「標記付清」的紀錄，而且不可逆。 */
             if (saved && isSettled && !role.mate) showToast(MSG_SETTLED_STALE);

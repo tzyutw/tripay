@@ -61,7 +61,8 @@ export default function MemberLedger(
          **段小計 ＝ 底下逐筆金額的加總**，贊助照它實際的負數算。 */
       const out = S.calcOf(e).outside?.[memberId] ?? 0;
       return { e, out, mine: raw == null ? null : raw - out,
-               paid: !e.sponsor && e.payer === memberId ? S.calcOf(e).twdTotal : null };
+               /* 「當場就清了」沒有人代墊，資料庫的付款人只是帶第一位，不能寫成他付的 */
+               paid: !e.sponsor && !e.onSpot && e.payer === memberId ? S.calcOf(e).twdTotal : null };
     })
     /* 整份都是幫沒同行的人買的：不是他的花費 */
     .filter(r => !(r.out && r.mine != null && Math.abs(r.mine) < 0.005));

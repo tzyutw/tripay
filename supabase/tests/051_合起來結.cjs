@@ -53,6 +53,9 @@ const entry = (u, amount, payer, other) => JSON.parse(run(u, `select save_househ
 
   console.log('— 認人、還差多少');
   const X = trip(100);
+  ok('053：兩個人都沒有份就不列', dues(A, mei), []);
+  { const e = next(); sql(`insert into expenses(id,trip_id,payer_member_id,title,expense_date,twd_amount,twd_pending,payment_method,created_by) values ('${e}','${X.t}','${X.m[0]}','ZZ','2026-12-02',100,false,'cash','${A}');
+      insert into expense_splits(expense_id,member_id,is_participating) values ('${e}','${X.m[0]}',true),('${e}','${X.m[1]}',true)`); }
   ok('還沒結算：列出來但沒有金額', dues(A, mei).map(d => [d.name, d.left]), [['ZZ100', null]]);
   const s1 = settleTrip(X, [[1, 0, 8949], [2, 0, 500]]);
   ok('結算後：小美要還 8,949，小明要還 500', [left(A, mei, X), left(A, ming, X)], [8949, 500]);

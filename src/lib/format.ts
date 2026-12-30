@@ -24,7 +24,9 @@ export function md(iso: string): string {
 /** 行程卡的日期區間：3/14 – 3/18 · 2026；單日則 3/14 · 2026（單日） */
 export function dateRange(start: string, end?: string | null): string {
   if (!start) return '';
-  const y = start.slice(0, 4);
+  const y = start.slice(0, 4), y2 = end?.slice(0, 4);
+  /* 跨年（12 月的帳單、跨年的行程）兩個年份都寫，只寫一個會看成同一年 */
+  if (y2 && y2 !== y) return `${md(start)} – ${md(end!)} · ${y}–${y2}`;
   return end && end !== start ? `${md(start)} – ${md(end)} · ${y}` : `${md(start)} · ${y}（單日）`;
 }
 

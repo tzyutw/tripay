@@ -168,15 +168,26 @@ run(A, viaHome(310, 310, next())); ok('一起付掉', state(), '2/0');
 }
 
 console.log('— 日常付過、行程重新結算之後才改回還沒：行程頁要講還差多少');
-for (const [k, diff, want] of [[400, 0, 1000], [410, 210, 1210]]) {
-  const t = id(k), a = id(k + 1), b = id(k + 2), h = next(), note = () => JSON.parse(run(A, `select trip_household_paid('${t}')`)).map(x => [x.paid, Math.abs(x.left)]);
+for (const [k, diff, want] of [[400, 0, 1000], [410, 210, 1210], [420, -1000, 0], [430, -600, 400]]) {
+  const t = id(k), a = id(k + 1), b = id(k + 2), h = next(), note = () => JSON.parse(run(A, `select trip_household_paid('${t}')`)).map(x => [x.paid, Math.abs(x.left), x.undone]);
   run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${t}','${A}','ZZ大邱','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
   run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${a}','${t}','甲',0,'${id(11)}'),('${b}','${t}','小美',1,'${id(12)}') returning id`);
   run(A, `update trips set owner_member_id='${a}' where id='${t}' returning id`);
-  const go = (v, carries) => { const x = next(); sql(`update trips set status='active' where id='${t}'; insert into settlements(id,trip_id,created_by,created_at,carries) values ('${x}','${t}','${A}',clock_timestamp(),${carries});` + (v ? `insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${x}','${b}','${a}',${v});` : '')); run(A, `select confirm_settlement('${x}','${A}')`); };
-  go(1000, false); run(A, viaHome(1000, 1000, h).replaceAll(T, t)); go(diff, true); ok(`差額 ${diff}：改回之前`, note(), [[1000, diff]]);
-  run(A, `select undo_household_settlement('${h}')`); ok(`差額 ${diff}：改回之後行程頁說還差 ${want}`, note(), [[0, want]]);
+  const go = (v, carries) => { const x = next(); sql(`update trips set status='active' where id='${t}'; insert into settlements(id,trip_id,created_by,created_at,carries) values ('${x}','${t}','${A}',clock_timestamp(),${carries});` + (v ? `insert into settlement_items(settlement_id,from_member_id,to_member_id,amount) values ('${x}','${v > 0 ? b : a}','${v > 0 ? a : b}',${Math.abs(v)});` : '')); run(A, `select confirm_settlement('${x}','${A}')`); };
+  go(1000, false); run(A, viaHome(1000, 1000, h).replaceAll(T, t)); go(diff, true); ok(`差額 ${diff}：改回之前`, note(), [[1000, Math.abs(diff), false]]);
+  run(A, `select undo_household_settlement('${h}')`); ok(`差額 ${diff}：改回之後行程頁說還差 ${want}`, note(), [[0, want, true]]);
   ok('外人看不到', run(D, `select trip_household_paid('${t}')`), '[]');
+}
+
+console.log('— 沒分攤、只有代購的人也算有份：日常要列「還沒結算」');
+{
+  const t = id(440), a = id(441), b = id(442), e = id(443), listed = () => JSON.parse(run(A, 'select household_trip_dues()')).some(d => d.trip_id === t && d.left === null);
+  run(A, `insert into trips(id,owner_id,name,currency,start_date,end_date,status,kind) values ('${t}','${A}','ZZ光州','KRW','2026-12-01','2026-12-05','active','trip') returning id`);
+  run(A, `insert into trip_members(id,trip_id,name,sort_order,person_id) values ('${a}','${t}','甲',0,'${id(11)}'),('${b}','${t}','小美',1,'${id(12)}') returning id`);
+  run(A, `update trips set owner_member_id='${a}' where id='${t}' returning id`);
+  sql(`insert into expenses(id,trip_id,payer_member_id,individual_member_id,title,expense_date,twd_amount,twd_pending,payment_method,created_by) values ('${e}','${t}','${a}','${a}','ZZ','2026-12-02',900,false,'cash','${A}')`);
+  ok('小美沒有份：不列', listed(), false);
+  sql(`insert into expense_proxy_items(id,expense_id,buyer_member_id,outside,amount_twd) values ('${next()}','${e}','${b}',true,300)`); ok('小美幫人買了一件：列', listed(), true);
 }
 
 console.log('— 資料庫和前端算的一樣');
