@@ -285,6 +285,53 @@ describe('不會漏記、也不會重複記（審查 2026-12-30 找到的）', (
   });
 });
 
+describe('分期從第一期匯到最後一期：整筆記過的一期都不多記，沒記過的一期都不漏', () => {
+  const rowsOf = (...t: string[]) => read(`${t.join('\n')}\n正卡本期消費 1`).sec.rows;
+  type Dev = { id: string; w: number; rec: '' | 'daily' | 'trip' | 'bill'; day?: string };
+  /** 逐月匯到最後一期；每題照事實答。回傳每台記進日常的 [筆數, 金額]、題數 */
+  function run(devs: Dev[], of: number, printed: boolean, rem: 'first' | 'last' | 'round', from: number, flip: boolean, day = '2026-09-10') {
+    const E: HEntry[] = [], T: unknown[] = [], S: unknown[] = [];
+    for (const d of devs) { if (d.rec === 'daily') E.push(entry(d.id, d.day ?? day, d.id, d.w)); if (d.rec === 'trip') T.push(exp(d.id, day, d.id, null, d.w)); if (d.rec === 'bill') S.push(exp(d.id, day, d.id, null, d.w, 's1', { card_id: 'main' })); }
+    const amt = (w: number, k: number) => { const b = rem === 'round' ? Math.round(w / of) : Math.floor(w / of); return k === (rem === 'first' ? 1 : of) ? w - b * (of - 1) : b; };
+    let past: PrimaryRow[] = []; const asks: string[] = [], daily: Record<string, number[]> = {}, wrong: string[] = [];
+    const [, dm, dd] = day.split('-');
+    for (let k = from; k <= of; k++) {
+      const m = +dm - 1 + k, y = 2026 + Math.floor(m / 12), mm = String(m % 12 + 1).padStart(2, '0'), ym = `${y}-${mm}`;
+      const ds = flip && k % 2 ? [...devs].reverse() : devs;
+      const rows = rowsOf(...ds.map(d => `${dm}/${dd} ${mm}/12 大象電器分期${printed ? ` ${String(k).padStart(2, '0')}/${of}` : ''} ${amt(d.w, k)} 3821`));
+      const c = ctx({ ym, past, trips: [trip({ expenses: T })], sts: [st({ expenses: S })] }, [...E]);
+      const said = new Map<string, boolean>(); let p;
+      for (let g = 0; ; g++) { p = planPrimary(rows, c, { ...NONE, said }); if (!p.ask.length) break; if (g > 20) throw Error('問不完');
+        for (const r of p.ask) { const t = p.twins.get(r.id)!, me = ds[rows.indexOf(r)]; asks.push(`${k}:${t.kind}`);
+          const hit = devs.find(d => d.id === t.refs[0]); said.set(t.key, Boolean(hit && (hit.id === me.id || hit.w === me.w))); } }
+      const pay = save(p, [], c); past = [...past, ...stored(pay)];
+      for (const d of p.decided) { const me = ds[rows.indexOf(d.r)]; if (d.kind === 'daily') (daily[me.id] ??= []).push(d.r.amt!); else { const ref = d.twin?.refs[0] ?? d.plan?.refs[0], h = devs.find(x => x.id === ref); if (h && h.id !== me.id && h.w !== me.w) wrong.push(`${k}:${me.id}→${ref}`); } }
+      if (p.before.size) wrong.push(`${k}:被當成匯過`);
+      for (const r of pay.rows) if (r.entry) E.push({ ...entry(r.entry.id, r.book_date, r.title, r.amount), source: 'card_import' } as HEntry);
+    }
+    const exps: Record<number, number> = {}, got: Record<number, number> = {};
+    for (const d of devs) for (let k = from; k <= of; k++) { if (!d.rec) exps[d.w] = (exps[d.w] ?? 0) + amt(d.w, k); got[d.w] ??= 0; }
+    for (const d of devs) got[d.w] += (daily[d.id] ?? []).reduce((a, b) => a + b, 0);
+    const cnt = Object.values(daily).flat().length, want = devs.filter(d => !d.rec).length * (of - from + 1);
+    // 同價兩台零頭同期，加總一樣；逐價比
+    const bad = Object.keys(got).some(w => got[+w] !== (exps[+w] ?? 0)) || cnt !== want || wrong.length;
+    return { bad, cnt, want, asks, wrong };
+  }
+  it('期數 × 零頭在哪期 × 印不印第幾期 × 從第幾期開始匯 × 記在日常／旅遊／帳單 × 同一天兩台 × 跨年', () => {
+    const bad: string[] = []; let n = 0;
+    for (const of of [3, 12, 24]) for (const w of [10000, 18000]) for (const printed of [true, false]) for (const rem of ['first', 'last', 'round'] as const) for (const from of [1, 2, of]) for (const day of ['2026-09-10', '2026-12-28'])
+      for (const [nm, devs] of Object.entries({ 沒記: [''], 日常: ['daily'], 旅遊: ['trip'], 帳單: ['bill'], 一記一沒: ['daily', ''], 都記: ['daily', 'trip'], 價差一倍: ['daily', '', 2], 差百元: ['daily', 'daily', 0] } as Record<string, [Dev['rec'], Dev['rec']?, number?]>)) {
+        const [a, b, x] = devs, L: Dev[] = [{ id: 'a', w, rec: a }, ...(b === undefined ? [] : [{ id: 'b', w: x === 2 ? w * 2 : x === 0 ? w + 100 : w, rec: b }])], r = run(L, of, printed, rem, from, true, day); n++;
+        if (r.cnt !== r.want || nm !== '差百元' && r.bad) bad.push(`${nm} ${w}/${of} ${rem} ${printed} 從${from} ${day}：記 ${r.cnt} 應 ${r.want} ${r.wrong.join(' ')}`);
+      }
+    expect([n, bad]).toEqual([1728, []]);
+  }, 30000);
+  it('沒印第幾期、付了一年多才第一次匯入：還是問得到前年那筆整筆，題目寫出年份', () => {
+    const p = planPrimary(rowsOf('09/10 11/12 大象電器分期 1,000 3821'), ctx({ ym: '2028-11', trips: [], sts: [] }, [entry('w', '2026-09-10', '洗衣機', 36000)]), NONE);
+    expect([p.ask.length, [...p.twins.values()][0].line]).toEqual([1, '日常 2026 年 9/10 記過整筆「洗衣機」$ 36,000']);
+  });
+});
+
 describe('分類', () => {
   it('以前怎麼記同一家店就怎麼記（看最近那次）；沒記過看店名；猜不到留白；拿掉的類別不用', () => {
     const E = [entry('e1', '2026-10-01', '買菜', 100, { category: '晚餐', scope: 'home' }), entry('e2', '2026-09-01', '買菜', 100, { category: '點心' })];
