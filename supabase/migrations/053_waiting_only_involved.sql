@@ -1,7 +1,7 @@
 -- 053　「跟某人的帳」列「還沒結算」時，只列那個人真的有份的旅遊和帳單。
 -- 原本只要那一趟有任何一筆帳就列，家人這期沒刷卡、沒分到，也寫「還沒結算」。
 -- 只換 household_trip_dues 的條件；已結算的金額算法不變，不動任何資料。
--- ⚠️ 還沒套用正式資料庫，要 Rozi 同意。退回：supabase/rollback/053.sql
+-- 2026-12-30 已套用正式資料庫（SQL Editor，list_migrations 看不到，不要重套）。退回：supabase/rollback/053.sql
 begin;
 create or replace function public.household_trip_dues()
 returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
