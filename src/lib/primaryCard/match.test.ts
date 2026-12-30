@@ -326,6 +326,22 @@ describe('分期從第一期匯到最後一期：整筆記過的一期都不多�
       }
     expect([n, bad]).toEqual([1728, []]);
   }, 30000);
+  it('整筆用外幣記在行程、台幣是估的：估價差 6% 內（第一期的零頭會再吃掉一點 8% 的容許），印不印第幾期都只問一次，之後一期都不多記', () => {
+    const bad: string[] = []; let n = 0;
+    for (const of of [3, 6, 10, 12, 18, 24, 30]) for (const w of [6000, 18000, 33300, 60000]) for (const err of [-.06, -.05, -.02, -.01, 0, .01, .02, .03, .05, .06]) for (const empty of [false, true]) for (const printed of [true, false]) {
+      const est = Math.round(w * (1 + err)), t = trip({ expenses: [exp('tv', '2026-09-10', '電視', 90000, empty ? null : est)], cash_rate_twd: est, cash_rate_foreign: 90000 }); let past: PrimaryRow[] = [], asks = 0, daily = 0; n++;
+      for (let k = 1; k <= Math.min(of, 4); k++) {
+        const b = Math.floor(w / of), ym = `${k > 3 ? 2027 : 2026}-${String((k + 8) % 12 + 1).padStart(2, '0')}`, c = ctx({ ym, past, sts: [], trips: [t] }, []);
+        const r = answer(rowsOf(`09/10 ${ym.slice(5)}/12 大象電器分期${printed ? ` ${String(k).padStart(2, '0')}/${of}` : ''} ${k === 1 ? w - b * (of - 1) : b} 3821`), c);
+        asks += r.asked; daily += r.p.decided.filter(d => d.kind === 'daily').length; past = [...past, ...stored(save(r.p, [], c))];
+      }
+      if (asks !== 1 || daily) bad.push(`${w}/${of} 差${err} ${empty ? '沒填台幣' : ''} ${printed ? '有印' : '沒印'}：問 ${asks} 記 ${daily}`);
+    }
+    expect([n, bad]).toEqual([1120, []]);
+    /* 不是分期的、日期差很遠的，不會因此多問 */
+    const t = trip({ expenses: [exp('tv', '2026-09-10', '電視', 90000, 17600)] }), ask = (s: string) => planPrimary(rowsOf(s), ctx({ ym: '2026-10', sts: [], trips: [t] }, []), NONE).ask.length;
+    expect([ask('09/10 10/12 大象電器 1,500 3821'), ask('09/20 10/12 大象電器分期 1,500 3821'), ask('09/10 10/12 大象電器分期 1,500 3821')]).toEqual([0, 0, 1]);
+  }, 30000);
   it('沒印第幾期、付了一年多才第一次匯入：還是問得到前年那筆整筆，題目寫出年份', () => {
     const p = planPrimary(rowsOf('09/10 11/12 大象電器分期 1,000 3821'), ctx({ ym: '2028-11', trips: [], sts: [] }, [entry('w', '2026-09-10', '洗衣機', 36000)]), NONE);
     expect([p.ask.length, [...p.twins.values()][0].line]).toEqual([1, '日常 2026 年 9/10 記過整筆「洗衣機」$ 36,000']);

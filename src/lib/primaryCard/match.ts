@@ -226,8 +226,10 @@ export function findPrimaryTwins(rows: ImportRow[], c: PrimaryCtx, said: Readonl
         /* 先比外幣；帳單沒印外幣才比台幣，匯率不同容許差 8% */
         const same = gapB(e.expense_date) > 3 ? false : fx && f !== null && fx.cur === t.currency ? fx.amt === f : est !== null && (f !== null ? Math.abs(est - amt) / amt <= .08 : Math.round(est) === amt);
         if (!same) {
-          if (back(e.expense_date).d <= 3 && est !== null && (whole(est) || part && f !== null && Math.abs(est - amt * part.of) / (amt * part.of) <= .08))
-            add({ refs: [e.id], kind: 'trip', trip_id: t.id, place: `${t.name}「${e.title}」，整筆記過`, line: `旅遊「${t.name}」${when(e.expense_date)} 記過整筆「${e.title}」${w !== null ? twd(w) : ''}`, ...wholeX }, farW(e.expense_date) + near1(est));
+          /* 外幣記的，台幣常是匯率估的，跟實刷差 8% 內也問；沒印期數就每種常見期數都試 */
+          const loose = inst && f !== null && est !== null && (part ? [part.of] : TERMS).some(n => Math.abs(est - amt * n) / (amt * n) <= .08);
+          if (back(e.expense_date).d <= 3 && est !== null && (whole(est) || loose))
+            add({ refs: [e.id], kind: 'trip', trip_id: t.id, place: `${t.name}「${e.title}」，整筆記過`, line: `旅遊「${t.name}」${when(e.expense_date)} 記過整筆「${e.title}」${w !== null ? twd(w) : ''}`, ...wholeX }, farW(e.expense_date) + near1(est) + (!part && !whole(est) ? .5 : 0));
           continue;
         }
         const px = [...new Set((e.expense_proxy_items ?? []).flatMap(i => i.expense_proxy_names ? [i.expense_proxy_names.name] : []))], exact = f === null || Boolean(fx);
