@@ -89,7 +89,7 @@
 .hh .recrow { display: flex; align-items: center; gap: 10px }
 .hh .scope { display: flex; gap: 6px; flex: none }
 .hh .scope .chip { min-width: 48px; padding: 0 10px; justify-content: center }
-.hh .recents { flex: 1; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 7px 0 }
+.hh .recents { flex: 1; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 8px; overflow: auto hidden; padding: 7px 0 }
 .hh .recents .chip { flex: none; display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .hh .recents .hint { margin: 0 }
 .hh .meta { display: flex; gap: 8px; margin-bottom: 8px }
@@ -159,3 +159,19 @@
   .hh .meta .dt > button { width: 36px }
   .hh .meta .wh { padding: 0 8px }
 }
+
+/* 正卡紀錄：匯入時的核對清單、帳單頁的「你自己的正卡」（components/primary） */
+.mainsec { margin-top: 6px }
+.nocat { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1.5px dashed var(--fl); border-radius: 50%; color: var(--gr) }
+.hh .maincg { padding: 10px 10px 4px }
+.mainscope { padding-top: 6px; padding-bottom: 12px }
+.maineff b { color: var(--ink); font-variant-numeric: tabular-nums }
+.hh .fld.maineff { padding-top: 0 }
+.mainwhere { padding-bottom: 14px }
+.hh .eff.mainwhere > div { line-height: 22px; padding: 5px 0 }
+.hh .eff.mainwhere > div > span { flex: none }
+.maindrop { margin-top: 14px }
+/* 去處的字比較長：當一般句子折行，間隔點不會掉到下一行開頭 */
+section[data-g] .exprow .s { display: block }
+section[data-g] .exprow .s > .pill { display: inline; white-space: normal }
+section[data-g] .exprow .s > .pill + .pill { margin-left: .3em }

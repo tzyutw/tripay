@@ -52,7 +52,7 @@ export function useHousehold(enabled = true) {
         readAll<HMember>((a, b) => supabase.from('household_members').select('id, name, emoji, user_id, sort_order, brought_by')
           .order('sort_order').order('id').range(a, b).abortSignal(signal)),
         readAll<HEntry>((a, b) => supabase.from('household_entries')
-          .select('id, kind, entry_date, category, category_emoji, title, amount, payer_member_id, split_mode, created_by, created_at, updated_at, household_shares(member_id, amount, fixed, repaid, waived, scope)')
+          .select('id, kind, entry_date, category, category_emoji, title, amount, payer_member_id, split_mode, created_by, source, created_at, updated_at, household_shares(member_id, amount, fixed, repaid, waived, scope)')
           .order('entry_date', { ascending: false }).order('id').range(a, b).abortSignal(signal)),
         readAll<HSettlement>((a, b) => supabase.from('household_settlements')
           .select('id, from_member_id, to_member_id, amount, settled_on, created_at, household_settlement_items(entry_id, member_id, repaid, waived), household_settlement_trips(trip_id, name, kind, on_date, dir, repaid, waived), proxy_settlements(user_id, amount, proxy_payments(title, expense_date, got, off, off_back))')

@@ -32,6 +32,7 @@ const PersonAccountPage = lazy(() => import('@/pages/cards/PersonAccountPage'));
 const JoinPage = lazy(() => import('@/pages/together/JoinPage'));
 const TripInvitePage = lazy(() => import('@/pages/together/TripInvitePage'));
 const TripLogPage = lazy(() => import('@/pages/together/TripLogPage'));
+const PrimaryPage = lazy(() => import('@/pages/cards/PrimaryPage'));
 const ImportPage = lazy(() => import('@/pages/cards/ImportPage'));
 /* 日常（家用＋個人）：自己一包，只用旅遊的人不會下載 */
 const OwedPage = lazy(() => import('@/pages/owed/OwedPage'));
@@ -107,6 +108,7 @@ export default function App() {
               <Route path="/trips/:id/delete"     element={<ExpenseListPage />} />
               <Route path="/trips/:id/invite" element={<Later><TripInvitePage /></Later>} />
               <Route path="/trips/:id/log"    element={<Later><TripLogPage /></Later>} />
+              <Route path="/trips/:id/main" element={<Later><PrimaryPage /></Later>} />
               <Route path="/trips/:id/settlement" element={<SettlementPage />} />
               <Route path="/settings"             element={<SettingsPage />} />
               <Route path="/people" element={<Later><PeoplePage /></Later>} />

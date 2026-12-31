@@ -1,3 +1,4 @@
+import PrimaryLink from '@/components/primary/PrimaryLink';
 import { useTopOnOpen } from '@/hooks/useTopOnOpen';
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -599,6 +600,7 @@ export default function ExpenseListPage() {
             </div>
           )}
 
+          {bill && <PrimaryLink st={trip} />}
           {!bill && !isArchived && <ProxyTodos trip={trip} expenses={expenses} me={me} onEdit={openEdit} />}
           {!bill && <ProxyDues trip={trip} expenses={expenses} />}
 

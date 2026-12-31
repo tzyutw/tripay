@@ -198,6 +198,7 @@ src/lib/settlementView.test.ts
 
 # 帳目移出公開 repo（2026-12-30）
 .gitignore
+
 # 真手機測出的問題＋彈窗寬度（2026-12-30）
 src/lib/self.ts
 src/hooks/*
@@ -207,3 +208,10 @@ src/pages/together/*
 src/pages/daily/*
 src/pages/admin/*
 supabase/tests/060_代購.cjs
+
+# 正卡紀錄（2026-12-30）
+src/components/primary/*
+src/lib/primaryCard/*
+supabase/migrations/070_primary_card.sql
+supabase/rollback/070.sql
+supabase/tests/070_*

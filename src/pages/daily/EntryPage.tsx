@@ -61,7 +61,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
   const [dup, setDup] = useState<Candidate | null>(null), [deleting, setDeleting] = useState(false);
   /* 說過是另一筆的，不再問 */
   const apart = useRef(new Set<string>());
-  const gone = useRef(false);
+  const gone = useRef(false), refund = (entry?.amount ?? 0) < 0 && d.kind === 'out';   // 正卡退款：打的是正的，存的是負的
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
   const left = useRef(false), grid = useRef<HTMLDivElement>(null);
   const save = useSaveEntry(), del = useDeleteEntry(), addMember = useAddMember(), rmMember = useRemoveMember(), saveCat = useSaveCategory();
@@ -159,11 +159,11 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
     }
     setDup(null); sent.current = true;
     try {
-      await save.mutateAsync({ d: { ...x, scope: side }, me: H.me, amount, title, emoji: c.emoji });
+      await save.mutateAsync({ d: { ...x, scope: side }, me: H.me, amount: refund ? -amount : amount, title, emoji: c.emoji });
       if (readDraft(H.me)?.newId === x.newId) keepDraft(H.me, null);
       if (gone.current) return;   // 已經離開了，不能再多退一頁
       left.current = true; leave(ymOf(x.date), view === 'all' || x.kind === 'in' ? 'all' : side);
-      if (x.settled && amount !== entry?.amount) toast(MSG_SETTLED_EDIT);
+      if (x.settled && amount !== Math.abs(entry?.amount ?? 0)) toast(MSG_SETTLED_EDIT);
     } catch (e) {
       if (codeOf(e) !== 'changed') { toast(errorText(e)); return; }
       /* 家人剛改過：先說一聲，再按一次才蓋掉 */
@@ -221,7 +221,7 @@ function Form({ H, entry, date, from, view }: { H: Household; entry?: HEntry; da
           <input type="text" autoComplete="off" maxLength={100} aria-label="名稱" placeholder={cat.name === OTHER ? '名稱，可不填' : cat.name}
             value={d.title} onChange={e => setD({ ...d, title: e.target.value })} />
           <div className={`x${d.expr ? '' : ' no'}`} role="status" aria-label="金額">
-            <b className={text.length > 18 ? 'xs' : text.length > 9 ? 'sm' : undefined}>{many ? '' : '$ '}{text}</b>{many && <small>＝ {twd(amount)}</small>}
+            <b className={text.length > 18 ? 'xs' : text.length > 9 ? 'sm' : undefined}>{refund ? '−' : ''}{many ? '' : '$ '}{text}</b>{many && <small>＝ {twd(amount)}</small>}
           </div>
         </div>
         {err && amount <= 0 && <Warn>先填金額</Warn>}

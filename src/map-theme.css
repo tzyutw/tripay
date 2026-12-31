@@ -345,6 +345,11 @@ input:where([type=text], [type=number], [type=date]):focus { border-bottom-color
 .impmain .newp .fieldrow { flex: 1; min-width: 0 }
 .impmain .newp .btn { flex: none; width: auto; padding-left: 14px; padding-right: 14px }
 .impmain .impedit, .impmain .twin { padding-bottom: 14px }
+/* 正卡：好像記過了的那幾題、帳單頁那一列 */
+.impmain .suresec { margin-top: 12px }
+.impmain .twin > .rowb + .chips { margin-top: 10px }
+.impmain .twin > .hint + .chips { margin-top: 8px }
+.mainlink { margin: 4px 0 6px }
 .impmain .two { display: flex; gap: 8px; margin-top: 12px }
 .impmain .track { height: 4px; margin: 14px; border-radius: 4px; background: var(--ln); overflow: hidden }
 .impmain .track i { display: block; height: 100%; width: 0; background: var(--line); transition: width .25s }

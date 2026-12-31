@@ -5,7 +5,7 @@
 const H = require('./lib/harness.cjs');
 const TALL = '.min-h-screen,.hhpage{min-height:calc(100vh + 60px)!important}';
 const PAGES = ['screen=s01', 'screen=s01&p2=1&tab=bill', 'screen=s03&px=paid', 'screen=s03&onlyshared=1', 'screen=s03&state=settled', 'screen=s03more', 'screen=s05', 'screen=s06',
-  'screen=s07', 'screen=owed&px=paid', 'screen=cards&p2=long', 'screen=bills&p2=long', 'screen=bill&p2=long', 'screen=mine&p2=1&mine=long', 'screen=tgmore&tg=1', 'screen=import&p2=1'];
+  'screen=s07', 'screen=owed&px=paid', 'screen=cards&p2=long', 'screen=bills&p2=long', 'screen=bill&p2=long', 'screen=mine&p2=1&mine=long', 'screen=tgmore&tg=1', 'screen=import&p2=1', 'screen=bill&p2=1&pc=done', 'screen=primary&p2=1&pc=done'];
 /* 按鈕在下緣、回話在上面的。說的話、要先做的步驟 */
 const SAYS = [
   { q: 'screen=tginvite&tg=1&members=long', press: '複製邀請連結', want: '複製好了' },
@@ -14,6 +14,7 @@ const SAYS = [
   { q: 'screen=account&p2=long', press: '複製邀請連結', want: '複製好了' },
   { q: 'screen=import&p2=1', steps: [{ text: '貼上文字' }, { fill: ['#billtext', '今天天氣很好'] }], press: '讀這些明細', want: '找不到消費明細' },
   { q: 'screen=import&p2=long&fail=write', steps: H.SCAN.find(s => s.name === '匯入帳單（確認，長人名）').steps, press: '沒錯，記進', want: '沒有全部記進去' },
+  { q: 'screen=import&p2=1&pc=1&fail=write', steps: H.SCAN.find(s => s.name === '匯入帳單（確認，正卡也記）').steps, press: '沒錯，記進去', want: '沒有全部記進去' },
 ];
 
 const buttons = () => [...document.querySelectorAll('button,a')].filter(e => e.getClientRects().length && !e.disabled);
